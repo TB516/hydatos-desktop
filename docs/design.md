@@ -1,0 +1,151 @@
+# Hydatos desktop design
+
+This repo holds the desktop shell and the settings app for Hydatos, a bootc image built on freedesktop-sdk that runs niri. The shell provides the bar, menus, panels and other session UI around the compositor.
+
+This document covers what the shell does and why. It's a living document: update it when a decision changes. How the code is built and tested is in [development.md](development.md).
+
+## Names
+
+| Thing               | Name                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------ |
+| OS                  | Hydatos (image `ghcr.io/tb516/hydatos`; the OS repo gets renamed to `hydatos` later) |
+| This repo           | `hydatos-desktop`                                                                    |
+| Shell executable    | `hydatos-shell`                                                                      |
+| Settings executable | `hydatos-settings`                                                                   |
+| Shell user unit     | `hydatos-shell.service`                                                              |
+| Shell app ID        | `io.github.TB516.HydatosShell`                                                       |
+| Settings app ID     | `io.github.TB516.HydatosSettings`                                                    |
+
+The app IDs double as the D-Bus names.
+
+## Principles
+
+**The shell runs anywhere** with a Wayland compositor that supports layer-shell and the standard freedesktop services. It never forces a specific program onto the system: everything it needs is a standard interface, and anything else is optional and hides when it's missing. It has no compositor-specific code.
+
+**The OS picks the implementations.** Hydatos is freedesktop-sdk plus one chosen implementation of each standard: niri as the compositor, the portals, the keyring, the file manager. Those choices can change without changing the shell. Hydatos is one compatible OS, not a requirement.
+
+**Apps reach the desktop through standards.** Almost every app is a Flatpak, so apps see the desktop through portals and freedesktop D-Bus interfaces: notifications, tray icons, xdg-activation. Desktop-wide appearance settings like dark mode, accent color and fonts belong to the OS's settings portal. The settings app writes them wherever that portal reads them. They aren't part of the shell's own settings.
+
+**Scope.** The shell aims for about the same features as the full shells that run on existing compositors, like Noctalia, DankMaterialShell and Caelestia, not full GNOME Shell or Plasma. Background jobs those shells don't handle are left to the OS or skipped.
+
+**What the shell handles.** The shell handles session jobs its users would expect to configure in the shell, as long as they can be done through standards. Each one is a module the OS can turn off and replace with a separate tool. Everything runs in the one shell process: there are no separate shell daemons.
+
+## Bar
+
+```
+[ command menu ]          [ clock ]          [ tray | privacy | quick settings ]
+```
+
+- **Left.** A command menu of your own shortcuts, like the custom-command-menu GNOME extension.
+- **Center.** A 12-hour clock that follows time zone changes without a restart. Clicking it opens a panel with the calendar, notifications, media controls and Do Not Disturb.
+- **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the volume and brightness sliders, network, Bluetooth, battery, power profiles and the power menu.
+
+Every monitor gets its own bar, since niri has no primary monitor and each monitor has its own workspaces. A setting to limit bars to chosen monitors can come later. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
+
+The styling follows GNOME Shell's dark theme: a black bar, and menus and panels as rounded cards that slide down out of it, with GNOME's own colors and spacing. GNOME Shell draws with its own toolkit, which only runs inside its compositor, so the shell rebuilds the look in GTK on top of Adwaita's widgets. The shell is always dark, like GNOME Shell. The accent color follows the system's.
+
+Unlike GNOME Shell, the look can be changed. The shell loads `~/.config/hydatos-shell/style.css` over its own styles and reloads it on save. Its colors are CSS variables, and the main parts have stable class names, both listed in the README. Changing what the bar shows, or where, is a matter for settings, not the stylesheet.
+
+An on-screen display (the popup when volume or brightness changes) arrives in milestone 2.
+
+### Command menu
+
+Each entry is an app or a command:
+
+- **An app** is an installed app, given by its app ID. The shell launches it the way GNOME Shell does, so its window gets focus, and apps that start over D-Bus (like Files) or from Flatpak just work.
+- **A command** is any command line, like a script or `notify-send`. It gets the same activation token an app would, so a window it opens, like `xdg-open ~/Downloads`, gets focus too.
+
+The entries come from the settings file. The OS can ship its own defaults. Without any, the shell offers Terminal (the system's default terminal) and Files (the default app for folders), so it picks no products itself.
+
+Everything the menu launches runs in its own systemd scope, following systemd's guide for desktop environments. That keeps it running when the shell restarts or crashes, and lists it by name in `systemctl --user`. Scopes are named `app-hydatos-<name>-<random>.scope`, following systemd's guide. The name is the app ID for an app. For a command, it's the program's file name with any `-` replaced, since the guide doesn't allow dashes there.
+
+Failures show as a desktop notification and go to the journal. Nothing is shown inside the menu.
+
+- **Apps** report only failures to launch, like an unknown app ID. How an app exits later is its own business.
+- **Commands** also report exiting with an error or being killed, like "Backup failed: exit code 1". The command's output stays in the journal. A command that's really a long-running GUI program belongs in the menu as an app instead. A per-entry option to silence exit errors can come later if it's needed.
+
+## Launcher
+
+The launcher is a centered search popup in the same GNOME dark card style as the menus, opened by a compositor keybind calling a shell action (such as `hydatos-shell launcher toggle`). Leaving its layer-shell output unset lets the compositor open it on the focused monitor; it takes exclusive keyboard focus while open and closes on Escape or a click outside.
+
+The command menu stays on the left of the bar for curated shortcuts and commands. The launcher has no command runner, neither by default nor as a built-in provider.
+
+- **Empty state.** Before you type, it shows a short list of your pinned apps first, then your most-used/recent apps (with pins omitted so nothing repeats). This covers pins while the dock is parked.
+- **App search.** Installed apps are searched with `AstalApps` for fuzzy matching, and launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
+- **Result layout.** A flat list, with apps always at the top. If slower results from external providers arrive later, they append below without stealing selection.
+- **Providers (later).** External app providers are parked for now, with the planned direction being `org.gnome.Shell.SearchProvider2` over D-Bus (opt-in per provider in settings, matching Flatpak's `DefaultDisabled=true`) plus a standalone provider API for non-app providers like timers. One known limit of `SearchProvider2` on Wayland: `ActivateResult` and `LaunchSearch` pass a timestamp rather than an `xdg-activation` token, so raising an already-open window may mark it urgent instead of focusing it.
+
+## Settings
+
+The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, launcher pins, bar placement, module toggles and idle timeouts. Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
+
+- **One file,** next to `style.css`. It gets split only if it grows too big.
+- **OS defaults** go in `/etc/xdg/hydatos-shell/settings.jsonc`. The user's file overrides it per top-level key, so setting `commands` or `pins` replaces the OS's whole list instead of merging into it.
+- **Built-in defaults** apply when neither file exists, and pick no products.
+- **The settings app writes the file in place** with `jsonc-parser`, so your comments and layout survive. The shell otherwise only reads the file, except for explicit in-place user actions such as pinning or unpinning an app from the launcher, which reuse that same writer.
+- **Changes apply on save.** A broken file shows a notification with the line and column, and the shell keeps the last working settings.
+- **A JSON Schema ships with the shell,** so an editor can autocomplete and check the file.
+
+## Session jobs
+
+What the shell does around the bar, and what it leaves to others:
+
+| Job                                             | Who handles it                                                                                                                                                                                                                                                                                                                 |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Media keys (volume, brightness, play and pause) | The compositor's keybinds call the shell's actions, like `hydatos-shell volume up`. The shell makes the change and shows the on-screen display. The shell never grabs keys itself.                                                                                                                                             |
+| Lock screen                                     | A shell module, from milestone 2. It covers the screens with Wayland's session-lock protocol, checks the password through PAM, and locks on logind's lock signal. If the shell crashes while locked, the session stays locked, and the restarted shell locks again.                                                            |
+| Idle                                            | A shell module, from milestone 2. After the timeouts in settings it dims, locks, turns the screens off, then sleeps. Turning screens off has no common standard, so it runs a command the OS configures, like niri's `power-off-monitors` action, and skips that step if none is set. Apps that play video keep the screen on. |
+| Polkit password prompts                         | The shell, from milestone 2                                                                                                                                                                                                                                                                                                    |
+| Notifications                                   | The shell, from milestone 3                                                                                                                                                                                                                                                                                                    |
+| Lid, power button, suspend, critical battery    | logind and UPower                                                                                                                                                                                                                                                                                                              |
+| Secrets, portals                                | Whatever the OS picks                                                                                                                                                                                                                                                                                                          |
+
+Skipped for now, and open to coming back: night light, which has no library the shell can use; automounting drives; and the low disk space warning.
+
+## Dependencies and optional modules
+
+Required: GTK, libadwaita, gtk4-layer-shell, a systemd user session, and the standard freedesktop D-Bus services. Astal provides the system service libraries from milestone 2.
+
+Anything platform-specific is detected at runtime, and its part of the UI hides when it's missing.
+
+Some features are built-in modules that a setting turns on or off:
+
+- lock screen
+- idle
+- bootc update indicator
+- calendar events from Evolution Data Server
+- system stats
+
+These modules mark where an extension system would go, if one is ever needed.
+
+## Milestones
+
+### Milestone 1: bar skeleton
+
+- A bar on every monitor, following hotplug, surviving zero monitors
+- The command menu with built-in entries, apps and commands, and failures as notifications
+- The 12-hour clock, with the calendar panel
+- An empty right side
+- The decision on the runtime, see [development.md](development.md)
+
+### Milestone 2: system controls
+
+- Astal in the OS image
+- Quick settings, tray, on-screen display
+- The shell's actions for media keys
+- Lock screen and idle modules
+- Polkit prompts
+
+### Milestone 3: notifications and replacing Noctalia
+
+- Notifications, media controls, Do Not Disturb
+- Switch off Noctalia. Until then it owns the notification and tray D-Bus names, so ours can't run alongside it.
+
+### Later
+
+- The settings file
+- Launcher (apps + pins first; `SearchProvider2` and standalone providers later)
+- Dock (parked while pins live in the launcher)
+- The settings app
+- Optional modules: system stats, bootc update indicator, calendar events
+- An extension system, only if the optional modules outgrow on/off settings

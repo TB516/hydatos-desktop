@@ -1,0 +1,169 @@
+# Development notes
+
+How the code is put together, built and tested. For what the shell does and why, see [design.md](design.md).
+
+## Runtime
+
+The shell uses GTKX 2.0 with React and Effect on Node 26, with Atom for UI state. This choice is tentative until the end of milestone 1, which exists partly to prove it.
+
+GTKX 2.0 is in beta, with stable due on 1 December 2026, so versions stay pinned exactly. Astal provides the system service libraries from milestone 2, pinned to one commit.
+
+The polkit agent can run inside the shell process. That worked on GTKX 1.6 and needs a recheck on 2.0 in milestone 2.
+
+### Milestone 1 decision checklist
+
+GTKX stays if all of these hold:
+
+- [x] One layer-shell bar per monitor, surviving hotplug and zero monitors (shell tests)
+- [ ] Memory stays flat over a day of use (about 270 MB resident at start, headless)
+- [x] Idle CPU is close to zero (about 0.05% over a minute, headless)
+- [x] Testing with `@gtkx/cli/vitest-plugin` works
+- [ ] The shell builds offline inside BuildStream
+- [ ] It feels good to work in
+
+The repo is a single package until the settings app starts, then it becomes a pnpm workspace.
+
+## Code structure
+
+### Layout
+
+`src/` splits into three layers with one-way dependencies (`ui/` → `state/` → `services/`), plus `src/index.tsx` as the entry point. Import files directly; no `index.ts` barrel files.
+
+- **`src/services/`** holds Effect services, layers and OS/GObject watchers (anything talking to GDK, GIO, GTK CSS providers, systemd, Astal, D-Bus). No React, no Atoms.
+- **`src/state/`** holds `runtime.ts` and the reactive Atoms that bridge `services/` to the UI, plus shared domain logic. No React or GTK widgets.
+- **`src/ui/`** holds GTKX components (`shell.tsx`, `theme.ts`, `components/` for shared primitives, and one folder per top-level shell surface such as `bar/`, with its sub-widgets and view-only helpers nested inside). Components read and trigger atoms from `state/` and never import `services/` directly.
+
+### Services
+
+Anything that talks to the system is an Effect service with a layer: monitors, the command runner, later network, Bluetooth, audio and the rest.
+
+Optional services never fail while starting. If the system piece is missing (no BlueZ, no battery), the service still starts and reports "unavailable" in its state, and its part of the UI hides. All services share one runtime, and one layer failing to build would fail every atom that uses it.
+
+### Atoms
+
+UI state lives in Atom.
+
+- One runtime, built with `Atom.runtime` over all service layers and kept alive with `Atom.keepAlive`, so services last the whole session.
+- Atoms are defined once, at the top level of a module. They're never created inside another atom, passed down as props, or put in React context.
+- Things the UI watches (monitor list, network state) are `runtime.atom` over a stream. State atoms are read-only, so components can't write service state directly.
+- Things the UI does (run a command, toggle Wi-Fi) are `runtime.fn` actions.
+- Atoms that come in sets use `Atom.family`, keyed by an id string, not an object.
+- Components read atoms with `useAtomValue`, run actions with `useAtomSet`, and handle `AsyncResult` failures with an exhaustive match on the error tag.
+
+A provider that waits on one service and shows an error screen only fits where a whole screen depends on that service.
+
+### Rules
+
+- **Call `application.hold()` at startup.** Without it the shell quits when the last monitor goes away. GTKX only offers `hold()` and `release()`; `inactivityTimeout` only delays the quit.
+- **UI handlers only start actions.** A click handler calls an action's setter and changes nothing but local UI state, such as closing a popover, so failures land in its `AsyncResult` instead of being thrown. On GTKX 2.0 an error thrown in a signal handler is an uncaught exception, which ends the shell.
+- **Bars are layer-shell windows** that stay hidden until layer-shell is set up, and take keyboard focus on demand so their menus can use the keyboard. Without on-demand focus the window never becomes active, and `@gtkx/testing`'s `render` waits for an active window.
+- **Menus and panels from the bar are `BarDropdown` popovers,** GNOME-style cards that slide down out of the bar. The panel size is for the larger ones, like the clock panel.
+- **Styles live next to their component,** as `css` classes from `@gtkx/css`. Colors come from `theme` in `src/ui/theme.ts`, which are CSS variables the user stylesheet can override, and the accent from Adwaita's `--accent-bg-color`. A part users may want to restyle gets a plain `hydatos-` class next to its generated one. Those classes and the variables are listed in the README, so treat them as a public API. Nested selectors use GTK's CSS node names, which aren't always the widget's name: `GtkCenterBox` is `box`.
+- **The user stylesheet** loads at GTK's user priority, above the shell's own styles, so its rules always win. It reloads when the file changes.
+- **Only services connect to GObject signals,** through `Stream.callback`. The signal handler only pushes the value into the stream. Disconnecting happens in the stream's finalizer.
+- **One logger,** installed with `Atom.runtime.addGlobalLayer`. It writes to stderr with syslog `<N>` priority prefixes, so `journalctl --user -u hydatos-shell -p err` shows only errors. Use `Effect.annotateLogs` and `Effect.withLogSpan`, and log the full `Cause` on failures.
+- **The settings file** is parsed with Effect's JSONC parser and checked with an Effect Schema. The JSON Schema that ships for editors is generated from that same schema, never written by hand. The settings app edits the file in place with `jsonc-parser`, so comments survive.
+
+### Node vs GLib
+
+Effect's Node services are the default for I/O. GLib comes in only where GTK or the desktop needs it. GLib calls still run inside Effect, through `Effect.sync`, `Stream.callback` and finalizers; these rules only pick the library underneath.
+
+1. **Time is always Effect:** `Clock`, `Schedule` and `Effect.sleep`, never `GLib.timeout_add`, so fake timers drive it in tests. The clock waits for the next minute with `Effect.sleep`.
+2. **Decide each step on its own.** Use GLib if the step touches a GTK or GLib object or needs desktop knowledge: XDG folders, D-Bus, launching `.desktop` apps, MIME types, monitors. Otherwise use Effect's Node services as they are, never rebuilt on top of GLib. If you're unsure, use Effect. The settings file takes its folder from `GLib.getUserConfigDir()` and is read and watched with Effect's `FileSystem`. The command menu runs `systemd-run` with Effect's `ChildProcess`.
+3. **Once data is headed into or out of a GTK or GLib object, keep that whole job in GLib.** The user stylesheet goes into a CSS provider, so GIO opens it, watches it and reports its errors, without passing through Node.
+4. **Make a service when something changes over time or a test has a reason to replace it,** and name it after what the shell needs, not after the library. `Monitors` turns GDK's monitor signals into a stream. A one-off call like `GLib.getUserConfigDir()` needs no service.
+
+Effect's `ChildProcess` owns a child's lifetime by default: it signals the child's process group after it exits and kills the child when the fiber is interrupted. A process that must outlive the shell, like a launched app, needs `detached: false` and `handle.unref`, as `CommandRunner` does.
+
+## Shipping
+
+- The OS's BuildStream build compiles the shell against the image's own GIR files. Development uses the same files from the host, including gtk4-layer-shell's.
+- The shell runs with `LD_PRELOAD=libgtk4-layer-shell.so.0`, set by its launcher or unit. gtk4-layer-shell has to load before `libwayland-client`, and GTKX loads each library only when it's first used, after GTK.
+- BuildStream gets the source either as a tarball that includes `node_modules` or through a small npm source plugin. Decide during milestone 1.
+- The shell runs on its own copy of Node inside `/usr/lib/hydatos-shell`, kept off `PATH`. A single executable application is out because GTKX has a native addon.
+- Releases are 0.x git tags. No release tarballs.
+- CI lints, type-checks and runs the tests.
+
+## Tools
+
+All development happens on the host. The Hydatos image ships development headers and a C toolchain. mise provides Node 26, pnpm, uv, meson and ninja, with `lockfile = true` and a committed `mise.lock`. Commands are pnpm scripts, without mise task aliases.
+
+`pnpm dev` runs the shell in the current session with gtk4-layer-shell preloaded, so it adds bars to your real monitors. `pnpm dev --headless` runs it on a private headless display instead.
+
+### Test compositor
+
+The tests need a compositor that supports layer-shell. weston doesn't, and sway isn't packaged by the image, mise or conda-forge. Adding a second compositor to the image only makes sense as a session option, so the project builds its own.
+
+`scripts/build-sway.ts` builds a pinned sway and wlroots into `.cache/sway/<sway>-<wlroots>` (git-ignored) and links `.cache/sway/bin` to it. It exits right away if that version is already built. mise's `_.path` puts `.cache/sway/bin` on `PATH` inside the project. `pnpm test` runs it before Vitest.
+
+The versions are the `swayVersion` and `wlrootsVersion` constants at the top of the script: sway 1.12 with wlroots 0.20.2. To update, check the tags at [sway](https://github.com/swaywm/sway/tags) and [wlroots](https://gitlab.freedesktop.org/wlroots/wlroots/-/tags), and pick the wlroots release that sway's `meson.build` asks for.
+
+The script builds both statically and turns off everything the tests don't use: Xwayland, man pages, the tray, swaybar, swaynag, the wallpaper and shell completions. It never downloads subprojects. Warnings aren't errors, because libinput 1.32 deprecates `LIBINPUT_CONFIG_SCROLL_CIRCULAR`.
+
+`@gtkx/cli/vitest-plugin` starts sway headless in each test worker, with its own runtime directory under `/tmp/gtkx-xdg-*`. It doesn't set `SWAYSOCK`, so shell tests look for `sway-ipc.*.sock` in `$XDG_RUNTIME_DIR`.
+
+## Testing
+
+### Tiers
+
+| Tier   | Command            | Runs                                                                       | Used for                                              |
+| ------ | ------------------ | -------------------------------------------------------------------------- | ----------------------------------------------------- |
+| Local  | `pnpm test`        | Every time, in the GTKX sandbox on your machine                            | Logic, components and the whole shell                 |
+| System | `pnpm test:system` | In CI and when touching system code, in a container from the Hydatos image | Promises that need a real systemd and system services |
+
+The local tier runs in a sandbox per test worker: headless sway, private D-Bus, in-memory GSettings and temporary files, so tests never touch the real session. From milestone 2, session services run as private copies in that sandbox: PipeWire with a pretend speaker, a small test app with a tray icon, and our own notification daemon. The daemon tests wait until `@gtkx/cli/vitest-plugin`'s built-in notification stub can be turned off.
+
+The system tier runs the same tests in a container started from the Hydatos image, with systemd running inside it as on a real machine. That gives a real systemd user manager, logind, NetworkManager with virtual network devices, power-profiles-daemon in its fallback mode, and possibly UPower with a fake battery. Hydatos is just a compatible OS with all the standard services; tests there must not rely on anything Hydatos-specific. The system tier starts once Hydatos publishes images.
+
+### Kinds
+
+| Kind       | Tier   | Checks                                                            | Runs on                                   |
+| ---------- | ------ | ----------------------------------------------------------------- | ----------------------------------------- |
+| Logic      | Local  | Dense logic with many cases, like the calendar's month grid       | Plain Node                                |
+| Component  | Local  | One part of the shell, used the way a person uses it              | Real GTK in headless sway                 |
+| Shell      | Local  | Promises that need the whole shell, like a bar per monitor        | The built shell in headless sway          |
+| System     | System | Promises that need system services, like apps outliving the shell | The Hydatos container                     |
+| Hand check | None   | What only real hardware has, like Bluetooth                       | A person, against the milestone checklist |
+
+### When a test is worth writing
+
+A test has to pass all five:
+
+1. **It names the mistake it catches.** You can finish the sentence "this fails if someone…".
+2. **Nothing else catches that mistake already,** neither another test nor the type checker. One test per mistake.
+3. **It checks what someone can observe:** what the user sees, or what another program relies on. Never internal steps.
+4. **It uses the most real version of each dependency that can run privately.** A fake is allowed only when neither tier can run the real thing, with the reason written next to it.
+5. **It runs at the lowest kind that can see the behavior.** Logic before component, component before shell, shell before system.
+
+Until the system tier exists, the command menu's component tests use a stand-in command runner, marked as temporary, and the runner itself is a hand check. No other fakes get added in the meantime.
+
+### Never tested
+
+- Guarantees GTK, GTKX or Effect already make
+- Types and schema declarations
+- Screenshots and widget-tree snapshots
+- State that nothing shows or uses
+- Deleted features
+
+Memory and idle CPU are measured by hand.
+
+### How the local tier runs
+
+Vitest runs two projects:
+
+- **`logic`** runs `src/**/*.test.ts` on plain Node. The services there can import `@gtkx/gi/gdk` and `@gtkx/gi/gio`, which need no display. `@gtkx/gi/gtk` and `@gtkx/gi/adw` open the display as soon as they're imported, so UI code stays out of logic tests.
+- **`ui`** runs `src/**/*.test.tsx` and the shell tests in `tests/`, under `@gtkx/cli/vitest-plugin`. The plugin gives each worker its own runtime directory, private D-Bus, headless sway, virtual seat and in-memory GSettings. The project preloads gtk4-layer-shell into the workers, as the shell's launcher must.
+
+Both run with `TZ=UTC` and `LC_ALL=en_US.UTF-8`, so the clock's output is predictable.
+
+A logic test that needs atoms builds a fresh `AtomRegistry`, and swaps in a service only when the test has a written reason to. Component tests wrap the component in `RegistryProvider` the same way.
+
+Time comes from Effect's `Clock`, which reads `Date.now()` and waits with `setTimeout`, so Vitest's fake timers move it. In component tests, `findBy` queries advance fake time while they poll. GTK's own timers keep the real clock.
+
+Shell tests build the shell into `.cache/shell-build` and start it as a child process against the worker's sway. They add monitors with sway's `create_output` IPC command, remove them with `output <name> unplug`, and check that each output's visible workspace starts below the bar, which shows the bar reserved its space.
+
+## Open questions
+
+- npm source plugin or a `node_modules` tarball for BuildStream
+- Whether niri can run headless, which would let shell tests run against the real compositor
+- The `@gtkx/cli/vitest-plugin` notification stub conflict (milestone 3)

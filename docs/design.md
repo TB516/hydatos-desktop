@@ -64,6 +64,25 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 - **Apps** report only failures to launch, like an unknown app ID. How an app exits later is its own business.
 - **Commands** also report exiting with an error or being killed, like "Backup failed: exit code 1". The command's output stays in the journal. A command that's really a long-running GUI program belongs in the menu as an app instead. A per-entry option to silence exit errors can come later if it's needed.
 
+### Right side: tray, privacy, quick settings
+
+- **Tray.** `StatusNotifierItem` icons sit directly in the bar (like GNOME's AppIndicator extension). Left-click activates (or opens the menu for menu-only apps), and right-click opens the app's menu in our GNOME-dark style.
+- **Privacy indicators.** Hidden when idle. When an app uses the microphone, camera or screen sharing (from PipeWire/WirePlumber via Astal), an orange GNOME-style pill appears with the active symbolic icons; clicking it shows which apps are using them at the top of Quick Settings.
+- **Quick settings.** Matches GNOME Shell's layout and styling: a top row with the battery pill (hidden without a battery) and circular Settings, Lock and Power buttons; volume and brightness sliders (with an inline audio output picker and mute toggle); and a 2-column grid of full-pill quick toggles with monochrome symbolic icons.
+  - **Expandable drawers.** Split pills (left toggles on/off, right arrow expands inline directly below that row, GNOME-style, with a circular icon badge header and a Settings link at the bottom) handle day-to-day switching for Wi-Fi networks, paired Bluetooth devices, audio outputs, power profiles and the power menu, while first-time pairing and advanced network setup stay in Settings.
+  - **Modular tiles.** Every tile implements the same small module contract (availability flag so missing hardware hides automatically, icon/label/subtitle, toggle action, and optional expandable drawer), so optional modules such as Tailscale can plug in cleanly later.
+
+### On-screen display and shell actions
+
+- **Shell actions.** Compositor keybinds invoke the running shell via standard `GApplication` actions over D-Bus (`io.github.TB516.HydatosShell`), such as `hydatos-shell volume up` or `hydatos-shell lock`, with no custom IPC socket.
+- **OSD.** A compact GNOME-dark pill near the bottom center of the focused monitor (`OVERLAY` layer, click-through, no keyboard focus) that fades out after about 1.5 seconds. Shows for GNOME's standard hardware set: speaker volume/mute, microphone mute, screen brightness and keyboard backlight (when present). Suppressed while Quick Settings is open.
+
+### Lock screen, idle and polkit
+
+- **Lock screen.** Uses `Gtk4SessionLock` (from `gtk4-layer-shell`, wrapping `ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`, with an optional wallpaper setting later) and checks passwords via PAM (`AstalAuth`). Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock, date and subtle top-right status icons; pressing any key or clicking reveals the avatar and password box while forwarding that first keystroke straight into the password field (Escape returns to the shield). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
+- **Idle.** Uses `ext-idle-notify-v1` (via Astal's `idle-notify`) with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming skips when there is no backlight, and Wayland video/media inhibitors suppress idle automatically.
+- **Polkit prompts.** Registers a `PolkitAgent.Listener` inside the shell process. Opens a centered GNOME-dark modal card on the focused monitor (`OVERLAY` layer, dimmed backdrop, exclusive keyboard focus) with "Authentication Required", polkit's message, user badge (selector only when multiple admin users exist), focused password input with inline retry errors, and Cancel / Authenticate buttons. Concurrent requests queue cleanly one after another.
+
 ## Launcher
 
 The launcher is a centered search popup in the same GNOME dark card style as the menus, opened by a compositor keybind calling a shell action (such as `hydatos-shell launcher toggle`). Leaving its layer-shell output unset lets the compositor open it on the focused monitor; it takes exclusive keyboard focus while open and closes on Escape or a click outside.

@@ -1,7 +1,8 @@
 import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import { CommandRunner } from "../services/command-runner.ts";
+import { Launcher } from "../services/launcher.ts";
 import { Monitors } from "../services/monitors.ts";
+import { Notifications } from "../services/notifications.ts";
 
 const syslogPriority = {
   Fatal: 2,
@@ -25,6 +26,6 @@ const journalLogger = Logger.withConsoleError(
 Atom.runtime.addGlobalLayer(Logger.layer([journalLogger]));
 
 /** The one runtime every atom runs its services on. Lasts the whole session. */
-export const shellRuntime = Atom.runtime(Layer.mergeAll(CommandRunner.layer, Monitors.layer)).pipe(
-  Atom.keepAlive,
-);
+export const shellRuntime = Atom.runtime(
+  Layer.mergeAll(Launcher.layer, Monitors.layer, Notifications.layer),
+).pipe(Atom.keepAlive);

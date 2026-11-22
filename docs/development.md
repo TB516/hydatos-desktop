@@ -73,7 +73,7 @@ Effect's Node services are the default for I/O. GLib comes in only where GTK or 
 3. **Once data is headed into or out of a GTK or GLib object, keep that whole job in GLib.** The user stylesheet goes into a CSS provider, so GIO opens it, watches it and reports its errors, without passing through Node.
 4. **Make a service when something changes over time or a test has a reason to replace it,** and name it after what the shell needs, not after the library. `Monitors` turns GDK's monitor signals into a stream. A one-off call like `GLib.getUserConfigDir()` needs no service.
 
-Effect's `ChildProcess` owns a child's lifetime by default: it signals the child's process group after it exits and kills the child when the fiber is interrupted. A process that must outlive the shell, like a launched app, needs `detached: false` and `handle.unref`, as `CommandRunner` does.
+Effect's `ChildProcess` owns a child's lifetime by default: it signals the child's process group after it exits and kills the child when the fiber is interrupted. A process that must outlive the shell, like a launched app, needs `detached: false` and `handle.unref`, as `Launcher` does.
 
 ## Shipping
 
@@ -135,7 +135,7 @@ A test has to pass all five:
 4. **It uses the most real version of each dependency that can run privately.** A fake is allowed only when neither tier can run the real thing, with the reason written next to it.
 5. **It runs at the lowest kind that can see the behavior.** Logic before component, component before shell, shell before system.
 
-Until the system tier exists, the command menu's component tests use a stand-in command runner, marked as temporary, and the runner itself is a hand check. No other fakes get added in the meantime.
+Until the system tier exists (and milestone 3 adds our own notification store), the command menu's component tests use temporary stand-ins for `Launcher` and `Notifications`, and launching real apps/commands is a hand check. No other fakes get added in the meantime.
 
 ### Never tested
 

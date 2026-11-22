@@ -1,20 +1,55 @@
 import { RegistryProvider } from "@effect/atom-react";
 import * as Gtk from "@gtkx/gi/gtk";
-import { render, screen, userEvent } from "@gtkx/testing";
+import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer } from "effect";
 import { expect, test, vi } from "vitest";
-import { CommandFailed, CommandRunner } from "../../../services/command-runner.ts";
-import { commands } from "../../../state/commands.ts";
+import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher.ts";
+import { type DesktopNotification, Notifications } from "../../../services/notifications.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { CommandMenu } from "./command-menu.tsx";
 
-// Temporary stand-in until the system test tier provides a real systemd user manager.
-async function renderWithRunner(run: CommandRunner["Service"]["run"]) {
+const sampleEntries: ReadonlyArray<MenuEntry> = [
+  {
+    kind: "app",
+    id: "files",
+    label: "Files",
+    iconName: "folder-symbolic",
+    appId: "org.gnome.Nautilus.desktop",
+  },
+  {
+    kind: "command",
+    id: "backup",
+    label: "Backup",
+    iconName: "drive-harddisk-symbolic",
+    argv: ["backup-script", "--quick"],
+  },
+];
+
+// Temporary stand-ins until the system test tier provides a real systemd user manager and
+// milestone 3 provides our own queryable notification store.
+async function renderMenu(overrides: {
+  launchApp?: Launcher["Service"]["launchApp"];
+  runCommand?: Launcher["Service"]["runCommand"];
+  sendNotification?: Notifications["Service"]["send"];
+}) {
+  const launcherLayer = Layer.succeed(
+    Launcher,
+    Launcher.of({
+      launchApp: overrides.launchApp ?? (() => Effect.void),
+      runCommand: overrides.runCommand ?? (() => Effect.void),
+      defaultMenuEntries: Effect.succeed(sampleEntries),
+    }),
+  );
+  const notificationsLayer = Layer.succeed(
+    Notifications,
+    Notifications.of({
+      send: overrides.sendNotification ?? (() => Effect.void),
+    }),
+  );
+
   await render(
     <RegistryProvider
-      initialValues={[
-        [shellRuntime.layer, Layer.succeed(CommandRunner, CommandRunner.of({ run }))],
-      ]}
+      initialValues={[[shellRuntime.layer, Layer.mergeAll(launcherLayer, notificationsLayer)]]}
     >
       <CommandMenu />
     </RegistryProvider>,
@@ -25,29 +60,43 @@ function openMenu() {
   return userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Commands" }));
 }
 
-test("lists every command and runs the one clicked", async () => {
-  const run = vi.fn(() => Effect.void);
-  await renderWithRunner(run);
+test("lists apps and commands and launches each through its own path", async () => {
+  const launchApp = vi.fn(() => Effect.void);
+  const runCommand = vi.fn(() => Effect.void);
+  await renderMenu({ launchApp, runCommand });
 
   await openMenu();
+  await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Files" }));
+  expect(launchApp).toHaveBeenCalledExactlyOnceWith("org.gnome.Nautilus.desktop");
 
-  for (const command of commands.values()) {
-    expect(
-      await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: command.label }),
-    ).toBeVisible();
-  }
-
-  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Files" }));
-
-  expect(run).toHaveBeenCalledExactlyOnceWith(commands.get("files")?.argv);
+  await openMenu();
+  await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Backup" }));
+  expect(runCommand).toHaveBeenCalledExactlyOnceWith(["backup-script", "--quick"]);
 });
 
-test("shows why a command failed", async () => {
-  await renderWithRunner(() => Effect.fail(new CommandFailed({ message: "exit code 1" })));
+test("reports failures as a desktop notification and shows nothing inside the menu", async () => {
+  const sent: Array<DesktopNotification> = [];
+  await renderMenu({
+    runCommand: () => Effect.fail(new LaunchFailed({ message: "exit code 1" })),
+    sendNotification: (notification) =>
+      Effect.sync(() => {
+        sent.push(notification);
+      }),
+  });
 
   await openMenu();
-  await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Terminal" }));
-  await openMenu();
+  await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Backup" }));
 
-  expect(await screen.findByText("Terminal failed: exit code 1")).toBeVisible();
+  await waitFor(() =>
+    expect(sent).toEqual([
+      {
+        summary: "Backup failed",
+        body: "exit code 1",
+        iconName: "dialog-error-symbolic",
+      },
+    ]),
+  );
+
+  await openMenu();
+  expect(screen.queryByText(/exit code 1/i)).toBeNull();
 });

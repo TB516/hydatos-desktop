@@ -1,0 +1,336 @@
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
+import * as Gdk from "@gtkx/gi/gdk";
+import * as Gio from "@gtkx/gi/gio";
+import * as GioUnix from "@gtkx/gi/giounix";
+import * as GLib from "@gtkx/gi/glib";
+import { Context, Effect, Layer, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { randomBytes } from "node:crypto";
+import { basename } from "node:path";
+
+const SYSTEMD_BUS_NAME = "org.freedesktop.systemd1";
+const SYSTEMD_OBJECT_PATH = "/org/freedesktop/systemd1";
+const SYSTEMD_MANAGER_INTERFACE = "org.freedesktop.systemd1.Manager";
+
+/** An entry in the command menu: either an installed app by ID or a command line. */
+export type MenuEntry =
+  | {
+      readonly kind: "app";
+      readonly id: string;
+      readonly label: string;
+      /** A symbolic icon from the icon theme. */
+      readonly iconName: string;
+      readonly appId: string;
+    }
+  | {
+      readonly kind: "command";
+      readonly id: string;
+      readonly label: string;
+      /** A symbolic icon from the icon theme. */
+      readonly iconName: string;
+      readonly argv: ReadonlyArray<string>;
+    };
+
+/** An app failed to launch, or a command exited with an error or signal. */
+export class LaunchFailed extends Schema.TaggedError<LaunchFailed>()("LaunchFailed", {
+  /** Why it failed, such as "exit code 1" or "app not found". */
+  message: Schema.String,
+}) {}
+
+/**
+ * Builds a transient systemd scope unit name following systemd's desktop environment guide:
+ * `app-hydatos-<name>-<random>.scope`. Dashes and invalid unit characters in `name` are
+ * replaced with `_`, and any leading path or trailing `.desktop` suffix is stripped.
+ */
+export function scopeUnitName(name: string, random = randomBytes(4).toString("hex")): string {
+  const base = basename(name).replace(/\.desktop$/, "");
+  const sanitized = base.replace(/[^A-Za-z0-9._:@]/g, "_").replace(/^_+|_+$/g, "");
+  const unitPart = sanitized || "command";
+
+  return `app-hydatos-${unitPart}-${random}.scope`;
+}
+
+/** Launches installed apps and commands in named systemd scopes with Wayland focus tokens. */
+export class Launcher extends Context.Service<
+  Launcher,
+  {
+    /** Launches an installed app by its desktop ID and succeeds once launch completes. */
+    readonly launchApp: (appId: string) => Effect.Effect<void, LaunchFailed>;
+    /** Runs `argv` in a named systemd scope and succeeds once it exits with code 0. */
+    readonly runCommand: (argv: ReadonlyArray<string>) => Effect.Effect<void, LaunchFailed>;
+    /** Built-in default menu entries (system default Terminal and Files) with no hardcoded products. */
+    readonly defaultMenuEntries: Effect.Effect<ReadonlyArray<MenuEntry>>;
+  }
+>()("hydatos-shell/Launcher") {
+  static readonly layer = Layer.effect(
+    Launcher,
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const resolveDefaultTerminalId = Effect.gen(function* () {
+        const fromXdg = yield* spawner
+          .string(ChildProcess.make("xdg-terminal-exec", ["--print-id"]))
+          .pipe(
+            Effect.map((output) => {
+              const firstLine = output.trim().split("\n")[0] ?? "";
+              // xdg-terminal-exec appends optional `:action` after the desktop ID.
+              const desktopId = firstLine.split(":")[0]?.trim() ?? "";
+
+              if (desktopId.length === 0) {
+                return null;
+              }
+
+              return desktopId;
+            }),
+            Effect.orElseSucceed(() => null),
+          );
+
+        if (fromXdg !== null && GioUnix.DesktopAppInfo.new(fromXdg) !== null) {
+          return fromXdg;
+        }
+
+        return findInstalledTerminalId();
+      });
+
+      return Launcher.of({
+        launchApp: (appId) =>
+          Effect.gen(function* () {
+            const desktopId = toDesktopId(appId);
+            const appInfo = GioUnix.DesktopAppInfo.new(desktopId);
+
+            if (appInfo === null) {
+              return yield* new LaunchFailed({ message: `app not found (${appId})` });
+            }
+
+            const launchContext = createLaunchContext();
+            let spawnedPid = 0;
+
+            yield* Effect.try({
+              try: () => {
+                appInfo.launchUrisAsManager(
+                  [],
+                  launchContext,
+                  GLib.SpawnFlags.SEARCH_PATH,
+                  null,
+                  (_info, pid) => {
+                    spawnedPid = pid;
+                  },
+                );
+              },
+              catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
+            });
+
+            if (spawnedPid > 0) {
+              const scopeName = scopeUnitName(desktopId);
+              yield* movePidToSystemdScope(spawnedPid, scopeName, appInfo.getName());
+            }
+          }),
+
+        runCommand: (argv) =>
+          Effect.gen(function* () {
+            const [program] = argv;
+
+            if (program === undefined) {
+              return yield* new LaunchFailed({ message: "empty command" });
+            }
+
+            const scopeName = scopeUnitName(program);
+            const launchContext = createLaunchContext();
+            const activationToken = launchContext?.getStartupNotifyId(null, null) ?? null;
+
+            // Each command gets its own named systemd scope, so it keeps running when the shell
+            // stops or restarts. `--expand-environment=no` prevents systemd-run from expanding `$`
+            // in arguments such as `sh -c 'echo $HOME'`.
+            const command = ChildProcess.make(
+              "systemd-run",
+              [
+                "--user",
+                "--scope",
+                "--collect",
+                "--quiet",
+                "--slice=app.slice",
+                `--unit=${scopeName}`,
+                "--expand-environment=no",
+                "--",
+                ...argv,
+              ],
+              // Effect owns a child's lifetime by default: it signals the child's process group
+              // once it exits and kills it when interrupted. A launched program must outlive both,
+              // so keep it in the shell's process group and unreference its handle.
+              {
+                detached: false,
+                stdin: "ignore",
+                stdout: "inherit",
+                stderr: "inherit",
+                ...activationEnv(activationToken),
+              },
+            );
+            const handle = yield* spawner.spawn(command);
+            yield* Effect.asVoid(handle.unref);
+            const exitCode = yield* handle.exitCode;
+
+            if (exitCode !== 0) {
+              return yield* new LaunchFailed({ message: `exit code ${exitCode}` });
+            }
+          }).pipe(
+            Effect.scoped,
+            Effect.catchTag("PlatformError", (error) =>
+              Effect.fail(new LaunchFailed({ message: errorMessage(error.cause, error.message) })),
+            ),
+          ),
+
+        defaultMenuEntries: Effect.gen(function* () {
+          const entries: Array<MenuEntry> = [];
+          const terminalId = yield* resolveDefaultTerminalId;
+
+          if (terminalId !== null) {
+            entries.push({
+              kind: "app",
+              id: "terminal",
+              label: "Terminal",
+              iconName: "utilities-terminal-symbolic",
+              appId: terminalId,
+            });
+          }
+
+          const filesId = Gio.AppInfo.getDefaultForType("inode/directory", false)?.getId() ?? null;
+
+          if (filesId !== null) {
+            entries.push({
+              kind: "app",
+              id: "files",
+              label: "Files",
+              iconName: "folder-symbolic",
+              appId: filesId,
+            });
+          }
+
+          return entries;
+        }),
+      });
+    }),
+  ).pipe(
+    Layer.provide(NodeChildProcessSpawner.layer),
+    Layer.provide([NodeFileSystem.layer, NodePath.layer]),
+  );
+}
+
+function toDesktopId(appId: string): string {
+  if (appId.endsWith(".desktop")) {
+    return appId;
+  }
+
+  return `${appId}.desktop`;
+}
+
+function errorMessage(error: unknown, fallback?: string): string {
+  if (error instanceof Error) {
+    return error.message;
+  }
+
+  if (fallback !== undefined) {
+    return fallback;
+  }
+
+  return String(error);
+}
+
+function activationEnv(token: string | null) {
+  if (token === null) {
+    return {};
+  }
+
+  return {
+    extendEnv: true,
+    env: {
+      XDG_ACTIVATION_TOKEN: token,
+      DESKTOP_STARTUP_ID: token,
+    },
+  };
+}
+
+function createLaunchContext(): Gdk.AppLaunchContext | null {
+  const display = Gdk.Display.getDefault();
+
+  if (display === null) {
+    return null;
+  }
+
+  return display.getAppLaunchContext();
+}
+
+function findInstalledTerminalId(): string | null {
+  for (const app of Gio.AppInfo.getAll()) {
+    if (!app.shouldShow()) {
+      continue;
+    }
+
+    const id = app.getId();
+
+    if (id === null) {
+      continue;
+    }
+
+    const desktopInfo = GioUnix.DesktopAppInfo.new(id);
+    const categories = desktopInfo?.getCategories()?.split(";") ?? [];
+
+    if (categories.includes("TerminalEmulator")) {
+      return id;
+    }
+  }
+
+  return null;
+}
+
+function movePidToSystemdScope(pid: number, unitName: string, description: string) {
+  return Effect.tryPromise(async () => {
+    const bus = Gio.busGetSync(Gio.BusType.SESSION, null);
+    const properties = GLib.Variant.newArray(new GLib.VariantType("(sv)"), [
+      GLib.Variant.newTuple([
+        GLib.Variant.newString("PIDs"),
+        GLib.Variant.newVariant(
+          GLib.Variant.newArray(new GLib.VariantType("u"), [GLib.Variant.newUint32(pid)]),
+        ),
+      ]),
+      GLib.Variant.newTuple([
+        GLib.Variant.newString("CollectMode"),
+        GLib.Variant.newVariant(GLib.Variant.newString("inactive-or-failed")),
+      ]),
+      GLib.Variant.newTuple([
+        GLib.Variant.newString("Slice"),
+        GLib.Variant.newVariant(GLib.Variant.newString("app.slice")),
+      ]),
+      GLib.Variant.newTuple([
+        GLib.Variant.newString("Description"),
+        GLib.Variant.newVariant(GLib.Variant.newString(description)),
+      ]),
+    ]);
+    const aux = GLib.Variant.newArray(new GLib.VariantType("(sa(sv))"), []);
+    const parameters = GLib.Variant.newTuple([
+      GLib.Variant.newString(unitName),
+      GLib.Variant.newString("fail"),
+      properties,
+      aux,
+    ]);
+
+    return bus.call(
+      SYSTEMD_BUS_NAME,
+      SYSTEMD_OBJECT_PATH,
+      SYSTEMD_MANAGER_INTERFACE,
+      "StartTransientUnit",
+      parameters,
+      new GLib.VariantType("(o)"),
+      Gio.DBusCallFlags.NONE,
+      5_000,
+    );
+  }).pipe(
+    Effect.asVoid,
+    // Best effort: the app is already launched (and Flatpak or D-Bus services manage their own
+    // units), so don't report a failure if systemd isn't running or the process already moved.
+    Effect.catch((error) =>
+      Effect.logDebug("Could not move launched app into transient systemd scope", error),
+    ),
+  );
+}

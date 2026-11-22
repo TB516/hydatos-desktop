@@ -1,56 +1,53 @@
 import { Cause, Effect, Predicate } from "effect";
-import * as Atom from "effect/reactivity/Atom";
-import { CommandRunner } from "../services/command-runner.ts";
+import { Launcher, type MenuEntry } from "../services/launcher.ts";
+import { Notifications } from "../services/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
 
-/** A command menu entry. */
-export type Command = {
-  readonly label: string;
-  /** A symbolic icon from the icon theme. */
-  readonly iconName: string;
-  readonly argv: ReadonlyArray<string>;
-};
-
-/** The command menu, in display order. Hard-coded until the settings app exists. */
-export const commands = new Map<string, Command>([
-  ["terminal", { label: "Terminal", iconName: "utilities-terminal-symbolic", argv: ["ghostty"] }],
-  ["files", { label: "Files", iconName: "folder-symbolic", argv: ["nautilus", "--new-window"] }],
-  [
-    "settings",
-    { label: "Settings", iconName: "emblem-system-symbolic", argv: ["gnome-control-center"] },
-  ],
-  [
-    "system-monitor",
-    {
-      label: "System Monitor",
-      iconName: "utilities-system-monitor-symbolic",
-      argv: ["flatpak", "run", "io.missioncenter.MissionCenter"],
-    },
-  ],
-]);
+export type { MenuEntry };
 
 /**
- * Runs a command menu entry. While it runs the result is waiting, then it holds the
- * outcome of the latest run. Runs can overlap, such as two terminals.
+ * The entries shown in the command menu, in display order. Falls back to the system's default
+ * Terminal and Files until the settings file exists.
  */
-export const runCommand = Atom.family((commandId: string) =>
-  shellRuntime.fn(
-    Effect.fn("runCommand")(
-      function* () {
-        const command = commands.get(commandId);
-
-        if (command === undefined) {
-          return yield* Effect.die(`Unknown command ${commandId}`);
-        }
-
-        const runner = yield* CommandRunner;
-        yield* runner.run(command.argv);
-      },
-      Effect.tapCauseIf(Predicate.not(Cause.hasInterruptsOnly), (cause) =>
-        Effect.logError("Command failed", cause),
-      ),
-      Effect.annotateLogs({ commandId }),
-    ),
-    { concurrent: true },
-  ),
+export const menuEntries = shellRuntime.atom(
+  Launcher.use((launcher) => launcher.defaultMenuEntries),
 );
+
+/**
+ * Launches a command menu entry (app or command). Failures are logged to the journal and shown
+ * as a desktop notification rather than inside the menu. Runs can overlap.
+ */
+export const launchMenuEntry = shellRuntime.fn(
+  Effect.fn("launchMenuEntry")(function* (entry: MenuEntry) {
+    const launcher = yield* Launcher;
+    const notifications = yield* Notifications;
+
+    const run = runEntry(launcher, entry);
+
+    yield* run.pipe(
+      Effect.catchTag("LaunchFailed", (error) =>
+        Effect.gen(function* () {
+          yield* Effect.logError("Command menu entry failed", Cause.fail(error));
+          yield* notifications.send({
+            summary: `${entry.label} failed`,
+            body: error.message,
+            iconName: "dialog-error-symbolic",
+          });
+        }),
+      ),
+      Effect.tapCauseIf(Predicate.not(Cause.hasInterruptsOnly), (cause) =>
+        Effect.logError("Command menu entry crashed", cause),
+      ),
+      Effect.annotateLogs({ entryId: entry.id, kind: entry.kind }),
+    );
+  }),
+  { concurrent: true },
+);
+
+function runEntry(launcher: Launcher["Service"], entry: MenuEntry) {
+  if (entry.kind === "app") {
+    return launcher.launchApp(entry.appId);
+  }
+
+  return launcher.runCommand(entry.argv);
+}

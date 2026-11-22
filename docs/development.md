@@ -68,7 +68,7 @@ A provider that waits on one service and shows an error screen only fits where a
 
 Effect's Node services are the default for I/O. GLib comes in only where GTK or the desktop needs it. GLib calls still run inside Effect, through `Effect.sync`, `Stream.callback` and finalizers; these rules only pick the library underneath.
 
-1. **Time is always Effect:** `Clock`, `Schedule` and `Effect.sleep`, never `GLib.timeout_add`, so fake timers drive it in tests. The clock waits for the next minute with `Effect.sleep`.
+1. **Time is always Effect:** `Clock`, `Schedule` and `Effect.sleep`, never `GLib.timeout_add`, so fake timers drive it in tests. The clock ticks on the minute with `Schedule.cron`.
 2. **Decide each step on its own.** Use GLib if the step touches a GTK or GLib object or needs desktop knowledge: XDG folders, D-Bus, launching `.desktop` apps, MIME types, monitors. Otherwise use Effect's Node services as they are, never rebuilt on top of GLib. If you're unsure, use Effect. The settings file takes its folder from `GLib.getUserConfigDir()` and is read and watched with Effect's `FileSystem`. The command menu runs `systemd-run` with Effect's `ChildProcess`.
 3. **Once data is headed into or out of a GTK or GLib object, keep that whole job in GLib.** The user stylesheet goes into a CSS provider, so GIO opens it, watches it and reports its errors, without passing through Node.
 4. **Make a service when something changes over time or a test has a reason to replace it,** and name it after what the shell needs, not after the library. `Monitors` turns GDK's monitor signals into a stream. A one-off call like `GLib.getUserConfigDir()` needs no service.

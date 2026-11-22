@@ -20,9 +20,9 @@ export function localWeekLayout(): WeekLayout {
   return { firstDay, weekend };
 }
 
-/** The local calendar day of a moment, as midnight UTC. */
-export function localDay(time: DateTime.DateTime): DateTime.Utc {
-  const parts = DateTime.toParts(DateTime.setZone(time, DateTime.zoneMakeLocal()));
+/** The calendar day of a zoned moment, as midnight UTC. */
+export function localDay(time: DateTime.Zoned): DateTime.Utc {
+  const parts = DateTime.toParts(time);
   return DateTime.makeUnsafe({ year: parts.year, month: parts.month, day: parts.day });
 }
 

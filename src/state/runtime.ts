@@ -3,6 +3,7 @@ import * as Atom from "effect/reactivity/Atom";
 import { Launcher } from "../services/launcher.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Notifications } from "../services/notifications.ts";
+import { TimeZone } from "../services/timezone.ts";
 
 const syslogPriority = {
   Fatal: 2,
@@ -27,5 +28,5 @@ Atom.runtime.addGlobalLayer(Logger.layer([journalLogger]));
 
 /** The one runtime every atom runs its services on. Lasts the whole session. */
 export const shellRuntime = Atom.runtime(
-  Layer.mergeAll(Launcher.layer, Monitors.layer, Notifications.layer),
+  Layer.mergeAll(Launcher.layer, Monitors.layer, Notifications.layer, TimeZone.layer),
 ).pipe(Atom.keepAlive);

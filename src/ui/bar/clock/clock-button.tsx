@@ -41,7 +41,7 @@ export function ClockButton() {
     return <GtkMenuButton hasFrame={false} />;
   }
 
-  const date = DateTime.formatLocal(time.value, { dateStyle: "long" });
+  const date = DateTime.format(time.value, { dateStyle: "long" });
 
   return (
     <GtkMenuButton
@@ -64,7 +64,7 @@ export function ClockButton() {
   );
 }
 
-function ClockPanel(props: { time: DateTime.DateTime; date: string }) {
+function ClockPanel(props: { time: DateTime.Zoned; date: string }) {
   return (
     <GtkBox>
       {/* Notifications and media controls replace the placeholder in milestone 3. */}
@@ -82,7 +82,7 @@ function ClockPanel(props: { time: DateTime.DateTime; date: string }) {
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12}>
         <GtkBox orientation={Gtk.Orientation.VERTICAL} marginStart={9} marginTop={9}>
           <GtkLabel
-            label={DateTime.formatLocal(props.time, { weekday: "long" })}
+            label={DateTime.format(props.time, { weekday: "long" })}
             cssClasses={[weekdayLabel]}
             xalign={0}
           />

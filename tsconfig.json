@@ -1,0 +1,42 @@
+{
+  "$schema": "./node_modules/@effect/tsgo/schema.json",
+  "compilerOptions": {
+    // Node with type stripping, no build step
+    "target": "ES2024",
+    // Node also ships Intl.Locale's getWeekInfo, which the calendar uses for the first weekday.
+    "lib": ["ES2024", "ESNext.Intl"],
+    "module": "NodeNext",
+    "noEmit": true,
+    "verbatimModuleSyntax": true,
+    "erasableSyntaxOnly": true,
+    "rewriteRelativeImportExtensions": true,
+    "types": ["node", "react"],
+
+    // GTKX generates its bindings into node_modules/.gtkx
+    "jsx": "react-jsx",
+    "skipLibCheck": true,
+    "paths": {
+      "@gtkx/gi/*": ["./node_modules/.gtkx/gi/*/index.d.ts", "./node_modules/.gtkx/gi/*.d.ts"],
+      "@gtkx/jsx/*": ["./node_modules/.gtkx/jsx/*/index.d.ts", "./node_modules/.gtkx/jsx/*.d.ts"]
+    },
+
+    // Strictness
+    "strict": true,
+    "noUncheckedIndexedAccess": true,
+    "exactOptionalPropertyTypes": true,
+    "noImplicitOverride": true,
+    "noImplicitReturns": true,
+    "noFallthroughCasesInSwitch": true,
+
+    // Read by effect-tsgo, which runs in place of the stock tsc.
+    // Atom is marked unstable, but the design picked it on purpose.
+    "plugins": [
+      {
+        "name": "@effect/language-service",
+        "diagnosticSeverity": { "unstableApiUsage": "off" }
+      }
+    ]
+  },
+  "files": ["node_modules/.gtkx/env.d.ts"],
+  "include": ["src", "tests", "scripts", "*.config.ts"]
+}

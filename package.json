@@ -1,0 +1,44 @@
+{
+  "name": "hydatos-desktop",
+  "version": "0.0.0",
+  "private": true,
+  "description": "The desktop shell and settings app for Hydatos",
+  "type": "module",
+  "scripts": {
+    "dev": "LD_PRELOAD=libgtk4-layer-shell.so.0 gtkx dev",
+    "build": "gtkx build",
+    "codegen": "gtkx codegen",
+    "test": "node scripts/build-sway.ts && vitest run",
+    "typecheck": "gtkx codegen && effect-tsgo tsc",
+    "lint": "oxlint",
+    "lint:fix": "oxlint --fix",
+    "format": "oxfmt",
+    "format:check": "oxfmt --check",
+    "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
+  },
+  "dependencies": {
+    "@effect/atom-react": "4.1.4",
+    "@effect/platform-node": "4.1.4",
+    "@gtkx/cairo": "2.0.0-beta.14",
+    "@gtkx/css": "2.0.0-beta.14",
+    "@gtkx/react": "2.0.0-beta.14",
+    "@gtkx/runtime": "2.0.0-beta.14",
+    "effect": "4.1.4",
+    "react": "19.3.1"
+  },
+  "devDependencies": {
+    "@effect/tsgo": "0.70.0",
+    "@gtkx/cli": "2.0.0-beta.14",
+    "@gtkx/config": "2.0.0-beta.14",
+    "@gtkx/testing": "2.0.0-beta.14",
+    "@types/node": "26.6.6",
+    "@types/react": "19.3.0",
+    "oxfmt": "0.79.0",
+    "oxlint": "1.94.0",
+    "typescript": "7.0.2",
+    "vitest": "5.1.1"
+  },
+  "engines": {
+    "node": ">=26.7.0"
+  }
+}

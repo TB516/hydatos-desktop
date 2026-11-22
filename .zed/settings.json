@@ -1,0 +1,32 @@
+{
+  // Run the Effect-patched TypeScript server instead of the extension's stock copy.
+  "lsp": {
+    "typescript-ls": {
+      "binary": {
+        "path": "node_modules/.bin/effect-tsgo",
+        "arguments": ["tsc", "--lsp", "--stdio"]
+      }
+    }
+  },
+
+  // oxfmt formats every file type in this repo; oxlint fixes TypeScript first.
+  "format_on_save": "on",
+  "formatter": { "language_server": { "name": "oxfmt" } },
+  // Explicitly disable Zed's built-in TS6 servers so only effect-tsgo type-checks.
+  "languages": {
+    "TypeScript": {
+      "language_servers": ["typescript-ls", "!vtsls", "!typescript-language-server", "..."],
+      "formatter": [
+        { "code_action": "source.fixAll.oxc" },
+        { "language_server": { "name": "oxfmt" } }
+      ]
+    },
+    "TSX": {
+      "language_servers": ["typescript-ls", "!vtsls", "!typescript-language-server", "..."],
+      "formatter": [
+        { "code_action": "source.fixAll.oxc" },
+        { "language_server": { "name": "oxfmt" } }
+      ]
+    }
+  }
+}

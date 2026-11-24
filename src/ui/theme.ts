@@ -12,6 +12,8 @@ injectGlobal(`
     --hydatos-card-border: #424247;
     --hydatos-row-hover-bg: #53535a;
     --hydatos-dim-fg: #9b9b9d;
+    --hydatos-lock-bg: #141418;
+    --hydatos-error-fg: #ff7b63;
   }
 `);
 
@@ -24,4 +26,6 @@ export const theme = {
   cardBorder: "var(--hydatos-card-border)",
   rowHoverBg: "var(--hydatos-row-hover-bg)",
   dimFg: "var(--hydatos-dim-fg)",
+  lockBg: "var(--hydatos-lock-bg)",
+  errorFg: "var(--hydatos-error-fg)",
 } as const;

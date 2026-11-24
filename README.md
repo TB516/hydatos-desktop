@@ -12,11 +12,13 @@ The simplest change is a color. Set any of these on `:root`:
 | ------------------------ | ---------------------------------------- |
 | `--hydatos-bar-bg`       | The bar's background                     |
 | `--hydatos-bar-fg`       | The bar's text and icons                 |
-| `--hydatos-card-bg`      | Menus and panels that open from the bar  |
-| `--hydatos-card-fg`      | Text in menus and panels                 |
-| `--hydatos-card-border`  | The edge around menus and panels         |
-| `--hydatos-row-hover-bg` | A menu row under the pointer             |
-| `--hydatos-dim-fg`       | Quieter text, like weekdays and weekends |
+| `--hydatos-card-bg`      | Menus, panels, OSD and dialogs           |
+| `--hydatos-card-fg`      | Text in menus, panels, OSD and dialogs   |
+| `--hydatos-card-border`  | The edge around menus, panels and inputs |
+| `--hydatos-row-hover-bg` | A hovered menu row or button             |
+| `--hydatos-dim-fg`       | Quieter text, like weekdays and hints    |
+| `--hydatos-lock-bg`      | The lock screen background               |
+| `--hydatos-error-fg`     | Error text in authentication prompts     |
 
 For example, a dark blue bar with softer menus:
 
@@ -33,14 +35,17 @@ The highlight color, such as today's date in the calendar, follows the accent co
 
 You can also write any other GTK CSS rule, for example to change corner radius, fonts or spacing. These names stay the same between versions:
 
-| Class                   | What it is                                                                     |
-| ----------------------- | ------------------------------------------------------------------------------ |
-| `.hydatos-bar`          | The bar                                                                        |
-| `.hydatos-dropdown`     | Any menu or panel that opens from the bar                                      |
-| `.hydatos-command-menu` | The command menu                                                               |
-| `.hydatos-command`      | One command in the command menu                                                |
-| `.hydatos-clock-panel`  | The panel that opens from the clock                                            |
-| `.hydatos-calendar`     | The calendar, with `.day`, `.today`, `.weekend` and `.other-month` on its days |
+| Class                    | What it is                                                                     |
+| ------------------------ | ------------------------------------------------------------------------------ |
+| `.hydatos-bar`           | The bar                                                                        |
+| `.hydatos-dropdown`      | Any menu or panel that opens from the bar                                      |
+| `.hydatos-command-menu`  | The command menu                                                               |
+| `.hydatos-command`       | One command in the command menu                                                |
+| `.hydatos-clock-panel`   | The panel that opens from the clock                                            |
+| `.hydatos-calendar`      | The calendar, with `.day`, `.today`, `.weekend` and `.other-month` on its days |
+| `.hydatos-osd`           | The on-screen display pill (volume, mute and brightness)                       |
+| `.hydatos-lock-screen`   | The lock screen surface                                                        |
+| `.hydatos-polkit-dialog` | The Polkit authentication dialog card                                          |
 
 ```css
 /* Square menus instead of rounded ones */

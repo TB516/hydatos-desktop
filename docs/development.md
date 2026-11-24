@@ -8,7 +8,7 @@ The shell uses GTKX 2.0 with React and Effect on Node 26, with Atom for UI state
 
 GTKX 2.0 is in beta, with stable due on 1 December 2026, so versions stay pinned exactly. Astal provides the system service libraries from milestone 2, pinned to one commit.
 
-The polkit agent can run inside the shell process. That worked on GTKX 1.6 and needs a recheck on 2.0 in milestone 2.
+The polkit agent runs inside the shell process via `Gio.DBusConnection.registerObjectWithClosures2` and `PolkitAgent.Session`, verified on GTKX 2.0.
 
 ### Milestone 1 decision checklist
 
@@ -27,11 +27,12 @@ The repo is a single package until the settings app starts, then it becomes a pn
 
 ### Layout
 
-`src/` splits into three layers with one-way dependencies (`ui/` → `state/` → `services/`), plus `src/index.tsx` as the entry point. Import files directly; no `index.ts` barrel files.
+`src/` splits into three layers with one-way dependencies (`ui/` → `state/` → `services/`), plus `src/cli/` for `effect/cli` subcommands and `src/index.tsx` as the entry point. Import files directly; no `index.ts` barrel files.
 
 - **`src/services/`** holds Effect services, layers and OS/GObject watchers (anything talking to GDK, GIO, GTK CSS providers, systemd, Astal, D-Bus). No React, no Atoms.
 - **`src/state/`** holds `runtime.ts` and the reactive Atoms that bridge `services/` to the UI, plus shared domain logic. No React or GTK widgets.
 - **`src/ui/`** holds GTKX components (`shell.tsx`, `theme.ts`, `components/` for shared primitives, and one folder per top-level shell surface such as `bar/`, with its sub-widgets and view-only helpers nested inside). Components read and trigger atoms from `state/` and never import `services/` directly.
+- **`src/cli/`** holds the `effect/cli` command tree (`cli.ts` and one file per subcommand in `commands/`). Subcommands invoke `ShellActions` without loading GTK.
 
 ### Services
 

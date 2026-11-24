@@ -1,6 +1,7 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, DateTime, Effect, Layer, Option, Queue, Stream } from "effect";
+import { getSystemBus, subscribeDBusSignal } from "./dbus.ts";
 
 const TIMEDATE_BUS_NAME = "org.freedesktop.timedate1";
 const TIMEDATE_OBJECT_PATH = "/org/freedesktop/timedate1";
@@ -35,9 +36,7 @@ function watchSystemTimeZone(): Stream.Stream<DateTime.TimeZone> {
         return;
       }
 
-      const bus = yield* Effect.try(() => Gio.busGetSync(Gio.BusType.SYSTEM, null)).pipe(
-        Effect.orElseSucceed(() => null),
-      );
+      const bus = yield* getSystemBus;
 
       if (bus === null) {
         return;
@@ -51,14 +50,16 @@ function watchSystemTimeZone(): Stream.Stream<DateTime.TimeZone> {
         }
       };
 
-      const subscriptionId = bus.signalSubscribe(
-        TIMEDATE_BUS_NAME,
-        PROPERTIES_INTERFACE,
-        "PropertiesChanged",
-        TIMEDATE_OBJECT_PATH,
-        TIMEDATE_INTERFACE,
-        Gio.DBusSignalFlags.NONE,
-        (_connection, _sender, _path, _iface, _signal, parameters) => {
+      yield* subscribeDBusSignal(
+        bus,
+        {
+          sender: TIMEDATE_BUS_NAME,
+          interfaceName: PROPERTIES_INTERFACE,
+          member: "PropertiesChanged",
+          objectPath: TIMEDATE_OBJECT_PATH,
+          arg0: TIMEDATE_INTERFACE,
+        },
+        (parameters) => {
           const changed = parameters.getChildValue(1);
           const value = new GLib.VariantDict(changed).lookupValue(
             "Timezone",
@@ -71,8 +72,6 @@ function watchSystemTimeZone(): Stream.Stream<DateTime.TimeZone> {
           }
         },
       );
-
-      yield* Effect.addFinalizer(() => Effect.sync(() => bus.signalUnsubscribe(subscriptionId)));
 
       yield* readCurrentTimeZone(bus).pipe(
         Effect.tap((zoneName) => {

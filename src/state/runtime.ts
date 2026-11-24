@@ -1,8 +1,15 @@
+import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
+import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
+import * as NodePath from "@effect/platform-node/NodePath";
 import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
+import { Authenticator } from "../services/authenticator.ts";
 import { Launcher } from "../services/launcher.ts";
+import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Notifications } from "../services/notifications.ts";
+import { Polkit } from "../services/polkit.ts";
+import { SessionLock } from "../services/session-lock.ts";
 import { TimeZone } from "../services/timezone.ts";
 
 const syslogPriority = {
@@ -26,7 +33,19 @@ const journalLogger = Logger.withConsoleError(
 
 Atom.runtime.addGlobalLayer(Logger.layer([journalLogger]));
 
+const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
+  Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
+);
+
+const shellLayer = Layer.mergeAll(
+  Authenticator.layer,
+  Launcher.layer,
+  Monitors.layer,
+  Notifications.layer,
+  Polkit.layer,
+  SessionLock.layer,
+  TimeZone.layer,
+).pipe(Layer.provideMerge(Logind.layer), Layer.provide(nodePlatformLayer));
+
 /** The one runtime every atom runs its services on. Lasts the whole session. */
-export const shellRuntime = Atom.runtime(
-  Layer.mergeAll(Launcher.layer, Monitors.layer, Notifications.layer, TimeZone.layer),
-).pipe(Atom.keepAlive);
+export const shellRuntime = Atom.runtime(shellLayer).pipe(Atom.keepAlive);

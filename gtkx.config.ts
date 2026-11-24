@@ -2,7 +2,13 @@ import { defineConfig } from "@gtkx/config";
 
 export default defineConfig({
   applicationId: "io.github.TB516.HydatosShell",
-  libraries: ["Gtk4LayerShell-1.0", "GioUnix-2.0"],
+  libraries: [
+    "Gtk4LayerShell-1.0",
+    "Gtk4SessionLock-1.0",
+    "GioUnix-2.0",
+    "Polkit-1.0",
+    "PolkitAgent-1.0",
+  ],
   agents: {
     reference: false,
     rules: false,

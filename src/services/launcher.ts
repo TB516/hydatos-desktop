@@ -1,6 +1,3 @@
-import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
-import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
-import * as NodePath from "@effect/platform-node/NodePath";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
 import * as GioUnix from "@gtkx/gi/giounix";
@@ -34,7 +31,10 @@ export type MenuEntry =
     };
 
 /** An app failed to launch, or a command exited with an error or signal. */
-export class LaunchFailed extends Schema.TaggedError<LaunchFailed>()("LaunchFailed", {
+export class LaunchFailed extends Schema.TaggedError<
+  LaunchFailed,
+  { readonly brand: unique symbol }
+>()("LaunchFailed", {
   /** Why it failed, such as "exit code 1" or "app not found". */
   message: Schema.String,
 }) {}
@@ -94,92 +94,94 @@ export class Launcher extends Context.Service<
         return findInstalledTerminalId();
       });
 
-      return Launcher.of({
-        launchApp: (appId) =>
-          Effect.gen(function* () {
-            const desktopId = toDesktopId(appId);
-            const appInfo = GioUnix.DesktopAppInfo.new(desktopId);
+      const launchApp = Effect.fn("Launcher.launchApp")(function* (appId: string) {
+        const desktopId = toDesktopId(appId);
+        const appInfo = GioUnix.DesktopAppInfo.new(desktopId);
 
-            if (appInfo === null) {
-              return yield* new LaunchFailed({ message: `app not found (${appId})` });
-            }
+        if (appInfo === null) {
+          return yield* new LaunchFailed({ message: `app not found (${appId})` });
+        }
 
-            const launchContext = createLaunchContext();
-            let spawnedPid = 0;
+        const launchContext = createLaunchContext();
+        let spawnedPid = 0;
 
-            yield* Effect.try({
-              try: () => {
-                appInfo.launchUrisAsManager(
-                  [],
-                  launchContext,
-                  GLib.SpawnFlags.SEARCH_PATH,
-                  null,
-                  (_info, pid) => {
-                    spawnedPid = pid;
-                  },
-                );
-              },
-              catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
-            });
-
-            if (spawnedPid > 0) {
-              const scopeName = scopeUnitName(desktopId);
-              yield* movePidToSystemdScope(spawnedPid, scopeName, appInfo.getName());
-            }
-          }),
-
-        runCommand: (argv) =>
-          Effect.gen(function* () {
-            const [program] = argv;
-
-            if (program === undefined) {
-              return yield* new LaunchFailed({ message: "empty command" });
-            }
-
-            const scopeName = scopeUnitName(program);
-            const launchContext = createLaunchContext();
-            const activationToken = launchContext?.getStartupNotifyId(null, null) ?? null;
-
-            // Each command gets its own named systemd scope, so it keeps running when the shell
-            // stops or restarts. `--expand-environment=no` prevents systemd-run from expanding `$`
-            // in arguments such as `sh -c 'echo $HOME'`.
-            const command = ChildProcess.make(
-              "systemd-run",
-              [
-                "--user",
-                "--scope",
-                "--collect",
-                "--quiet",
-                "--slice=app.slice",
-                `--unit=${scopeName}`,
-                "--expand-environment=no",
-                "--",
-                ...argv,
-              ],
-              // Effect owns a child's lifetime by default: it signals the child's process group
-              // once it exits and kills it when interrupted. A launched program must outlive both,
-              // so keep it in the shell's process group and unreference its handle.
-              {
-                detached: false,
-                stdin: "ignore",
-                stdout: "inherit",
-                stderr: "inherit",
-                ...activationEnv(activationToken),
+        yield* Effect.try({
+          try: () => {
+            appInfo.launchUrisAsManager(
+              [],
+              launchContext,
+              GLib.SpawnFlags.SEARCH_PATH,
+              null,
+              (_info, pid) => {
+                spawnedPid = pid;
               },
             );
-            const handle = yield* spawner.spawn(command);
-            yield* Effect.asVoid(handle.unref);
-            const exitCode = yield* handle.exitCode;
+          },
+          catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
+        });
 
-            if (exitCode !== 0) {
-              return yield* new LaunchFailed({ message: `exit code ${exitCode}` });
-            }
-          }).pipe(
-            Effect.scoped,
-            Effect.catchTag("PlatformError", (error) =>
-              Effect.fail(new LaunchFailed({ message: errorMessage(error.cause, error.message) })),
-            ),
-          ),
+        if (spawnedPid > 0) {
+          const scopeName = scopeUnitName(desktopId);
+          yield* movePidToSystemdScope(spawnedPid, scopeName, appInfo.getName());
+        }
+      });
+
+      const runCommand = Effect.fn("Launcher.runCommand")(
+        function* (argv: ReadonlyArray<string>) {
+          const [program] = argv;
+
+          if (program === undefined) {
+            return yield* new LaunchFailed({ message: "empty command" });
+          }
+
+          const scopeName = scopeUnitName(program);
+          const launchContext = createLaunchContext();
+          const activationToken = launchContext?.getStartupNotifyId(null, null) ?? null;
+
+          // Each command gets its own named systemd scope, so it keeps running when the shell
+          // stops or restarts. `--expand-environment=no` prevents systemd-run from expanding `$`
+          // in arguments such as `sh -c 'echo $HOME'`.
+          const command = ChildProcess.make(
+            "systemd-run",
+            [
+              "--user",
+              "--scope",
+              "--collect",
+              "--quiet",
+              "--slice=app.slice",
+              `--unit=${scopeName}`,
+              "--expand-environment=no",
+              "--",
+              ...argv,
+            ],
+            // Effect owns a child's lifetime by default: it signals the child's process group
+            // once it exits and kills it when interrupted. A launched program must outlive both,
+            // so keep it in the shell's process group and unreference its handle.
+            {
+              detached: false,
+              stdin: "ignore",
+              stdout: "inherit",
+              stderr: "inherit",
+              ...activationEnv(activationToken),
+            },
+          );
+          const handle = yield* spawner.spawn(command);
+          yield* Effect.asVoid(handle.unref);
+          const exitCode = yield* handle.exitCode;
+
+          if (exitCode !== 0) {
+            return yield* new LaunchFailed({ message: `exit code ${exitCode}` });
+          }
+        },
+        Effect.scoped,
+        Effect.catchTag("PlatformError", (error) =>
+          Effect.fail(new LaunchFailed({ message: errorMessage(error.cause, error.message) })),
+        ),
+      );
+
+      return Launcher.of({
+        launchApp,
+        runCommand,
 
         defaultMenuEntries: Effect.gen(function* () {
           const entries: Array<MenuEntry> = [];
@@ -211,9 +213,6 @@ export class Launcher extends Context.Service<
         }),
       });
     }),
-  ).pipe(
-    Layer.provide(NodeChildProcessSpawner.layer),
-    Layer.provide([NodeFileSystem.layer, NodePath.layer]),
   );
 }
 

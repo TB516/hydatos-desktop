@@ -1,0 +1,14 @@
+import type { Effect } from "effect";
+import { Command } from "effect/cli";
+import { lockCommand } from "./commands/lock.ts";
+
+/**
+ * Root `hydatos-shell` CLI. Running with no subcommand starts the shell UI; subcommands forward
+ * actions to the already-running shell instance over `org.gtk.Actions` D-Bus.
+ */
+export function makeShellCli(startShell: Effect.Effect<void>) {
+  return Command.make("hydatos-shell", {}, () => startShell).pipe(
+    Command.withDescription("Hydatos desktop shell"),
+    Command.withSubcommands([lockCommand]),
+  );
+}

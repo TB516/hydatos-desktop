@@ -4,6 +4,7 @@ import * as NodePath from "@effect/platform-node/NodePath";
 import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Authenticator } from "../services/authenticator.ts";
+import { Brightness } from "../services/brightness.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
@@ -39,6 +40,7 @@ const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
 
 const shellLayer = Layer.mergeAll(
   Authenticator.layer,
+  Brightness.layer,
   Launcher.layer,
   Monitors.layer,
   Notifications.layer,

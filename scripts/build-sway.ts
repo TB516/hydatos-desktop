@@ -10,7 +10,7 @@ const swayVersion = "1.12";
 const wlrootsVersion = "0.20.2";
 
 const cacheDir = join(import.meta.dirname, "..", ".cache", "sway");
-const versionName = `${swayVersion}-${wlrootsVersion}`;
+const versionName = `${swayVersion}-${wlrootsVersion}-headless`;
 const versionDir = join(cacheDir, versionName);
 const sourceDir = join(versionDir, "source");
 const binLink = join(cacheDir, "bin");
@@ -57,7 +57,7 @@ run(
     "-Dwerror=false",
     "-Dwlroots:werror=false",
     "-Dwlroots:xwayland=disabled",
-    "-Dwlroots:backends=libinput,drm",
+    "-Dwlroots:backends=libinput",
     "-Dwlroots:examples=false",
     "-Dman-pages=disabled",
     "-Dtray=disabled",

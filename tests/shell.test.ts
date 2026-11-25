@@ -88,30 +88,33 @@ afterAll(() => {
   shell.kill();
 });
 
-async function expectBarsOn(outputs: Array<string>) {
+/** Waits until the active outputs are exactly `expected`, each with or without a bar. */
+async function expectBars(expected: Record<string, boolean>) {
   await expect
     .poll(() => Object.fromEntries(reservedSpace()), { timeout: 10_000 })
-    .toEqual(Object.fromEntries(outputs.map((name) => [name, true])));
+    .toEqual(expected);
 }
 
 test("puts a bar on the monitor it starts with", async () => {
-  await expectBarsOn(["HEADLESS-1"]);
+  await expectBars({ "HEADLESS-1": true });
 });
 
-test("follows monitors being added and removed", async () => {
+test("keeps one bar on the first monitor, moving it when that monitor is unplugged", async () => {
   const second = addOutput();
-  await expectBarsOn(["HEADLESS-1", second]);
+  await expectBars({ "HEADLESS-1": true, [second]: false });
 
-  swaymsg("output", second, "unplug");
-  await expectBarsOn(["HEADLESS-1"]);
+  swaymsg("output", "HEADLESS-1", "unplug");
+  await expectBars({ [second]: true });
 });
 
 test("keeps running with no monitors, then puts a bar on the next one", async () => {
-  swaymsg("output", "HEADLESS-1", "unplug");
-  await expectBarsOn([]);
+  for (const output of reservedSpace().keys()) {
+    swaymsg("output", output, "unplug");
+  }
+  await expectBars({});
 
   const next = addOutput();
-  await expectBarsOn([next]);
+  await expectBars({ [next]: true });
 
   expect(shell.exitCode, shellLog).toBeNull();
 });

@@ -40,7 +40,7 @@ The app IDs double as the D-Bus names.
 - **Center.** A 12-hour clock that follows time zone changes without a restart. Clicking it opens a panel with the calendar, notifications, media controls and Do Not Disturb.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the volume and brightness sliders, network, Bluetooth, battery, power profiles and the power menu.
 
-Every monitor gets its own bar, since niri has no primary monitor and each monitor has its own workspaces. A setting to limit bars to chosen monitors can come later. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
+By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
 
 The styling follows GNOME Shell's dark theme: a black bar, and menus and panels as rounded cards that slide down out of it, with GNOME's own colors and spacing. GNOME Shell draws with its own toolkit, which only runs inside its compositor, so the shell rebuilds the look in GTK on top of Adwaita's widgets. The shell is always dark, like GNOME Shell. The accent color follows the system's.
 
@@ -67,7 +67,7 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 ### Right side: tray, privacy, quick settings
 
 - **Tray.** `StatusNotifierItem` icons sit directly in the bar (like GNOME's AppIndicator extension). Left-click activates (or opens the menu for menu-only apps), and right-click opens the app's menu in our GNOME-dark style.
-- **Privacy indicators.** Hidden when idle. When an app uses the microphone, camera or screen sharing (from PipeWire/WirePlumber via Astal), an orange GNOME-style pill appears with the active symbolic icons; clicking it shows which apps are using them at the top of Quick Settings.
+- **Privacy indicators.** Hidden when idle. When an app uses the microphone, camera or screen sharing (from PipeWire, through WirePlumber), an orange GNOME-style pill appears with the active symbolic icons; clicking it shows which apps are using them at the top of Quick Settings.
 - **Quick settings.** Matches GNOME Shell's layout and styling: a top row with the battery pill (hidden without a battery) and circular Settings, Lock and Power buttons; volume and brightness sliders (with an inline audio output picker and mute toggle); and a 2-column grid of full-pill quick toggles with monochrome symbolic icons.
   - **Expandable drawers.** Split pills (left toggles on/off, right arrow expands inline directly below that row, GNOME-style, with a circular icon badge header and a Settings link at the bottom) handle day-to-day switching for Wi-Fi networks, paired Bluetooth devices, audio outputs, power profiles and the power menu, while first-time pairing and advanced network setup stay in Settings.
   - **Modular tiles.** Every tile implements the same small module contract (availability flag so missing hardware hides automatically, icon/label/subtitle, toggle action, and optional expandable drawer), so optional modules such as Tailscale can plug in cleanly later.
@@ -79,8 +79,8 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 
 ### Lock screen, idle and polkit
 
-- **Lock screen.** Uses `Gtk4SessionLock` (from `gtk4-layer-shell`, wrapping `ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`, with an optional wallpaper setting later) and checks passwords via PAM (`AstalAuth`). Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock, date and subtle top-right status icons; pressing any key or clicking reveals the avatar and password box while forwarding that first keystroke straight into the password field (Escape returns to the shield). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
-- **Idle.** Uses `ext-idle-notify-v1` (via Astal's `idle-notify`) with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming skips when there is no backlight, and Wayland video/media inhibitors suppress idle automatically.
+- **Lock screen.** Uses `Gtk4SessionLock` (from `gtk4-layer-shell`, wrapping `ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`, with an optional wallpaper setting later) and checks passwords via PAM. Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock, date and subtle top-right status icons; pressing any key or clicking reveals the avatar and password box while forwarding that first keystroke straight into the password field (Escape returns to the shield). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
+- **Idle.** Uses `ext-idle-notify-v1` with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming skips when there is no backlight, and Wayland video/media inhibitors suppress idle automatically.
 - **Polkit prompts.** Registers a `PolkitAgent.Listener` inside the shell process. Opens a centered GNOME-dark modal card on the focused monitor (`OVERLAY` layer, dimmed backdrop, exclusive keyboard focus) with "Authentication Required", polkit's message, user badge (selector only when multiple admin users exist), focused password input with inline retry errors, and Cancel / Authenticate buttons. Concurrent requests queue cleanly one after another.
 
 ## Launcher
@@ -90,7 +90,7 @@ The launcher is a centered search popup in the same GNOME dark card style as the
 The command menu stays on the left of the bar for curated shortcuts and commands. The launcher has no command runner, neither by default nor as a built-in provider.
 
 - **Empty state.** Before you type, it shows a short list of your pinned apps first, then your most-used/recent apps (with pins omitted so nothing repeats). This covers pins while the dock is parked.
-- **App search.** Installed apps are searched with `AstalApps` for fuzzy matching, and launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
+- **App search.** Installed apps are searched with fuzzy matching, and launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
 - **Result layout.** A flat list, with apps always at the top. If slower results from external providers arrive later, they append below without stealing selection.
 - **Providers (later).** External app providers are parked for now, with the planned direction being `org.gnome.Shell.SearchProvider2` over D-Bus (opt-in per provider in settings, matching Flatpak's `DefaultDisabled=true`) plus a standalone provider API for non-app providers like timers. One known limit of `SearchProvider2` on Wayland: `ActivateResult` and `LaunchSearch` pass a timestamp rather than an `xdg-activation` token, so raising an already-open window may mark it urgent instead of focusing it.
 
@@ -123,7 +123,7 @@ Skipped for now, and open to coming back: night light, which has no library the 
 
 ## Dependencies and optional modules
 
-Required: GTK, libadwaita, gtk4-layer-shell, a systemd user session, and the standard freedesktop D-Bus services. Astal provides the system service libraries from milestone 2.
+Required: GTK, libadwaita, gtk4-layer-shell, a systemd user session, and the standard freedesktop D-Bus services. From milestone 2, system services use libraries the OS image already ships, through their GObject introspection (GIR) files: `Wp-0.5` (WirePlumber, for audio), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0` (battery). Anything without a library, like logind and BlueZ, is reached over D-Bus directly.
 
 Anything platform-specific is detected at runtime, and its part of the UI hides when it's missing.
 
@@ -149,7 +149,7 @@ These modules mark where an extension system would go, if one is ever needed.
 
 ### Milestone 2: system controls
 
-- Astal in the OS image
+- One bar on the first monitor by default, with a bar on every monitor as an option
 - Quick settings, tray, on-screen display
 - The shell's actions for media keys
 - Lock screen and idle modules

@@ -1,6 +1,6 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { Context, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { getSystemBus, subscribeDBusSignal } from "./dbus.ts";
 
 const LOGIND_BUS_NAME = "org.freedesktop.login1";
@@ -19,6 +19,14 @@ export type LogindSession = {
 
 /** Session-level lock/unlock signal emitted by logind. */
 export type LockEvent = "lock" | "unlock";
+
+/** A call to systemd-logind failed, or logind isn't reachable. */
+export class LogindCallFailed extends Schema.TaggedError<
+  LogindCallFailed,
+  { readonly brand: unique symbol }
+>()("LogindCallFailed", {
+  message: Schema.String,
+}) {}
 
 const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(function* () {
   const bus = yield* getSystemBus;
@@ -53,7 +61,40 @@ const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(fu
   }).pipe(Effect.orElseSucceed(() => fallbackSessionFromEnv()));
 });
 
-/** Talks to systemd-logind on the system bus for the active session and lock signals. */
+const setBrightness = Effect.fn("Logind.setBrightness")(function* (
+  subsystem: string,
+  device: string,
+  value: number,
+) {
+  const bus = yield* getSystemBus;
+  const session = yield* resolveDisplaySession;
+
+  if (bus === null || session === null) {
+    return yield* new LogindCallFailed({ message: "No logind session to set brightness through" });
+  }
+
+  yield* Effect.tryPromise({
+    try: () =>
+      bus.call(
+        LOGIND_BUS_NAME,
+        session.objectPath,
+        LOGIND_SESSION_INTERFACE,
+        "SetBrightness",
+        GLib.Variant.newTuple([
+          GLib.Variant.newString(subsystem),
+          GLib.Variant.newString(device),
+          GLib.Variant.newUint32(value),
+        ]),
+        null,
+        Gio.DBusCallFlags.NONE,
+        5_000,
+      ),
+    catch: (error) =>
+      new LogindCallFailed({ message: error instanceof Error ? error.message : String(error) }),
+  });
+});
+
+/** Talks to systemd-logind on the system bus for the session, lock signals and brightness. */
 export class Logind extends Context.Service<
   Logind,
   {
@@ -61,6 +102,15 @@ export class Logind extends Context.Service<
     readonly session: Effect.Effect<LogindSession | null>;
     /** Stream of lock/unlock requests from logind (Lock, Unlock, PrepareForSleep). */
     readonly lockEvents: Stream.Stream<LockEvent>;
+    /**
+     * Sets a device's raw brightness through the display session, such as subsystem `backlight`
+     * and device `intel_backlight`. logind writes the sysfs file, so the shell needs no root.
+     */
+    readonly setBrightness: (
+      subsystem: string,
+      device: string,
+      value: number,
+    ) => Effect.Effect<void, LogindCallFailed>;
   }
 >()("hydatos-shell/Logind") {
   static readonly layer = Layer.succeed(
@@ -68,6 +118,7 @@ export class Logind extends Context.Service<
     Logind.of({
       session: resolveDisplaySession,
       lockEvents: watchLockEvents(resolveDisplaySession),
+      setBrightness,
     }),
   );
 }

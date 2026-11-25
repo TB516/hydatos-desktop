@@ -10,7 +10,6 @@ test("shows an OSD pill, clamps its level, and hides it after 1.5 seconds", asyn
   vi.useFakeTimers();
   const registry = AtomRegistry.make();
   registry.mount(osdState);
-  registry.mount(showOsd);
 
   registry.set(showOsd, { iconName: "audio-volume-high-symbolic", level: 1.4 });
   expect(registry.get(osdState)).toEqual({

@@ -48,6 +48,14 @@ test("routes subcommands to the running shell without starting a second instance
   expect(result.invoked).toEqual(["lock"]);
 });
 
+test("routes brightness up and down to the running shell", async () => {
+  const up = await runCli(["brightness", "up"]);
+  const down = await runCli(["brightness", "down"]);
+
+  expect(up.invoked).toEqual(["brightness-up"]);
+  expect(down.invoked).toEqual(["brightness-down"]);
+});
+
 test("rejects unknown subcommands", async () => {
   await expect(runCli(["does-not-exist"])).rejects.toThrow();
 });

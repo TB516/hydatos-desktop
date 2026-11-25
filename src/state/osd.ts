@@ -19,19 +19,22 @@ export const quickSettingsOpen = Atom.make(false);
 
 /**
  * Displays an OSD pill for 1.5 seconds unless Quick Settings is open. Calling again while visible
- * replaces the pill and restarts the hide timer.
+ * replaces the pill and restarts the hide timer. Kept alive because other actions set it without
+ * mounting it, and an unmounted run would be interrupted before it hides the pill.
  */
-export const showOsd = shellRuntime.fn(
-  Effect.fn("showOsd")(function* (next: OsdState, get: Atom.FnContext) {
-    if (get(quickSettingsOpen)) {
-      return;
-    }
+export const showOsd = shellRuntime
+  .fn(
+    Effect.fn("showOsd")(function* (next: OsdState, get: Atom.FnContext) {
+      if (get(quickSettingsOpen)) {
+        return;
+      }
 
-    get.set(osdState, clampLevel(next));
-    yield* Effect.sleep(OSD_TIMEOUT_MS);
-    get.set(osdState, null);
-  }),
-);
+      get.set(osdState, clampLevel(next));
+      yield* Effect.sleep(OSD_TIMEOUT_MS);
+      get.set(osdState, null);
+    }),
+  )
+  .pipe(Atom.keepAlive);
 
 function clampLevel(state: OsdState): OsdState {
   if (state.level === undefined) {

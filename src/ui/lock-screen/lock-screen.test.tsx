@@ -8,7 +8,7 @@ import { SessionLock } from "../../services/session-lock.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LockScreenContent } from "./lock-screen.tsx";
 
-// Temporary stand-ins until AstalAuth PAM is installed in the Hydatos image and system tests run.
+// Temporary stand-ins until PAM authentication is wired up and system tests run.
 async function renderLockScreen(options: {
   authenticate: Authenticator["Service"]["authenticate"];
   unlock?: Effect.Effect<void>;

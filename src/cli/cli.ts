@@ -1,5 +1,6 @@
 import type { Effect } from "effect";
 import { Command } from "effect/cli";
+import { brightnessCommand } from "./commands/brightness.ts";
 import { lockCommand } from "./commands/lock.ts";
 
 /**
@@ -9,6 +10,6 @@ import { lockCommand } from "./commands/lock.ts";
 export function makeShellCli(startShell: Effect.Effect<void>) {
   return Command.make("hydatos-shell", {}, () => startShell).pipe(
     Command.withDescription("Hydatos desktop shell"),
-    Command.withSubcommands([lockCommand]),
+    Command.withSubcommands([lockCommand, brightnessCommand]),
   );
 }

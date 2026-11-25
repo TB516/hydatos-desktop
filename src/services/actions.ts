@@ -7,7 +7,7 @@ const SHELL_OBJECT_PATH = "/io/github/TB516/HydatosShell";
 const GTK_ACTIONS_INTERFACE = "org.gtk.Actions";
 
 /** Action names exposed by the running shell over `org.gtk.Actions`. */
-export type ShellActionName = "lock";
+export type ShellActionName = "lock" | "brightness-up" | "brightness-down";
 
 /** Exhaustive handlers registered on the running shell's `GApplication`. */
 export type ShellActionHandlers = Readonly<Record<ShellActionName, () => void>>;

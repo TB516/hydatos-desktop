@@ -1,6 +1,6 @@
 # Hydatos Desktop
 
-The desktop shell for Hydatos: a bar on every monitor, with a menu of your own commands on the left and a clock with a calendar in the middle. It looks like GNOME Shell, but you can restyle it.
+The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left and a clock with a calendar in the middle. It looks like GNOME Shell, but you can restyle it.
 
 ## Customize the look
 

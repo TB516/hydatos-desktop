@@ -8,7 +8,9 @@ import { SessionLock } from "../../services/session-lock.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LockScreenContent } from "./lock-screen.tsx";
 
-// Temporary stand-ins until PAM authentication is wired up and system tests run.
+// Authenticator is a stand-in because real PAM needs a real account's password, which the test
+// sandbox doesn't have; its own test covers running the PAM helper. SessionLock is a stand-in so
+// the test can see the unlock without locking the worker's compositor.
 async function renderLockScreen(options: {
   authenticate: Authenticator["Service"]["authenticate"];
   unlock?: Effect.Effect<void>;

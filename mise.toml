@@ -5,10 +5,13 @@ pnpm = "12.21.0"
 uv = "0.13.9"
 meson = "1.12.1"
 ninja = "1.13.2"
+rust = "1.100.0"
 
 [env]
 # The test compositor that scripts/build-sway.ts builds.
 _.path = [".cache/sway/bin"]
+# The lock screen's PAM helper that scripts/build-pam-helper.ts builds.
+HYDATOS_SHELL_PAM_HELPER = "{{config_root}}/.cache/pam/hydatos-shell-pam"
 
 [settings]
 lockfile = true

@@ -1,0 +1,9 @@
+[package]
+name = "hydatos-shell-pam"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+pam-client2 = { version = "0.5.6", default-features = false }
+zeroize = { version = "1.9.2", features = ["std"] }

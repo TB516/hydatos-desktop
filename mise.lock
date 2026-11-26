@@ -135,6 +135,11 @@ url = "https://github.com/pnpm/pnpm/releases/download/v12.21.0/pnpm-win32-x64.zi
 url_api = "https://api.github.com/repos/pnpm/pnpm/releases/assets/744357265"
 provenance = "github-attestations"
 
+[[tools.rust]]
+version = "1.100.0"
+backend = "core:rust"
+specifiers = ["1.100.0"]
+
 [[tools.uv]]
 version = "0.13.9"
 backend = "aqua:astral-sh/uv"

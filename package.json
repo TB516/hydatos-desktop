@@ -5,15 +5,15 @@
   "description": "The desktop shell and settings app for Hydatos",
   "type": "module",
   "scripts": {
-    "dev": "LD_PRELOAD=libgtk4-layer-shell.so.0 gtkx dev",
-    "build": "gtkx build",
+    "dev": "node scripts/build-pam-helper.ts && LD_PRELOAD=libgtk4-layer-shell.so.0 gtkx dev",
+    "build": "gtkx build && node scripts/build-pam-helper.ts dist",
     "codegen": "gtkx codegen",
-    "test": "node scripts/build-sway.ts && vitest run",
+    "test": "node scripts/build-sway.ts && node scripts/build-pam-helper.ts && vitest run",
     "typecheck": "gtkx codegen && effect-tsgo tsc",
-    "lint": "oxlint",
+    "lint": "oxlint && cargo clippy --manifest-path native/hydatos-shell-pam/Cargo.toml --target-dir .cache/pam/target -- -D warnings",
     "lint:fix": "oxlint --fix",
-    "format": "oxfmt",
-    "format:check": "oxfmt --check",
+    "format": "oxfmt && cargo fmt --manifest-path native/hydatos-shell-pam/Cargo.toml",
+    "format:check": "oxfmt --check && cargo fmt --check --manifest-path native/hydatos-shell-pam/Cargo.toml",
     "check": "pnpm typecheck && pnpm lint && pnpm format:check && pnpm test"
   },
   "dependencies": {

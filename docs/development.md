@@ -29,7 +29,7 @@ The repo is a single package until the settings app starts, then it becomes a pn
 
 ### Layout
 
-`src/` splits into three layers with one-way dependencies (`ui/` → `state/` → `services/`), plus `src/cli/` for `effect/cli` subcommands and `src/index.tsx` as the entry point. Import files directly; no `index.ts` barrel files.
+`src/` splits into three layers with one-way dependencies (`ui/` → `state/` → `services/`), plus `src/cli/` for `effect/cli` subcommands and `src/index.tsx` as the entry point. Import files directly; no `index.ts` barrel files. `native/` holds the small native helpers the shell runs, like the [PAM helper](#pam-helper).
 
 - **`src/services/`** holds Effect services, layers and OS/GObject watchers (anything talking to GDK, GIO, GTK CSS providers, systemd, sysfs, system GIR libraries, D-Bus). No React, no Atoms.
 - **`src/state/`** holds `runtime.ts` and the reactive Atoms that bridge `services/` to the UI, plus shared domain logic. No React or GTK widgets.
@@ -84,12 +84,13 @@ Effect's `ChildProcess` owns a child's lifetime by default: it signals the child
 - The shell runs with `LD_PRELOAD=libgtk4-layer-shell.so.0`, set by its launcher or unit. gtk4-layer-shell has to load before `libwayland-client`, and GTKX loads each library only when it's first used, after GTK.
 - BuildStream builds with the image's `nodejs26` and a small local `pnpm` source plugin in the OS repo, which fetches the locked packages for an offline build. `gtkx codegen` and `gtkx build` then run against the image's GIR files.
 - The shell runs on its own copy of Node inside `/usr/lib/hydatos-shell`, kept off `PATH`. A single executable application is out because GTKX has a native addon.
+- `pnpm build` writes everything that goes into `/usr/lib/hydatos-shell` to `dist/`, including the [PAM helper](#pam-helper). BuildStream builds the helper as its own small `kind: cargo` element instead, with `cargo2` sources from its `Cargo.lock` and `buildsystem-rust.bst`, and `hydatos-shell.bst` depends on it. The OS ships the `hydatos-shell` PAM service file.
 - Releases are 0.x git tags. No release tarballs.
 - CI lints, type-checks and runs the tests.
 
 ## Tools
 
-All development happens on the host. The Hydatos image ships development headers and a C toolchain. mise provides Node 26, pnpm, uv, meson and ninja, with `lockfile = true` and a committed `mise.lock`. Commands are pnpm scripts, without mise task aliases.
+All development happens on the host. The Hydatos image ships development headers and a C toolchain. mise provides Node 26, pnpm, uv, meson, ninja and Rust, with `lockfile = true` and a committed `mise.lock`. Commands are pnpm scripts, without mise task aliases.
 
 `pnpm dev` runs the shell in the current session with gtk4-layer-shell preloaded, so it adds bars to your real monitors. `pnpm dev --headless` runs it on a private headless display instead.
 
@@ -104,6 +105,18 @@ The versions are the `swayVersion` and `wlrootsVersion` constants at the top of 
 The script builds both statically and turns off everything the tests don't use: the DRM backend, Xwayland, man pages, the tray, swaybar, swaynag, the wallpaper and shell completions. It never downloads subprojects. Warnings aren't errors, because libinput 1.32 deprecates `LIBINPUT_CONFIG_SCROLL_CIRCULAR`.
 
 `@gtkx/cli/vitest-plugin` starts sway headless in each test worker, with its own runtime directory under `/tmp/gtkx-xdg-*`. It doesn't set `SWAYSOCK`, so shell tests look for `sway-ipc.*.sock` in `$XDG_RUNTIME_DIR`.
+
+### PAM helper
+
+The lock screen checks passwords with `hydatos-shell-pam`, a small Rust program in `native/hydatos-shell-pam/` that links the system's libpam through the [`pam-client2`](https://crates.io/crates/pam-client2) crate. Node has no PAM bindings, and a separate program keeps libpam and its modules, which block while they work, out of the shell process. `Authenticator` runs it with the username as its argument and the password on stdin, exactly as typed with no trailing newline. It exits 0 when PAM accepts the password and 1 otherwise, with PAM's reason on stderr, which goes to the journal. The password never appears in arguments, the environment or logs. The helper forbids `unsafe` code and keeps the password in [`zeroize`](https://crates.io/crates/zeroize) buffers that wipe themselves when dropped. The one copy it can't wipe is a short-lived one inside `pam-client2`, which then hands PAM its own copy that PAM wipes.
+
+It uses the first PAM service whose file exists in `/etc/pam.d` or `/usr/lib/pam.d`: `hydatos-shell`, which Hydatos ships, then `system-auth`, `common-auth` and `login`. An expired password still unlocks, so the session never stays locked for good.
+
+`scripts/build-pam-helper.ts` builds it with Cargo from mise's `rust`, keeping Cargo's `target/` in `.cache/pam/target`. `pnpm dev` and `pnpm test` copy it into `.cache/pam` (git-ignored), and mise's `[env]` points `HYDATOS_SHELL_PAM_HELPER` there. `pnpm build` puts it in `dist/` next to the bundle. Without the variable, the shell runs `/usr/lib/hydatos-shell/hydatos-shell-pam`. If the helper is missing, unlocking fails with an error in the journal, but the shell still starts.
+
+`Cargo.lock` is committed, since BuildStream's `cargo2` source needs it for an offline build. `pnpm lint` runs `cargo clippy` on it and `pnpm format` runs `cargo fmt`.
+
+To check it by hand, run `printf '%s' 'your password' | .cache/pam/hydatos-shell-pam "$USER"; echo $?`.
 
 ## Testing
 
@@ -139,6 +152,8 @@ A test has to pass all five:
 5. **It runs at the lowest kind that can see the behavior.** Logic before component, component before shell, shell before system.
 
 Until the system tier exists (and milestone 3 adds our own notification store), the command menu's component tests use temporary stand-ins for `Launcher` and `Notifications`, and launching real apps/commands is a hand check. No other fakes get added in the meantime.
+
+Checking a real password needs a real account's password, which no tier has. `Authenticator`'s test runs a stand-in helper script, the lock screen's component test replaces `Authenticator`, and unlocking with a real password is a hand check.
 
 ### Never tested
 

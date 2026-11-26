@@ -1,0 +1,129 @@
+//! Checks a password through PAM for the lock screen. See "PAM helper" in docs/development.md.
+//!
+//! Usage: `hydatos-shell-pam <username>`, with the password on stdin exactly as typed, up to EOF
+//! and without a trailing newline. Exits 0 when PAM accepts it and 1 otherwise, with the reason
+//! on stderr.
+
+#![forbid(unsafe_code)]
+
+use std::ffi::{CStr, CString};
+use std::io::Read;
+use std::path::Path;
+use std::process::ExitCode;
+
+use pam_client2::{Context, ConversationHandler, ErrorCode, Flag};
+use zeroize::Zeroizing;
+
+/// The first service with a file in either folder wins. Linux-PAM reads /etc/pam.d first,
+/// then the vendor folder, /usr/lib/pam.d on distros that use one.
+const SERVICES: [&str; 4] = [
+    "hydatos-shell", // shipped by Hydatos
+    "system-auth",   // Fedora, Arch, freedesktop-sdk
+    "common-auth",   // Debian, Ubuntu
+    "login",
+];
+const SERVICE_DIRS: [&str; 2] = ["/etc/pam.d", "/usr/lib/pam.d"];
+
+/// Linux-PAM's `PAM_MAX_RESP_SIZE`, which counts the closing NUL byte, so the longest
+/// password PAM takes is one byte shorter.
+const MAX_RESPONSE_SIZE: usize = 512;
+
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(reason) => {
+            eprintln!("{reason}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+fn run() -> Result<(), String> {
+    let mut args = std::env::args_os().skip(1);
+    let (Some(username), None) = (args.next(), args.next()) else {
+        return Err("Usage: hydatos-shell-pam <username>, with the password on stdin".into());
+    };
+
+    let username = username
+        .into_string()
+        .map_err(|_| "The username isn't valid UTF-8")?;
+
+    authenticate(&username, read_password()?)
+}
+
+/// Reads the password from stdin. Fails if it's too long for PAM or holds a NUL byte.
+fn read_password() -> Result<Zeroizing<CString>, String> {
+    // Reserving the whole limit up front keeps the buffer from growing, which would leave an
+    // unwiped copy behind.
+    let mut password = Zeroizing::new(Vec::with_capacity(MAX_RESPONSE_SIZE));
+
+    std::io::stdin()
+        .take(MAX_RESPONSE_SIZE as u64)
+        .read_to_end(&mut password)
+        .map_err(|error| format!("Reading the password: {error}"))?;
+
+    if password.len() == MAX_RESPONSE_SIZE || password.contains(&0) {
+        return Err("The password is too long or holds a NUL byte".into());
+    }
+
+    // Sized exactly for the bytes and the closing NUL, so CString keeps this buffer instead of
+    // shrinking it into a new one, which would also leave an unwiped copy behind.
+    let mut bytes = Vec::with_capacity(password.len() + 1);
+    bytes.extend_from_slice(&password);
+
+    let password = CString::new(bytes).expect("checked for NUL above");
+    Ok(Zeroizing::new(password))
+}
+
+fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), String> {
+    let service = SERVICES
+        .into_iter()
+        .find(|service| {
+            SERVICE_DIRS
+                .iter()
+                .any(|dir| Path::new(dir).join(service).exists())
+        })
+        .ok_or("No PAM service found for the lock screen")?;
+    let refused = |error: pam_client2::Error| format!("{service}: {error}");
+
+    let mut context = Context::new(service, Some(username), PasswordConversation { password })
+        .map_err(refused)?;
+    context
+        .authenticate(Flag::DISALLOW_NULL_AUTHTOK)
+        .map_err(refused)?;
+
+    match context.acct_mgmt(Flag::DISALLOW_NULL_AUTHTOK) {
+        // An expired password still proves who you are. Changing it isn't the lock screen's
+        // job, and refusing would leave the session locked for good.
+        Err(error) if error.code() == ErrorCode::NEW_AUTHTOK_REQD => Ok(()),
+        result => result.map_err(refused),
+    }
+}
+
+/// Answers every hidden prompt with the password and passes PAM's messages on to stderr.
+///
+/// pam-client2 copies each answer into memory that PAM owns and wipes, but drops the
+/// `CString` it's given without wiping it. Safe Rust can't avoid that one short-lived copy.
+struct PasswordConversation {
+    password: Zeroizing<CString>,
+}
+
+impl ConversationHandler for PasswordConversation {
+    fn prompt_echo_on(&mut self, _prompt: &CStr) -> Result<CString, ErrorCode> {
+        // A visible prompt asks for something other than the password, like a username,
+        // which the lock screen can't answer.
+        Err(ErrorCode::CONV_ERR)
+    }
+
+    fn prompt_echo_off(&mut self, _prompt: &CStr) -> Result<CString, ErrorCode> {
+        Ok(CString::clone(&self.password))
+    }
+
+    fn text_info(&mut self, message: &CStr) {
+        eprintln!("{}", message.to_string_lossy());
+    }
+
+    fn error_msg(&mut self, message: &CStr) {
+        eprintln!("{}", message.to_string_lossy());
+    }
+}

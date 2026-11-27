@@ -4,6 +4,7 @@ import { AdwApplication } from "@gtkx/jsx/adw";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { bindShellActions } from "../services/actions.ts";
 import { stepBrightness } from "../state/brightness.ts";
+import { idleWatcher } from "../state/idle.ts";
 import { lockSession } from "../state/lock-screen.ts";
 import { monitors } from "../state/monitors.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
@@ -12,7 +13,7 @@ import { LockScreen } from "./lock-screen/lock-screen.tsx";
 import { Osd } from "./osd/osd.tsx";
 import { PolkitDialog } from "./polkit/polkit-dialog.tsx";
 
-/** The whole shell: the bar, plus OSD, lock screen and polkit dialogs. */
+/** The whole shell: the bar, plus OSD, lock screen, polkit dialogs and idle handling. */
 export function Shell() {
   const monitorList = AsyncResult.getOrElse(useAtomValue(monitors), () => []);
   // Wayland has no primary monitor, so default to the first one GDK lists until settings land.
@@ -20,6 +21,7 @@ export function Shell() {
   const lock = useAtomSet(lockSession);
   const brightness = useAtomSet(stepBrightness);
   useAtomMount(userStylesheet);
+  useAtomMount(idleWatcher);
 
   return (
     <AdwApplication

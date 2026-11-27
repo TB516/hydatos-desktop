@@ -94,7 +94,32 @@ const setBrightness = Effect.fn("Logind.setBrightness")(function* (
   });
 });
 
-/** Talks to systemd-logind on the system bus for the session, lock signals and brightness. */
+const suspend: Effect.Effect<void, LogindCallFailed> = Effect.gen(function* () {
+  const bus = yield* getSystemBus;
+
+  if (bus === null) {
+    return yield* new LogindCallFailed({ message: "No system bus to suspend through" });
+  }
+
+  yield* Effect.tryPromise({
+    try: () =>
+      bus.call(
+        LOGIND_BUS_NAME,
+        LOGIND_MANAGER_PATH,
+        LOGIND_MANAGER_INTERFACE,
+        "Suspend",
+        // `interactive` is false: the shell never asks polkit for a password to suspend.
+        GLib.Variant.newTuple([GLib.Variant.newBoolean(false)]),
+        null,
+        Gio.DBusCallFlags.NONE,
+        5_000,
+      ),
+    catch: (error) =>
+      new LogindCallFailed({ message: error instanceof Error ? error.message : String(error) }),
+  });
+}).pipe(Effect.withSpan("Logind.suspend"));
+
+/** Talks to systemd-logind on the system bus for the session, lock signals, brightness and suspend. */
 export class Logind extends Context.Service<
   Logind,
   {
@@ -111,6 +136,8 @@ export class Logind extends Context.Service<
       device: string,
       value: number,
     ) => Effect.Effect<void, LogindCallFailed>;
+    /** Suspends the machine, as long as polkit allows it without a password. */
+    readonly suspend: Effect.Effect<void, LogindCallFailed>;
   }
 >()("hydatos-shell/Logind") {
   static readonly layer = Layer.succeed(
@@ -119,6 +146,7 @@ export class Logind extends Context.Service<
       session: resolveDisplaySession,
       lockEvents: watchLockEvents(resolveDisplaySession),
       setBrightness,
+      suspend,
     }),
   );
 }

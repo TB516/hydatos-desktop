@@ -5,11 +5,13 @@ import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Authenticator } from "../services/authenticator.ts";
 import { Brightness } from "../services/brightness.ts";
+import { IdleMonitor } from "../services/idle-monitor.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Notifications } from "../services/notifications.ts";
 import { Polkit } from "../services/polkit.ts";
+import { PowerSource } from "../services/power-source.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { TimeZone } from "../services/timezone.ts";
 
@@ -41,13 +43,15 @@ const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
 const shellLayer = Layer.mergeAll(
   Authenticator.layer,
   Brightness.layer,
+  IdleMonitor.layer,
   Launcher.layer,
   Monitors.layer,
   Notifications.layer,
   Polkit.layer,
+  PowerSource.layer,
   SessionLock.layer,
   TimeZone.layer,
-).pipe(Layer.provideMerge(Logind.layer), Layer.provide(nodePlatformLayer));
+).pipe(Layer.provideMerge(Logind.layer), Layer.provideMerge(nodePlatformLayer));
 
 /** The one runtime every atom runs its services on. Lasts the whole session. */
 export const shellRuntime = Atom.runtime(shellLayer).pipe(Atom.keepAlive);

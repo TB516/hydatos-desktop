@@ -8,6 +8,7 @@ export default defineConfig({
     "GioUnix-2.0",
     "Polkit-1.0",
     "PolkitAgent-1.0",
+    "UPowerGlib-1.0",
   ],
   agents: {
     reference: false,

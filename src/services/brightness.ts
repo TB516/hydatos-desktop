@@ -12,6 +12,15 @@ const SysfsInt = Schema.FiniteFromString.check(Schema.isInt(), Schema.isGreaterT
 /** Which way a brightness key moves the backlight. */
 export type BrightnessDirection = "up" | "down";
 
+/** What `Brightness.dim` changed, so `Brightness.restore` can undo it. */
+export type DimmedBacklight = {
+  readonly name: string;
+  /** The raw brightness before dimming. */
+  readonly previous: number;
+  /** The raw brightness `dim` set. */
+  readonly dimmed: number;
+};
+
 type Backlight = {
   /** The device's folder name, such as `intel_backlight`. */
   readonly name: string;
@@ -32,6 +41,16 @@ export class Brightness extends Context.Service<
     readonly step: (
       direction: BrightnessDirection,
     ) => Effect.Effect<number | null, LogindCallFailed>;
+    /**
+     * Dims the backlight to `fraction` of its maximum, never brightening it and never going
+     * dark. Returns what changed, or null when there's no backlight or it's already that dim.
+     */
+    readonly dim: (fraction: number) => Effect.Effect<DimmedBacklight | null, LogindCallFailed>;
+    /**
+     * Puts back the brightness from before `dim`, unless the backlight changed since, such as
+     * the user pressing a brightness key while dimmed.
+     */
+    readonly restore: (dimmed: DimmedBacklight) => Effect.Effect<void, LogindCallFailed>;
   }
 >()("hydatos-shell/Brightness") {
   /** Reads backlights from `backlightDir`, which tests point at a temporary folder. */
@@ -104,6 +123,40 @@ export class Brightness extends Context.Service<
 
             return next / backlight.maxBrightness;
           }),
+
+          dim: Effect.fn("Brightness.dim")(function* (fraction: number) {
+            const backlight = yield* readBacklight;
+
+            if (backlight === null) {
+              return null;
+            }
+
+            const target = Math.max(
+              lowestBrightness(backlight.maxBrightness),
+              Math.round(backlight.maxBrightness * fraction),
+            );
+
+            if (target >= backlight.brightness) {
+              return null;
+            }
+
+            yield* logind.setBrightness("backlight", backlight.name, target);
+            return { name: backlight.name, previous: backlight.brightness, dimmed: target };
+          }),
+
+          restore: Effect.fn("Brightness.restore")(function* (dimmed: DimmedBacklight) {
+            const backlight = yield* readBacklight;
+
+            if (
+              backlight === null ||
+              backlight.name !== dimmed.name ||
+              backlight.brightness !== dimmed.dimmed
+            ) {
+              return;
+            }
+
+            yield* logind.setBrightness("backlight", backlight.name, dimmed.previous);
+          }),
         });
       }),
     );
@@ -122,13 +175,15 @@ function backlightTypeRank(type: string): number {
   return rank;
 }
 
-/**
- * One 5% step, by at least one raw unit so coarse panels still move. Stepping down stops at 1
- * instead of 0, so the keys never turn a laptop panel fully off.
- */
+/** The dimmest the shell sets a backlight: 1 instead of 0, so it never turns a panel fully off. */
+function lowestBrightness(maxBrightness: number): number {
+  return maxBrightness > 1 ? 1 : 0;
+}
+
+/** One 5% step, by at least one raw unit so coarse panels still move. */
 function steppedBrightness(backlight: Backlight, direction: BrightnessDirection): number {
   const step = Math.max(1, Math.round(backlight.maxBrightness * STEP_FRACTION));
-  const lowest = backlight.maxBrightness > 1 ? 1 : 0;
+  const lowest = lowestBrightness(backlight.maxBrightness);
 
   if (direction === "up") {
     return Math.min(backlight.maxBrightness, backlight.brightness + step);

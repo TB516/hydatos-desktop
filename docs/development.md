@@ -8,7 +8,7 @@ The shell is TypeScript on Node 26, using GTKX 2.0 with React, Effect 4, and Ato
 
 GTKX 2.0 is in beta, with stable due on 1 December 2026, so versions stay pinned exactly.
 
-From milestone 2, system services use the GIR files of libraries the OS image already ships: `Wp-0.5` (WirePlumber), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0`. Services without a library, like logind and BlueZ, talk D-Bus directly through `src/services/dbus.ts`.
+From milestone 2, system services use the GIR files of libraries the OS image already ships: `Wp-0.5` (WirePlumber), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0`, which `PowerSource` uses to tell battery from AC power for the idle timeouts. Services without a library, like logind and BlueZ, talk D-Bus directly through `src/services/dbus.ts`.
 
 The polkit agent runs inside the shell process via `Gio.DBusConnection.registerObjectWithClosures2` and `PolkitAgent.Session`, verified on GTKX 2.0.
 
@@ -69,12 +69,13 @@ A provider that waits on one service and shows an error screen only fits where a
 
 ### Effect vs GLib
 
-Effect's platform services (`FileSystem`, `ChildProcess`, `Path`, `Socket` — wired to `@effect/platform-node` in `src/state/runtime.ts`) are the default for I/O, rather than raw `node:*` modules, so services stay portable if we ever swap platforms. GLib comes in only where GTK or the desktop needs it. GLib calls still run inside Effect, through `Effect.sync`, `Stream.callback` and finalizers; these rules only pick the library underneath.
+Effect's platform services (`FileSystem`, `ChildProcess` and `Path`, wired to `@effect/platform-node` in `src/state/runtime.ts`, and `Socket`, opened with `@effect/platform-node/NodeSocket`) are the default for I/O, rather than raw `node:*` modules, so services stay portable if we ever swap platforms. GLib comes in only where GTK or the desktop needs it. GLib calls still run inside Effect, through `Effect.sync`, `Stream.callback` and finalizers; these rules only pick the library underneath.
 
 1. **Time is always Effect:** `Clock`, `Schedule` and `Effect.sleep`, never `GLib.timeout_add`, so fake timers drive it in tests. The clock ticks on the minute with `Schedule.cron`.
 2. **Decide each step on its own.** Use GLib if the step touches a GTK or GLib object or needs desktop knowledge: XDG folders, D-Bus, launching `.desktop` apps, MIME types, monitors. Otherwise use Effect's platform services as they are, never rebuilt on top of GLib or raw `node:*` APIs. If you're unsure, use Effect. The settings file takes its folder from `GLib.getUserConfigDir()` and is read and watched with Effect's `FileSystem`. The command menu runs `systemd-run` with Effect's `ChildProcess`. The backlight is read from `/sys/class/backlight` with Effect's `FileSystem` and changed through logind's `SetBrightness` over D-Bus, which needs no root.
 3. **Once data is headed into or out of a GTK or GLib object, keep that whole job in GLib.** The user stylesheet goes into a CSS provider, so GIO opens it, watches it and reports its errors, without passing through Effect's `FileSystem`.
-4. **Make a service when something changes over time or a test has a reason to replace it,** and name it after what the shell needs, not after the library. `Monitors` turns GDK's monitor signals into a stream. A one-off call like `GLib.getUserConfigDir()` needs no service.
+4. **Wayland protocols GTK doesn't expose are spoken directly** over Effect's `Socket`, on the shell's own connection to `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`. `IdleMonitor` does this for `ext-idle-notify-v1`, with the small wire format codec in `src/services/wayland-wire.ts`. It asks for `get_idle_notification` rather than `get_input_idle_notification`, so apps that inhibit idle, like a playing video, hold it off.
+5. **Make a service when something changes over time or a test has a reason to replace it,** and name it after what the shell needs, not after the library. `Monitors` turns GDK's monitor signals into a stream. A one-off call like `GLib.getUserConfigDir()` needs no service.
 
 Effect's `ChildProcess` owns a child's lifetime by default: it signals the child's process group after it exits and kills the child when the fiber is interrupted. A process that must outlive the shell, like a launched app, needs `detached: false` and `handle.unref`, as `Launcher` does.
 
@@ -151,7 +152,9 @@ A test has to pass all five:
 4. **It uses the most real version of each dependency that can run privately.** A fake is allowed only when neither tier can run the real thing, with the reason written next to it.
 5. **It runs at the lowest kind that can see the behavior.** Logic before component, component before shell, shell before system.
 
-Until the system tier exists (and milestone 3 adds our own notification store), the command menu's component tests use temporary stand-ins for `Launcher` and `Notifications`, and launching real apps/commands is a hand check. No other fakes get added in the meantime.
+Until the system tier exists (and milestone 3 adds our own notification store), the command menu's component tests use temporary stand-ins for `Launcher` and `Notifications`, and launching real apps/commands is a hand check. Any other stand-in must have its reason written next to it.
+
+The idle steps run on timeouts of minutes, so their logic test drives them with fake timers and replaces the compositor's idle notifications, UPower's power source, logind and the session lock, with the real `Brightness` reading a temporary backlight folder and a stand-in `touch` command run through the real `ChildProcess`. `IdleMonitor`'s own test checks a short timeout against the real headless sway, and locking is covered by the lock screen's component test.
 
 Checking a real password needs a real account's password, which no tier has. `Authenticator`'s test runs a stand-in helper script, the lock screen's component test replaces `Authenticator`, and unlocking with a real password is a hand check.
 

@@ -96,7 +96,7 @@ The command menu stays on the left of the bar for curated shortcuts and commands
 
 ## Settings
 
-The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, launcher pins, bar placement, module toggles and idle timeouts. Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
+The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, launcher pins, bar placement, module toggles, idle timeouts, and how far each volume key press goes (5% by default) and how loud it may go (100% by default, or higher to overamplify). Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
 
 - **One file,** next to `style.css`. It gets split only if it grows too big.
 - **OS defaults** go in `/etc/xdg/hydatos-shell/settings.jsonc`. The user's file overrides it per top-level key, so setting `commands` or `pins` replaces the OS's whole list instead of merging into it.

@@ -3,6 +3,7 @@ import * as Adw from "@gtkx/gi/adw";
 import { AdwApplication } from "@gtkx/jsx/adw";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { bindShellActions } from "../services/actions.ts";
+import { stepVolume, toggleMicMute, toggleSpeakerMute } from "../state/audio.ts";
 import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
 import { lockSession } from "../state/lock-screen.ts";
@@ -20,6 +21,9 @@ export function Shell() {
   const barMonitors = monitorList.slice(0, 1);
   const lock = useAtomSet(lockSession);
   const brightness = useAtomSet(stepBrightness);
+  const volume = useAtomSet(stepVolume);
+  const speakerMute = useAtomSet(toggleSpeakerMute);
+  const micMute = useAtomSet(toggleMicMute);
   useAtomMount(userStylesheet);
   useAtomMount(idleWatcher);
 
@@ -34,6 +38,10 @@ export function Shell() {
           lock: () => lock(),
           "brightness-up": () => brightness("up"),
           "brightness-down": () => brightness("down"),
+          "volume-up": () => volume("up"),
+          "volume-down": () => volume("down"),
+          "volume-mute": () => speakerMute(),
+          "mic-mute": () => micMute(),
         });
       }}
     >

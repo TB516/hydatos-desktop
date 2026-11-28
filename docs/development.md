@@ -42,6 +42,17 @@ Anything that talks to the system is an Effect service with a layer: monitors, t
 
 Optional services never fail while starting. If the system piece is missing (no BlueZ, no battery), the service still starts and reports "unavailable" in its state, and its part of the UI hides. All services share one runtime, and one layer failing to build would fail every atom that uses it.
 
+### Audio and privacy
+
+`Audio` (`src/services/audio.ts`) is the shell's own WirePlumber client, through `Wp-0.5`. It connects on first use and only once, like `PowerSource`, and reports `available: false` when PipeWire can't be reached. A connection attempt that fails or times out closes whatever it opened. If PipeWire goes away later, such as when it restarts, audio stays unavailable until the shell restarts. Volumes and defaults go through WirePlumber's `mixer-api` and `default-nodes-api` plugins, the same ones `wpctl` uses, so device routes and saved volumes behave as in other desktops. Volumes use the plugin's cubic scale, the percentages GNOME and pavucontrol show.
+
+- **The plugins' API is action signals** their modules add at runtime, so GIR has no bindings for them. The service calls them with `GObject.signalEmitv` and listens with `GObject.signalConnectClosure`.
+- **`wp_init` only sets up PipeWire and its types.** Its log flags take over GLib's log handler, and asking for them twice aborts the process.
+- **Changes run one at a time and wait for PipeWire to apply them,** since WirePlumber keeps reporting the old volume or default until then, and a quick second key press would step from it. A change waits for the plugin's `changed` signal, or a second at most.
+- **Signals only tick.** The state stream's handlers push an empty tick into a sliding buffer of one, so a burst of signals reads the state once, and the state is read in the stream after the signal, never inside it.
+- **Effect resumes a waiting fiber inside the GObject signal that woke it.** Code woken by a WirePlumber signal, including the state stream, yields with `Effect.yieldNow` before it frees WirePlumber objects, reads the state or calls into a plugin again. Disconnecting from PipeWire inside a plugin's signal frees the plugin while it's still emitting, which crashes the process.
+- **Privacy indicators** come from PipeWire's graph (`src/services/audio-privacy.ts`): an app's running input stream linked to a microphone, a camera (a video source with a device behind it), or a screencast (a video source without one). Idle streams, level meters and recordings of a speaker don't count.
+
 ### Atoms
 
 UI state lives in Atom.
@@ -155,6 +166,8 @@ A test has to pass all five:
 Until the system tier exists (and milestone 3 adds our own notification store), the command menu's component tests use temporary stand-ins for `Launcher` and `Notifications`, and launching real apps/commands is a hand check. Any other stand-in must have its reason written next to it.
 
 The idle steps run on timeouts of minutes, so their logic test drives them with fake timers and replaces the compositor's idle notifications, UPower's power source, logind and the session lock, with the real `Brightness` reading a temporary backlight folder and a stand-in `touch` command run through the real `ChildProcess`. `IdleMonitor`'s own test checks a short timeout against the real headless sway, and locking is covered by the lock screen's component test.
+
+`Audio`'s test starts its own PipeWire and WirePlumber per test from `tests/fixtures/pipewire.ts`, in a temporary runtime folder under `/tmp` (socket paths stop at 108 bytes), with a pretend speaker, headphones and microphone from `tests/fixtures/pipewire/pipewire.conf`. Both see no real devices and no session bus, and WirePlumber saves its state in that folder, so the session's own volumes are never touched. Each test runs with Vitest's abort signal, so one that times out still stops both. `pw-record` stands in for an app using the microphone. Neither tier can run a camera or a compositor's screencast, so those privacy cases are a logic test on hand-built nodes, and the real ones are a hand check.
 
 Checking a real password needs a real account's password, which no tier has. `Authenticator`'s test runs a stand-in helper script, the lock screen's component test replaces `Authenticator`, and unlocking with a real password is a hand check.
 

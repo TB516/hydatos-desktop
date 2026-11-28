@@ -9,6 +9,7 @@ export default defineConfig({
     "Polkit-1.0",
     "PolkitAgent-1.0",
     "UPowerGlib-1.0",
+    "Wp-0.5",
   ],
   agents: {
     reference: false,

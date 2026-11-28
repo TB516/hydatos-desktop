@@ -56,6 +56,20 @@ test("routes brightness up and down to the running shell", async () => {
   expect(down.invoked).toEqual(["brightness-down"]);
 });
 
+test("routes volume and microphone keys to the running shell", async () => {
+  const up = await runCli(["volume", "up"]);
+  const down = await runCli(["volume", "down"]);
+  const mute = await runCli(["volume", "mute"]);
+  const micMute = await runCli(["mic", "mute"]);
+
+  expect([up.invoked, down.invoked, mute.invoked, micMute.invoked]).toEqual([
+    ["volume-up"],
+    ["volume-down"],
+    ["volume-mute"],
+    ["mic-mute"],
+  ]);
+});
+
 test("rejects unknown subcommands", async () => {
   await expect(runCli(["does-not-exist"])).rejects.toThrow();
 });

@@ -28,6 +28,7 @@
   },
   "devDependencies": {
     "@effect/tsgo": "0.70.0",
+    "@effect/vitest": "4.1.4",
     "@gtkx/cli": "2.0.0-beta.14",
     "@gtkx/config": "2.0.0-beta.14",
     "@gtkx/testing": "2.0.0-beta.14",

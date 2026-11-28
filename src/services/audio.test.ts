@@ -1,23 +1,22 @@
 import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
 import { Effect, type Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import { expect, test } from "vitest";
 import { privatePipewire, recordMicrophone } from "../../tests/fixtures/pipewire.ts";
 import { Audio, type AudioState } from "./audio.ts";
 
 /**
  * Runs `use` against an Audio service connected to its own private PipeWire, once WirePlumber
- * has picked the test speaker and microphone as the defaults. `signal` is the test's, so a test
- * that times out still stops PipeWire and WirePlumber.
+ * has picked the test speaker and microphone as the defaults. PipeWire and WirePlumber stop
+ * with the test's scope, even when it times out.
  */
-async function withAudio<A>(
-  signal: AbortSignal,
+function withAudio<A>(
   use: (
     audio: Audio["Service"],
     remote: string,
   ) => Effect.Effect<A, unknown, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
 ) {
-  const program = Effect.gen(function* () {
+  return Effect.gen(function* () {
     const remote = yield* privatePipewire;
 
     return yield* Effect.gen(function* () {
@@ -28,11 +27,7 @@ async function withAudio<A>(
       );
       return yield* use(audio, remote);
     }).pipe(Effect.provide(Audio.layerAt(remote)));
-  });
-
-  return Effect.runPromise(program.pipe(Effect.scoped, Effect.provide(NodeServices.layer)), {
-    signal,
-  });
+  }).pipe(Effect.provide(NodeServices.layer));
 }
 
 /** The first state from `audio.changes` that matches `predicate`. */
@@ -54,34 +49,36 @@ function stepAndRead(audio: Audio["Service"], ...args: Parameters<Audio["Service
   });
 }
 
-test("reports the default speaker, every output and the default microphone", async ({ signal }) => {
-  const state = await withAudio(signal, (audio) => stateWhere(audio, () => true));
+it.live("reports the default speaker, every output and the default microphone", () =>
+  withAudio((audio) =>
+    Effect.gen(function* () {
+      const state = yield* stateWhere(audio, () => true);
 
-  expect(state).toEqual({
-    available: true,
-    speaker: expect.objectContaining({
-      name: "test-speaker",
-      description: "Test Speaker",
-      volume: 1,
-      muted: false,
+      expect(state).toEqual({
+        available: true,
+        speaker: expect.objectContaining({
+          name: "test-speaker",
+          description: "Test Speaker",
+          volume: 1,
+          muted: false,
+        }),
+        outputs: [
+          expect.objectContaining({ name: "test-headphones", description: "Test Headphones" }),
+          expect.objectContaining({ name: "test-speaker", description: "Test Speaker" }),
+        ],
+        microphone: expect.objectContaining({
+          name: "test-microphone",
+          description: "Test Microphone",
+          muted: false,
+        }),
+        privacy: [],
+      });
     }),
-    outputs: [
-      expect.objectContaining({ name: "test-headphones", description: "Test Headphones" }),
-      expect.objectContaining({ name: "test-speaker", description: "Test Speaker" }),
-    ],
-    microphone: expect.objectContaining({
-      name: "test-microphone",
-      description: "Test Microphone",
-      muted: false,
-    }),
-    privacy: [],
-  });
-});
+  ),
+);
 
-test("steps the volume by 5% between silent and 100%, or by a custom step and limit", async ({
-  signal,
-}) => {
-  const volumes = await withAudio(signal, (audio) =>
+it.live("steps the volume by 5% between silent and 100%, or by a custom step and limit", () =>
+  withAudio((audio) =>
     Effect.gen(function* () {
       const atFull = yield* stepAndRead(audio, "up");
       const lowered = yield* stepAndRead(audio, "down");
@@ -97,50 +94,51 @@ test("steps the volume by 5% between silent and 100%, or by a custom step and li
       yield* audio.setVolume(0.03);
       const silent = yield* stepAndRead(audio, "down");
 
-      return { atFull, lowered, overamplified, aboveDefaultLimit, loweredFromAbove, silent };
+      expect({
+        atFull,
+        lowered,
+        overamplified,
+        aboveDefaultLimit,
+        loweredFromAbove,
+        silent,
+      }).toEqual({
+        atFull: 1,
+        lowered: 0.95,
+        overamplified: [1.05, 1.15, 1.25, 1.35, 1.45, 1.5],
+        // A volume above the limit, like one another app set, never drops on the way up.
+        aboveDefaultLimit: 1.5,
+        loweredFromAbove: 1.45,
+        silent: 0,
+      });
     }),
-  );
+  ),
+);
 
-  expect(volumes).toEqual({
-    atFull: 1,
-    lowered: 0.95,
-    overamplified: [1.05, 1.15, 1.25, 1.35, 1.45, 1.5],
-    // A volume above the limit, like one another app set, never drops on the way up.
-    aboveDefaultLimit: 1.5,
-    loweredFromAbove: 1.45,
-    silent: 0,
-  });
-});
-
-test("mutes the speaker and microphone, and changing the volume unmutes the speaker", async ({
-  signal,
-}) => {
-  const result = await withAudio(signal, (audio) =>
+it.live("mutes the speaker and microphone, and changing the volume unmutes the speaker", () =>
+  withAudio((audio) =>
     Effect.gen(function* () {
       const speakerMuted = yield* audio.toggleMute;
       const steppedDown = yield* audio.stepVolume("down");
       const micMuted = yield* audio.toggleMicMute;
       const state = yield* stateWhere(audio, (state) => state.microphone?.muted === true);
 
-      return {
+      expect({
         speakerMuted: speakerMuted?.muted,
         steppedDown: { volume: state.speaker?.volume, muted: steppedDown?.muted },
         speakerAfterMicMute: state.speaker?.muted,
         micMuted: micMuted?.muted,
-      };
+      }).toEqual({
+        speakerMuted: true,
+        steppedDown: { volume: 0.95, muted: false },
+        speakerAfterMicMute: false,
+        micMuted: true,
+      });
     }),
-  );
+  ),
+);
 
-  expect(result).toEqual({
-    speakerMuted: true,
-    steppedDown: { volume: 0.95, muted: false },
-    speakerAfterMicMute: false,
-    micMuted: true,
-  });
-});
-
-test("makes another output the default", async ({ signal }) => {
-  const result = await withAudio(signal, (audio) =>
+it.live("makes another output the default", () =>
+  withAudio((audio) =>
     Effect.gen(function* () {
       const { outputs } = yield* stateWhere(audio, () => true);
       const headphones = outputs.find((output) => output.name === "test-headphones");
@@ -149,15 +147,14 @@ test("makes another output the default", async ({ signal }) => {
       const switched = yield* stateWhere(audio, () => true);
       const unknown = yield* audio.setDefaultOutput(9_999).pipe(Effect.flip);
 
-      return { speaker: switched.speaker?.description, unknown: unknown._tag };
+      expect(switched.speaker?.description).toBe("Test Headphones");
+      expect(unknown._tag).toBe("AudioCallFailed");
     }),
-  );
+  ),
+);
 
-  expect(result).toEqual({ speaker: "Test Headphones", unknown: "AudioCallFailed" });
-});
-
-test("reports an app recording the microphone", async ({ signal }) => {
-  const privacy = await withAudio(signal, (audio, remote) =>
+it.live("reports an app recording the microphone", () =>
+  withAudio((audio, remote) =>
     Effect.gen(function* () {
       const recording = yield* Effect.gen(function* () {
         yield* recordMicrophone(remote);
@@ -165,29 +162,23 @@ test("reports an app recording the microphone", async ({ signal }) => {
       }).pipe(Effect.scoped);
       const stopped = yield* stateWhere(audio, (state) => state.privacy.length === 0);
 
-      return { recording: recording.privacy, stopped: stopped.privacy };
+      expect(recording.privacy).toEqual([{ kind: "microphone", appName: "pw-record" }]);
+      expect(stopped.privacy).toEqual([]);
     }),
-  );
+  ),
+);
 
-  expect(privacy).toEqual({
-    recording: [{ kind: "microphone", appName: "pw-record" }],
-    stopped: [],
-  });
-});
-
-test("reports audio as unavailable without PipeWire, and its controls do nothing", async () => {
-  const program = Effect.gen(function* () {
+it.live("reports audio as unavailable without PipeWire, and its controls do nothing", () =>
+  Effect.gen(function* () {
     const audio = yield* Audio;
     const state = yield* audio.changes.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
     const stepped = yield* audio.stepVolume("up");
     const muted = yield* audio.toggleMicMute;
 
-    return { available: state.available, stepped, muted };
-  }).pipe(Effect.provide(Audio.layerAt("/nonexistent/pipewire-0")));
-
-  expect(await Effect.runPromise(program)).toEqual({
-    available: false,
-    stepped: null,
-    muted: null,
-  });
-});
+    expect({ available: state.available, stepped, muted }).toEqual({
+      available: false,
+      stepped: null,
+      muted: null,
+    });
+  }).pipe(Effect.provide(Audio.layerAt("/nonexistent/pipewire-0"))),
+);

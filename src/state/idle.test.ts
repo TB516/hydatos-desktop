@@ -1,6 +1,7 @@
 import { NodeServices } from "@effect/platform-node";
-import { Duration, Effect, Fiber, FileSystem, Layer, Queue, Stream } from "effect";
-import { afterEach, expect, test, vi } from "vitest";
+import { expect, it } from "@effect/vitest";
+import { Duration, Effect, FileSystem, Layer, Queue, Schedule, Stream } from "effect";
+import { TestClock } from "effect/testing";
 import { Battery, type BatteryState } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
 import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
@@ -9,75 +10,46 @@ import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { defaultIdleSettings, runIdle } from "./idle.ts";
 
-type IdleHarness = {
-  readonly root: string;
-  readonly logindCalls: Array<LogindCall>;
-  /** How many times idle asked for the session lock. */
-  readonly locks: () => number;
-  /** Each idle notification idle asked for, newest last, with a queue to send its events. */
-  readonly watches: Array<{
-    readonly timeout: Duration.Duration;
-    readonly events: Queue.Queue<IdleEvent>;
-  }>;
-  readonly powerSource: Queue.Queue<boolean>;
-  readonly fiber: Fiber.Fiber<void, unknown>;
+/** An idle notification idle asked for, with a queue to send its events. */
+type IdleWatch = {
+  readonly timeout: Duration.Duration;
+  readonly events: Queue.Queue<IdleEvent>;
 };
 
-let running: IdleHarness | null = null;
-
-afterEach(async () => {
-  vi.useRealTimers();
-
-  if (running !== null) {
-    await Effect.runPromise(Fiber.interrupt(running.fiber));
-    await Effect.runPromise(
-      FileSystem.FileSystem.use((fs) => fs.remove(running?.root ?? "", { recursive: true })).pipe(
-        Effect.provide(NodeServices.layer),
-      ),
-    );
-    running = null;
-  }
-});
-
 /**
- * Starts the idle steps with the default timeouts, a laptop backlight at `brightness` out of 200
- * (or none), and a screen off command that touches `<root>/screens-off` when `screenOff` is set.
+ * Starts the idle steps for the test's scope, with the default timeouts, a laptop backlight at
+ * `brightness` out of 200 (or none), and a screen off command that touches `screensOffPath`
+ * when `screenOff` is set.
  *
  * Stand-ins, since neither test tier has these yet: the compositor's idle notifications, which
  * take minutes and are covered by IdleMonitor's own compositor test; UPower's battery;
  * logind (see `standInLogind`); and the session lock, which needs GTK and is covered by the lock
- * screen's component test. Fake timers only replace `setTimeout` and `Date`, so Effect's
- * scheduler and file and process I/O stay real.
+ * screen's component test. Time is the test's `TestClock`, while file and process I/O stay real.
  */
-async function startIdle(options: {
+const startIdle = Effect.fnUntraced(function* (options: {
   readonly onBattery: boolean;
   readonly brightness: number | null;
   readonly screenOff: boolean;
-}): Promise<IdleHarness> {
-  const logindCalls: Array<LogindCall> = [];
-  const watches: Array<IdleHarness["watches"][number]> = [];
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.makeTempDirectoryScoped();
+  const backlightDir = `${root}/backlight`;
+  const screensOffPath = `${root}/screens-off`;
+
+  if (options.brightness !== null) {
+    yield* makeBacklight(fs, backlightDir, {
+      name: "acpi_video0",
+      type: "firmware",
+      brightness: options.brightness,
+      maxBrightness: 200,
+    });
+  }
+
+  const logindCalls = yield* Queue.unbounded<LogindCall>();
+  const watches = yield* Queue.unbounded<IdleWatch>();
+  const powerSource = yield* Queue.unbounded<boolean>();
+  yield* Queue.offer(powerSource, options.onBattery);
   let locks = 0;
-
-  const powerSource = Effect.runSync(Queue.unbounded<boolean>());
-  Queue.offerUnsafe(powerSource, options.onBattery);
-
-  const root = await Effect.runPromise(
-    Effect.gen(function* () {
-      const fs = yield* FileSystem.FileSystem;
-      const dir = yield* fs.makeTempDirectory();
-
-      if (options.brightness !== null) {
-        yield* makeBacklight(fs, `${dir}/backlight`, {
-          name: "acpi_video0",
-          type: "firmware",
-          brightness: options.brightness,
-          maxBrightness: 200,
-        });
-      }
-
-      return dir;
-    }).pipe(Effect.provide(NodeServices.layer)),
-  );
 
   const standIns = Layer.mergeAll(
     Layer.succeed(
@@ -87,7 +59,7 @@ async function startIdle(options: {
           Stream.unwrap(
             Effect.gen(function* () {
               const events = yield* Queue.unbounded<IdleEvent>();
-              watches.push({ timeout, events });
+              yield* Queue.offer(watches, { timeout, events });
               return Stream.fromQueue(events);
             }),
           ),
@@ -108,35 +80,31 @@ async function startIdle(options: {
         assignWindow: () => Effect.void,
       }),
     ),
-  );
-
-  const logindLayer = Layer.effect(
-    Logind,
-    FileSystem.FileSystem.useSync((fs) => standInLogind(fs, `${root}/backlight`, logindCalls)),
+    Layer.succeed(Logind, standInLogind(fs, backlightDir, logindCalls)),
   );
 
   const settings = {
     ...defaultIdleSettings,
-    screenOffCommand: options.screenOff ? (["touch", `${root}/screens-off`] as const) : null,
+    screenOffCommand: options.screenOff ? (["touch", screensOffPath] as const) : null,
   };
 
-  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout", "Date"] });
-
-  const fiber = Effect.runFork(
-    runIdle(settings).pipe(
-      Effect.provide(
-        Layer.mergeAll(standIns, Brightness.layerAt(`${root}/backlight`)).pipe(
-          Layer.provideMerge(logindLayer),
-          Layer.provideMerge(NodeServices.layer),
-        ),
-      ),
-    ),
+  yield* runIdle(settings).pipe(
+    Effect.provide(Brightness.layerAt(backlightDir).pipe(Layer.provideMerge(standIns))),
+    Effect.forkScoped,
   );
 
-  running = { root, logindCalls, locks: () => locks, watches, powerSource, fiber };
-  await expect.poll(() => watches.length).toBe(1);
-  return running;
-}
+  return {
+    /** Each call idle made to logind, oldest first. */
+    logindCalls,
+    /** How many times idle asked for the session lock. */
+    locks: () => locks,
+    /** Each idle notification idle asked for, oldest first. */
+    watches,
+    powerSource,
+    /** Whether the screen off command has touched its file yet. */
+    screensOff: fs.exists(screensOffPath),
+  };
+});
 
 /** A laptop's battery, on battery power or charging. */
 function laptopBattery(onBattery: boolean): BatteryState {
@@ -151,93 +119,91 @@ function laptopBattery(onBattery: boolean): BatteryState {
   };
 }
 
-function latestWatch(idle: IdleHarness) {
-  const watch = idle.watches.at(-1);
-
-  if (watch === undefined) {
-    throw new Error("Idle isn't watching for idle time");
-  }
-
-  return watch;
-}
-
-const screensOff = (idle: IdleHarness) =>
-  Effect.runPromise(
-    FileSystem.FileSystem.use((fs) => fs.exists(`${idle.root}/screens-off`)).pipe(
-      Effect.provide(NodeServices.layer),
-    ),
-  );
-
 const backlight = (value: number) => ({ subsystem: "backlight", device: "acpi_video0", value });
 
-/** Moves fake time on. Checks keep a second's margin, since `expect.poll` also moves it a bit. */
-const advance = (duration: Duration.Input) =>
-  vi.advanceTimersByTimeAsync(Duration.toMillis(Duration.fromInputUnsafe(duration)));
+it.effect(
+  "on battery, dims at 3 minutes, locks and turns the screens off at 5, suspends at 15, and restores brightness on input",
+  () =>
+    Effect.gen(function* () {
+      const idle = yield* startIdle({ onBattery: true, brightness: 150, screenOff: true });
+      const watch = yield* Queue.take(idle.watches);
 
-test("on battery, dims at 3 minutes, locks and turns the screens off at 5, suspends at 15, and restores brightness on input", async () => {
-  const idle = await startIdle({ onBattery: true, brightness: 150, screenOff: true });
+      expect(watch.timeout).toEqual(Duration.minutes(3));
 
-  expect(latestWatch(idle).timeout).toEqual(Duration.minutes(3));
+      // Idle reaches its next sleep in the same run as the dim call, before the test resumes from
+      // taking the call, so the clock moves on from the moment it dimmed.
+      yield* Queue.offer(watch.events, "idled");
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(40));
 
-  Queue.offerUnsafe(latestWatch(idle).events, "idled");
-  await expect.poll(() => idle.logindCalls).toEqual([backlight(40)]);
+      yield* TestClock.adjust("119 seconds");
+      expect(idle.locks()).toBe(0);
+      expect(yield* idle.screensOff).toBe(false);
 
-  await advance("119 seconds");
-  expect(idle.locks()).toBe(0);
-  expect(await screensOff(idle)).toBe(false);
+      yield* TestClock.adjust("1 second");
+      expect(idle.locks()).toBe(1);
+      // `touch` runs on real time, so this waits in real time for its file.
+      yield* idle.screensOff.pipe(
+        Effect.repeat({ until: (exists) => exists, schedule: Schedule.spaced("10 millis") }),
+        TestClock.withLive,
+      );
 
-  await advance("2 seconds");
-  expect(idle.locks()).toBe(1);
-  await expect.poll(() => screensOff(idle)).toBe(true);
+      yield* TestClock.adjust("599 seconds");
+      expect(yield* Queue.size(idle.logindCalls)).toBe(0);
 
-  await advance("598 seconds");
-  expect(idle.logindCalls).toEqual([backlight(40)]);
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(idle.logindCalls)).toBe("suspend");
 
-  await advance("2 seconds");
-  expect(idle.logindCalls).toEqual([backlight(40), "suspend"]);
+      yield* Queue.offer(watch.events, "resumed");
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(150));
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
-  Queue.offerUnsafe(latestWatch(idle).events, "resumed");
-  await expect.poll(() => idle.logindCalls).toEqual([backlight(40), "suspend", backlight(150)]);
-});
+it.effect(
+  "on AC, dims at 4 minutes and never suspends, and unplugging starts over with battery timeouts",
+  () =>
+    Effect.gen(function* () {
+      const idle = yield* startIdle({ onBattery: false, brightness: 150, screenOff: false });
+      const acWatch = yield* Queue.take(idle.watches);
 
-test("on AC, dims at 4 minutes and never suspends, and unplugging starts over with battery timeouts", async () => {
-  const idle = await startIdle({ onBattery: false, brightness: 150, screenOff: false });
+      expect(acWatch.timeout).toEqual(Duration.minutes(4));
 
-  expect(latestWatch(idle).timeout).toEqual(Duration.minutes(4));
+      yield* Queue.offer(acWatch.events, "idled");
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(40));
 
-  Queue.offerUnsafe(latestWatch(idle).events, "idled");
-  await expect.poll(() => idle.logindCalls).toEqual([backlight(40)]);
+      yield* TestClock.adjust("1 minute");
+      expect(idle.locks()).toBe(1);
 
-  await advance("61 seconds");
-  expect(idle.locks()).toBe(1);
+      yield* TestClock.adjust("1 hour");
+      expect(yield* Queue.size(idle.logindCalls)).toBe(0);
 
-  await advance("1 hour");
-  expect(idle.logindCalls).toEqual([backlight(40)]);
+      yield* Queue.offer(idle.powerSource, true);
+      const batteryWatch = yield* Queue.take(idle.watches);
+      expect(batteryWatch.timeout).toEqual(Duration.minutes(3));
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(150));
 
-  Queue.offerUnsafe(idle.powerSource, true);
-  await expect
-    .poll(() => idle.watches.map((watch) => watch.timeout))
-    .toEqual([Duration.minutes(4), Duration.minutes(3)]);
-  await expect.poll(() => idle.logindCalls).toEqual([backlight(40), backlight(150)]);
+      yield* Queue.offer(batteryWatch.events, "idled");
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(40));
 
-  Queue.offerUnsafe(latestWatch(idle).events, "idled");
-  await expect.poll(() => idle.logindCalls).toEqual([backlight(40), backlight(150), backlight(40)]);
+      yield* TestClock.adjust("12 minutes");
+      expect(idle.locks()).toBe(2);
+      expect(yield* Queue.take(idle.logindCalls)).toBe("suspend");
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
 
-  await advance("721 seconds");
-  expect(idle.locks()).toBe(2);
-  expect(idle.logindCalls.at(-1)).toBe("suspend");
-});
+it.effect("still locks without a backlight to dim", () =>
+  Effect.gen(function* () {
+    const idle = yield* startIdle({ onBattery: true, brightness: null, screenOff: false });
+    const watch = yield* Queue.take(idle.watches);
 
-test("still locks without a backlight to dim", async () => {
-  const idle = await startIdle({ onBattery: true, brightness: null, screenOff: false });
+    yield* Queue.offer(watch.events, "idled");
 
-  Queue.offerUnsafe(latestWatch(idle).events, "idled");
-  await expect
-    .poll(async () => {
-      await advance("10 seconds");
-      return idle.locks();
-    })
-    .toBe(1);
+    // Nothing shows when idle has found no backlight and started waiting to lock, so the clock
+    // moves on in steps, letting real time pass for the backlight lookup, until it locks.
+    while (idle.locks() === 0) {
+      yield* TestClock.adjust("10 seconds");
+      yield* TestClock.withLive(Effect.sleep("10 millis"));
+    }
 
-  expect(idle.logindCalls).toEqual([]);
-});
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

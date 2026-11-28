@@ -1,7 +1,7 @@
 // Test fixtures for code that changes the backlight: a pretend `/sys/class/backlight` in a
 // temporary folder, and a stand-in Logind.
 
-import { Effect, type FileSystem, Stream } from "effect";
+import { Effect, type FileSystem, Queue, Stream } from "effect";
 import { Logind } from "../../src/services/logind.ts";
 
 /** A call the stand-in Logind received. */
@@ -29,13 +29,13 @@ export function makeBacklight(
 }
 
 /**
- * The test sandbox has no logind on its private system bus, so this stand-in records each call
- * in `calls`, and writes SetBrightness values under `backlightDir` the way the kernel would.
+ * The test sandbox has no logind on its private system bus, so this stand-in offers each call
+ * to `calls`, and writes SetBrightness values under `backlightDir` the way the kernel would.
  */
 export function standInLogind(
   fs: FileSystem.FileSystem,
   backlightDir: string,
-  calls: Array<LogindCall>,
+  calls: Queue.Queue<LogindCall>,
 ): Logind["Service"] {
   return Logind.of({
     session: Effect.succeed(null),
@@ -45,19 +45,11 @@ export function standInLogind(
         yield* fs
           .writeFileString(`${backlightDir}/${device}/brightness`, `${value}\n`)
           .pipe(Effect.orDie);
-        calls.push({ subsystem, device, value });
+        yield* Queue.offer(calls, { subsystem, device, value });
       }),
-    suspend: Effect.sync(() => {
-      calls.push("suspend");
-    }),
-    reboot: Effect.sync(() => {
-      calls.push("reboot");
-    }),
-    powerOff: Effect.sync(() => {
-      calls.push("powerOff");
-    }),
-    logout: Effect.sync(() => {
-      calls.push("logout");
-    }),
+    suspend: Queue.offer(calls, "suspend").pipe(Effect.asVoid),
+    reboot: Queue.offer(calls, "reboot").pipe(Effect.asVoid),
+    powerOff: Queue.offer(calls, "powerOff").pipe(Effect.asVoid),
+    logout: Queue.offer(calls, "logout").pipe(Effect.asVoid),
   });
 }

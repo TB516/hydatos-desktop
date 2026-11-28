@@ -1,5 +1,5 @@
+import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Scope } from "effect";
-import { expect, test } from "vitest";
 import { bluezDevicePath, fakeBluez } from "../../tests/fixtures/bluez.ts";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
@@ -24,11 +24,10 @@ const mouse = {
 
 /**
  * Runs `use` against a Bluetooth service on its own connection to the worker's private bus,
- * with a way to wait for its next state that matches a predicate. `signal` is the test's, so a
- * test that times out still closes its connections and gives up its bus names.
+ * with a way to wait for its next state that matches a predicate. The connections close and
+ * give up their bus names with the test's scope, even when it times out.
  */
 function withBluetooth<A, E>(
-  signal: AbortSignal,
   use: (
     bluetooth: Bluetooth["Service"],
     nextState: (
@@ -36,7 +35,7 @@ function withBluetooth<A, E>(
     ) => Effect.Effect<BluetoothState, unknown>,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {
-  const program = Effect.gen(function* () {
+  return Effect.gen(function* () {
     const bus = yield* privateBus;
 
     return yield* Effect.gen(function* () {
@@ -45,48 +44,42 @@ function withBluetooth<A, E>(
       return yield* use(bluetooth, nextState);
     }).pipe(Effect.provide(Bluetooth.layerOn(bus)));
   });
-
-  return Effect.runPromise(program.pipe(Effect.scoped), { signal });
 }
 
-test("reports the adapter and its paired devices from BlueZ, connected first", async ({
-  signal,
-}) => {
-  const state = await withBluetooth(signal, (_bluetooth, nextState) =>
+it.live("reports the adapter and its paired devices from BlueZ, connected first", () =>
+  withBluetooth((_bluetooth, nextState) =>
     Effect.gen(function* () {
       yield* fakeBluez({ powered: true, devices: [headphones, mouse] });
-      return yield* nextState((state) => state.available);
+      const state = yield* nextState((state) => state.available);
+
+      expect(state).toEqual({
+        available: true,
+        powered: true,
+        devices: [
+          {
+            path: bluezDevicePath(mouse.address),
+            address: mouse.address,
+            name: "Mouse",
+            icon: "input-mouse",
+            connected: true,
+            battery: null,
+          },
+          {
+            path: bluezDevicePath(headphones.address),
+            address: headphones.address,
+            name: "Headphones",
+            icon: "audio-headphones",
+            connected: false,
+            battery: 80,
+          },
+        ],
+      });
     }),
-  );
+  ),
+);
 
-  expect(state).toEqual({
-    available: true,
-    powered: true,
-    devices: [
-      {
-        path: bluezDevicePath(mouse.address),
-        address: mouse.address,
-        name: "Mouse",
-        icon: "input-mouse",
-        connected: true,
-        battery: null,
-      },
-      {
-        path: bluezDevicePath(headphones.address),
-        address: headphones.address,
-        name: "Headphones",
-        icon: "audio-headphones",
-        connected: false,
-        battery: 80,
-      },
-    ],
-  });
-});
-
-test("turns the adapter off, connects devices, and follows newly paired ones", async ({
-  signal,
-}) => {
-  const result = await withBluetooth(signal, (bluetooth, nextState) =>
+it.live("turns the adapter off, connects devices, and follows newly paired ones", () =>
+  withBluetooth((bluetooth, nextState) =>
     Effect.gen(function* () {
       const bluez = yield* fakeBluez({ powered: true, devices: [headphones] });
       yield* nextState((state) => state.available);
@@ -102,47 +95,43 @@ test("turns the adapter off, connects devices, and follows newly paired ones", a
       yield* bluez.addDevice({ ...mouse, connected: false });
       const paired = yield* nextState((state) => state.devices.length === 2);
 
-      return { poweredOff, connected, paired };
+      expect(poweredOff.powered).toBe(false);
+      expect(connected.devices).toEqual([
+        expect.objectContaining({ name: "Headphones", connected: true }),
+      ]);
+      expect(paired.devices.map((device) => [device.name, device.connected])).toEqual([
+        ["Headphones", true],
+        ["Mouse", false],
+      ]);
     }),
-  );
+  ),
+);
 
-  expect(result.poweredOff.powered).toBe(false);
-  expect(result.connected.devices).toEqual([
-    expect.objectContaining({ name: "Headphones", connected: true }),
-  ]);
-  expect(result.paired.devices.map((device) => [device.name, device.connected])).toEqual([
-    ["Headphones", true],
-    ["Mouse", false],
-  ]);
-});
+it.live(
+  "reports unavailable without BlueZ, picks BlueZ up when it starts, and drops it when it stops",
+  () =>
+    withBluetooth((bluetooth, nextState) =>
+      Effect.gen(function* () {
+        const before = yield* nextState(() => true);
+        const setPowered = yield* bluetooth.setPowered(true).pipe(Effect.flip);
 
-test("reports unavailable without BlueZ, picks BlueZ up when it starts, and drops it when it stops", async ({
-  signal,
-}) => {
-  const result = await withBluetooth(signal, (bluetooth, nextState) =>
-    Effect.gen(function* () {
-      const before = yield* nextState(() => true);
-      const setPowered = yield* bluetooth.setPowered(true).pipe(Effect.flip);
+        // A child of the test's scope, so BlueZ still stops if the test fails before stopping it.
+        const bluezScope = yield* Scope.fork(yield* Scope.Scope);
+        yield* fakeBluez({ powered: true, devices: [mouse] }).pipe(Scope.provide(bluezScope));
+        const started = yield* nextState(() => true);
 
-      // A child of the test's scope, so BlueZ still stops if the test fails before stopping it.
-      const bluezScope = yield* Scope.fork(yield* Scope.Scope);
-      yield* fakeBluez({ powered: true, devices: [mouse] }).pipe(Scope.provide(bluezScope));
-      const started = yield* nextState(() => true);
+        yield* Scope.close(bluezScope, Exit.void);
+        const stopped = yield* nextState(() => true);
 
-      yield* Scope.close(bluezScope, Exit.void);
-      const stopped = yield* nextState(() => true);
-
-      return { before, setPowered: setPowered._tag, started, stopped };
-    }),
-  );
-
-  expect(result.before).toEqual({ available: false, powered: false, devices: [] });
-  expect(result.setPowered).toBe("BluetoothCallFailed");
-  expect(result.started).toEqual(
-    expect.objectContaining({
-      available: true,
-      devices: [expect.objectContaining({ name: "Mouse" })],
-    }),
-  );
-  expect(result.stopped).toEqual({ available: false, powered: false, devices: [] });
-});
+        expect(before).toEqual({ available: false, powered: false, devices: [] });
+        expect(setPowered._tag).toBe("BluetoothCallFailed");
+        expect(started).toEqual(
+          expect.objectContaining({
+            available: true,
+            devices: [expect.objectContaining({ name: "Mouse" })],
+          }),
+        );
+        expect(stopped).toEqual({ available: false, powered: false, devices: [] });
+      }),
+    ),
+);

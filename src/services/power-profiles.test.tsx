@@ -1,5 +1,5 @@
+import { expect, it } from "@effect/vitest";
 import { Effect, Exit, Scope } from "effect";
-import { expect, test } from "vitest";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { fakePowerProfiles } from "../../tests/fixtures/power-profiles.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
@@ -7,11 +7,10 @@ import { PowerProfiles, type PowerProfilesState } from "./power-profiles.ts";
 
 /**
  * Runs `use` against a PowerProfiles service on its own connection to the worker's private bus,
- * with a way to wait for its next state that matches a predicate. `signal` is the test's, so a
- * test that times out still closes its connections and gives up its bus names.
+ * with a way to wait for its next state that matches a predicate. The connections close and
+ * give up their bus names with the test's scope, even when it times out.
  */
 function withPowerProfiles<A, E>(
-  signal: AbortSignal,
   use: (
     powerProfiles: PowerProfiles["Service"],
     nextState: (
@@ -19,7 +18,7 @@ function withPowerProfiles<A, E>(
     ) => Effect.Effect<PowerProfilesState, unknown>,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {
-  const program = Effect.gen(function* () {
+  return Effect.gen(function* () {
     const bus = yield* privateBus;
 
     return yield* Effect.gen(function* () {
@@ -28,12 +27,10 @@ function withPowerProfiles<A, E>(
       return yield* use(powerProfiles, nextState);
     }).pipe(Effect.provide(PowerProfiles.layerOn(bus)));
   });
-
-  return Effect.runPromise(program.pipe(Effect.scoped), { signal });
 }
 
-test("reports the daemon's profiles and switches between them", async ({ signal }) => {
-  const result = await withPowerProfiles(signal, (powerProfiles, nextState) =>
+it.live("reports the daemon's profiles and switches between them", () =>
+  withPowerProfiles((powerProfiles, nextState) =>
     Effect.gen(function* () {
       yield* fakePowerProfiles({
         activeProfile: "balanced",
@@ -45,57 +42,53 @@ test("reports the daemon's profiles and switches between them", async ({ signal 
       yield* powerProfiles.setProfile("power-saver");
       const switched = yield* nextState((state) => state.activeProfile === "power-saver");
 
-      return { started, switched };
+      expect(started).toEqual({
+        available: true,
+        activeProfile: "balanced",
+        profiles: ["power-saver", "balanced", "performance"],
+        performanceDegraded: "lap-detected",
+      });
+      expect(switched.activeProfile).toBe("power-saver");
     }),
-  );
+  ),
+);
 
-  expect(result.started).toEqual({
-    available: true,
-    activeProfile: "balanced",
-    profiles: ["power-saver", "balanced", "performance"],
-    performanceDegraded: "lap-detected",
-  });
-  expect(result.switched.activeProfile).toBe("power-saver");
-});
+it.live(
+  "reports unavailable without the daemon, picks it up when it starts, and drops it when it stops",
+  () =>
+    withPowerProfiles((powerProfiles, nextState) =>
+      Effect.gen(function* () {
+        const before = yield* nextState(() => true);
+        const setProfile = yield* powerProfiles.setProfile("performance").pipe(Effect.flip);
 
-test("reports unavailable without the daemon, picks it up when it starts, and drops it when it stops", async ({
-  signal,
-}) => {
-  const result = await withPowerProfiles(signal, (powerProfiles, nextState) =>
-    Effect.gen(function* () {
-      const before = yield* nextState(() => true);
-      const setProfile = yield* powerProfiles.setProfile("performance").pipe(Effect.flip);
+        // A child of the test's scope, so the daemon still stops if the test fails before stopping it.
+        const daemonScope = yield* Scope.fork(yield* Scope.Scope);
+        yield* fakePowerProfiles({
+          activeProfile: "power-saver",
+          profiles: ["power-saver", "balanced"],
+          performanceDegraded: "",
+        }).pipe(Scope.provide(daemonScope));
+        const started = yield* nextState(() => true);
 
-      // A child of the test's scope, so the daemon still stops if the test fails before stopping it.
-      const daemonScope = yield* Scope.fork(yield* Scope.Scope);
-      yield* fakePowerProfiles({
-        activeProfile: "power-saver",
-        profiles: ["power-saver", "balanced"],
-        performanceDegraded: "",
-      }).pipe(Scope.provide(daemonScope));
-      const started = yield* nextState(() => true);
+        yield* Scope.close(daemonScope, Exit.void);
+        const stopped = yield* nextState(() => true);
 
-      yield* Scope.close(daemonScope, Exit.void);
-      const stopped = yield* nextState(() => true);
+        const unavailable = {
+          available: false,
+          activeProfile: null,
+          profiles: [],
+          performanceDegraded: null,
+        };
 
-      return { before, setProfile: setProfile._tag, started, stopped };
-    }),
-  );
-
-  const unavailable = {
-    available: false,
-    activeProfile: null,
-    profiles: [],
-    performanceDegraded: null,
-  };
-
-  expect(result.before).toEqual(unavailable);
-  expect(result.setProfile).toBe("PowerProfilesCallFailed");
-  expect(result.started).toEqual({
-    available: true,
-    activeProfile: "power-saver",
-    profiles: ["power-saver", "balanced"],
-    performanceDegraded: null,
-  });
-  expect(result.stopped).toEqual(unavailable);
-});
+        expect(before).toEqual(unavailable);
+        expect(setProfile._tag).toBe("PowerProfilesCallFailed");
+        expect(started).toEqual({
+          available: true,
+          activeProfile: "power-saver",
+          profiles: ["power-saver", "balanced"],
+          performanceDegraded: null,
+        });
+        expect(stopped).toEqual(unavailable);
+      }),
+    ),
+);

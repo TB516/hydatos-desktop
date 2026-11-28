@@ -1,13 +1,20 @@
-import { Cause, Effect } from "effect";
+import { Cause, Effect, Stream } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
 import {
   Audio,
   type AudioCallFailed,
   type AudioDevice,
+  type AudioState,
   type VolumeDirection,
 } from "../services/audio.ts";
+import type { PrivacyKind, PrivacyUse } from "../services/audio-privacy.ts";
 import { type OsdState, showOsd } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
+
+export type { AudioDevice, AudioState, PrivacyKind, PrivacyUse };
+
+/** Speakers, microphone, outputs and which apps are capturing, updated as they change. */
+export const audioState = shellRuntime.atom(Stream.unwrap(Audio.useSync((audio) => audio.changes)));
 
 /** The OSD for the speaker: GNOME's volume icons, with an empty bar while muted. */
 export function speakerOsd(speaker: AudioDevice): OsdState {
@@ -47,17 +54,22 @@ function speakerIconLevel(volume: number): "low" | "medium" | "high" | "overampl
   return "low";
 }
 
+/** Logs a failed audio control to the journal, as the controls show nothing of their own. */
+function logFailure<A>(control: Effect.Effect<A, AudioCallFailed>) {
+  return control.pipe(
+    Effect.catchTag("AudioCallFailed", (error) =>
+      Effect.logError("Changing audio failed", Cause.fail(error)).pipe(Effect.as(null)),
+    ),
+  );
+}
+
 /** Runs an audio control and shows the device it changed in the OSD. Failures go to the journal. */
 const showChange = Effect.fnUntraced(function* (
   control: Effect.Effect<AudioDevice | null, AudioCallFailed>,
   osd: (device: AudioDevice) => OsdState,
   get: Atom.FnContext,
 ) {
-  const device = yield* control.pipe(
-    Effect.catchTag("AudioCallFailed", (error) =>
-      Effect.logError("Changing audio failed", Cause.fail(error)).pipe(Effect.as(null)),
-    ),
-  );
+  const device = yield* logFailure(control);
 
   if (device === null) {
     return;
@@ -90,5 +102,24 @@ export const toggleMicMute = shellRuntime.fn(
   Effect.fn("toggleMicMute")(function* (_: void, get: Atom.FnContext) {
     const audio = yield* Audio;
     yield* showChange(audio.toggleMicMute, microphoneOsd, get);
+  }),
+);
+
+/**
+ * Sets the speaker volume from 0 to 100%, without an OSD since the slider shows it. A new value
+ * replaces one that hasn't started yet, so a quick drag skips the values in between.
+ */
+export const setSpeakerVolume = shellRuntime.fn(
+  Effect.fn("setSpeakerVolume")(function* (volume: number) {
+    const audio = yield* Audio;
+    yield* logFailure(audio.setVolume(volume));
+  }),
+);
+
+/** Makes the output with PipeWire id `id` the default speaker. */
+export const setDefaultOutput = shellRuntime.fn(
+  Effect.fn("setDefaultOutput")(function* (id: number) {
+    const audio = yield* Audio;
+    yield* logFailure(audio.setDefaultOutput(id));
   }),
 );

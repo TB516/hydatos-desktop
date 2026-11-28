@@ -42,6 +42,11 @@ export class Brightness extends Context.Service<
       direction: BrightnessDirection,
     ) => Effect.Effect<number | null, LogindCallFailed>;
     /**
+     * Sets the backlight to `fraction` of its maximum, kept between 0 and 1 and never fully dark.
+     * Returns the new level, or null without a backlight.
+     */
+    readonly setLevel: (fraction: number) => Effect.Effect<number | null, LogindCallFailed>;
+    /**
      * Dims the backlight to `fraction` of its maximum, never brightening it and never going
      * dark. Returns what changed, or null when there's no backlight or it's already that dim.
      */
@@ -116,6 +121,25 @@ export class Brightness extends Context.Service<
             }
 
             const next = steppedBrightness(backlight, direction);
+
+            if (next !== backlight.brightness) {
+              yield* logind.setBrightness("backlight", backlight.name, next);
+            }
+
+            return next / backlight.maxBrightness;
+          }),
+
+          setLevel: Effect.fn("Brightness.setLevel")(function* (fraction: number) {
+            const backlight = yield* readBacklight;
+
+            if (backlight === null) {
+              return null;
+            }
+
+            const next = Math.max(
+              lowestBrightness(backlight.maxBrightness),
+              Math.round(backlight.maxBrightness * Math.min(1, Math.max(0, fraction))),
+            );
 
             if (next !== backlight.brightness) {
               yield* logind.setBrightness("backlight", backlight.name, next);

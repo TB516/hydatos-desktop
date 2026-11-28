@@ -13,8 +13,9 @@ import { Bar } from "./bar/bar.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
 import { Osd } from "./osd/osd.tsx";
 import { PolkitDialog } from "./polkit/polkit-dialog.tsx";
+import { PowerDialog } from "./power/power-dialog.tsx";
 
-/** The whole shell: the bar, plus OSD, lock screen, polkit dialogs and idle handling. */
+/** The whole shell: the bar, plus OSD, lock screen, polkit and power dialogs, and idle handling. */
 export function Shell() {
   const monitorList = AsyncResult.getOrElse(useAtomValue(monitors), () => []);
   // Wayland has no primary monitor, so default to the first one GDK lists until settings land.
@@ -51,6 +52,7 @@ export function Shell() {
       <Osd />
       <LockScreen />
       <PolkitDialog />
+      <PowerDialog />
     </AdwApplication>
   );
 }

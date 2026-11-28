@@ -14,6 +14,7 @@ injectGlobal(`
     --hydatos-dim-fg: #9b9b9d;
     --hydatos-lock-bg: #141418;
     --hydatos-error-fg: #ff7b63;
+    --hydatos-privacy-bg: #e66100;
   }
 `);
 
@@ -28,4 +29,5 @@ export const theme = {
   dimFg: "var(--hydatos-dim-fg)",
   lockBg: "var(--hydatos-lock-bg)",
   errorFg: "var(--hydatos-error-fg)",
+  privacyBg: "var(--hydatos-privacy-bg)",
 } as const;

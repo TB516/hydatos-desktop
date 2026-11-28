@@ -67,9 +67,10 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 ### Right side: tray, privacy, quick settings
 
 - **Tray.** `StatusNotifierItem` icons sit directly in the bar (like GNOME's AppIndicator extension). Left-click activates (or opens the menu for menu-only apps), and right-click opens the app's menu in our GNOME-dark style.
-- **Privacy indicators.** Hidden when idle. When an app uses the microphone, camera or screen sharing (from PipeWire, through WirePlumber), an orange GNOME-style pill appears with the active symbolic icons; clicking it shows which apps are using them at the top of Quick Settings.
-- **Quick settings.** Matches GNOME Shell's layout and styling: a top row with the battery pill (hidden without a battery) and circular Settings, Lock and Power buttons; volume and brightness sliders (with an inline audio output picker and mute toggle); and a 2-column grid of full-pill quick toggles with monochrome symbolic icons.
-  - **Expandable drawers.** Split pills (left toggles on/off, right arrow expands inline directly below that row, GNOME-style, with a circular icon badge header and a Settings link at the bottom) handle day-to-day switching for Wi-Fi networks, paired Bluetooth devices, audio outputs, power profiles and the power menu, while first-time pairing and advanced network setup stay in Settings.
+- **Privacy indicators.** Hidden when idle. When an app uses the microphone, camera or screen sharing (from PipeWire, through WirePlumber), an orange GNOME-style pill appears with the active symbolic icons. Clicking it opens its own small dropdown that lists each app and what it's using. Quick Settings doesn't repeat it.
+- **Quick settings.** Matches GNOME Shell's layout and styling: a top row with the battery pill (hidden without a battery) and circular Lock and Power buttons, with a Settings button joining them once the settings app exists; volume and brightness sliders (with an inline audio output picker and mute toggle); and a 2-column grid of full-pill quick toggles with monochrome symbolic icons.
+  - **Expandable drawers.** Split pills (left toggles on/off, right arrow expands inline directly below that row, GNOME-style, as a raised borderless card with a circular icon badge header, a checkmark beside the item in use, and a Settings link at the bottom once the settings app exists) handle day-to-day switching for Wi-Fi networks, paired Bluetooth devices, audio outputs, power profiles and the power menu, while first-time pairing and advanced network setup stay in Settings. Until then, new secured Wi-Fi networks show greyed out with "Needs Settings". While a drawer is open, the other controls fade so it stands out.
+  - **Power menu.** Suspend runs right away. Restart…, Power Off… and Log Out… close Quick Settings and open GNOME's end-session dialog: a centered card over a dimmed screen (`OVERLAY` layer, exclusive keyboard focus) that counts down 60 seconds before going ahead, with neutral Cancel (focused) and confirm buttons. Cancel or Escape stops it.
   - **Modular tiles.** Every tile implements the same small module contract (availability flag so missing hardware hides automatically, icon/label/subtitle, toggle action, and optional expandable drawer), so optional modules such as Tailscale can plug in cleanly later.
 
 ### On-screen display and shell actions
@@ -166,5 +167,6 @@ These modules mark where an extension system would go, if one is ever needed.
 - Launcher (apps + pins first; `SearchProvider2` and standalone providers later)
 - Dock (parked while pins live in the launcher)
 - The settings app
+- Connected-device batteries in Quick Settings via UPower (covering non-Bluetooth wireless peripherals and controllers alongside the main battery)
 - Optional modules: system stats, bootc update indicator, calendar events
 - An extension system, only if the optional modules outgrow on/off settings

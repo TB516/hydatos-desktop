@@ -1,6 +1,6 @@
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { afterEach, expect, test, vi } from "vitest";
-import { osdState, quickSettingsOpen, showOsd } from "./osd.ts";
+import { openQuickSettingsPanels, osdState, showOsd } from "./osd.ts";
 
 afterEach(() => {
   vi.useRealTimers();
@@ -29,7 +29,7 @@ test("suppresses the OSD while Quick Settings is open", () => {
   registry.mount(osdState);
   registry.mount(showOsd);
 
-  registry.set(quickSettingsOpen, true);
+  registry.set(openQuickSettingsPanels, 1);
   registry.set(showOsd, { iconName: "display-brightness-symbolic", level: 0.5 });
 
   expect(registry.get(osdState)).toBeNull();

@@ -35,6 +35,7 @@ const levelAndSteps = (brightness: Brightness["Service"]) =>
     brightness.level,
     brightness.step("up"),
     brightness.step("down"),
+    brightness.setLevel(0.5),
     brightness.dim(0.2),
   ]);
 
@@ -57,7 +58,7 @@ function laptopBacklights(brightness: number) {
     });
 }
 
-it.effect("reports no backlight and ignores steps and dimming when there is none", () =>
+it.effect("reports no backlight and ignores steps, levels and dimming when there is none", () =>
   Effect.gen(function* () {
     const missing = yield* withBacklights(() => Effect.void, levelAndSteps);
     const empty = yield* withBacklights(
@@ -65,8 +66,8 @@ it.effect("reports no backlight and ignores steps and dimming when there is none
       levelAndSteps,
     );
 
-    expect(missing).toEqual({ result: [null, null, null, null], calls: [] });
-    expect(empty).toEqual({ result: [null, null, null, null], calls: [] });
+    expect(missing).toEqual({ result: [null, null, null, null, null], calls: [] });
+    expect(empty).toEqual({ result: [null, null, null, null, null], calls: [] });
   }),
 );
 
@@ -99,6 +100,26 @@ it.effect("steps the backlight up to its maximum and no further", () =>
 
     expect(result).toEqual([1, 1, 1]);
     expect(calls).toEqual([{ subsystem: "backlight", device: "acpi_video0", value: 200 }]);
+  }),
+);
+
+it.effect("sets a level between dark and full, but never turns the panel off", () =>
+  Effect.gen(function* () {
+    const { result, calls } = yield* withBacklights(laptopBacklights(150), (brightness) =>
+      Effect.all([
+        brightness.setLevel(0.25),
+        brightness.setLevel(0.25),
+        brightness.setLevel(-1),
+        brightness.setLevel(2),
+      ]),
+    );
+
+    expect(result).toEqual([0.25, 0.25, 0.005, 1]);
+    expect(calls).toEqual([
+      { subsystem: "backlight", device: "acpi_video0", value: 50 },
+      { subsystem: "backlight", device: "acpi_video0", value: 1 },
+      { subsystem: "backlight", device: "acpi_video0", value: 200 },
+    ]);
   }),
 );
 

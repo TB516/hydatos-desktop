@@ -14,8 +14,11 @@ export type OsdState = {
 /** The currently visible OSD pill, or null when hidden. */
 export const osdState = Atom.make<OsdState | null>(null);
 
-/** True while Quick Settings is open so slider drags don't pop up a duplicate OSD. */
-export const quickSettingsOpen = Atom.make(false);
+/**
+ * How many bars have their Quick Settings panel open. A count rather than a flag, so one bar's
+ * panel closing never clears another's.
+ */
+export const openQuickSettingsPanels = Atom.make(0);
 
 /**
  * Displays an OSD pill for 1.5 seconds unless Quick Settings is open. Calling again while visible
@@ -25,7 +28,7 @@ export const quickSettingsOpen = Atom.make(false);
 export const showOsd = shellRuntime
   .fn(
     Effect.fn("showOsd")(function* (next: OsdState, get: Atom.FnContext) {
-      if (get(quickSettingsOpen)) {
+      if (get(openQuickSettingsPanels) > 0) {
         return;
       }
 

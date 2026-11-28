@@ -2,19 +2,23 @@ import type * as Gdk from "@gtkx/gi/gdk";
 import type * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { css } from "@gtkx/css";
-import { GtkCenterBox, GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkCenterBox, GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useState } from "react";
 import { theme } from "../theme.ts";
 import { ClockButton } from "./clock/clock-button.tsx";
 import { CommandMenu } from "./command-menu/command-menu.tsx";
+import { PrivacyIndicator } from "./privacy/privacy-indicator.tsx";
+import { QuickSettings } from "./quick-settings/quick-settings.tsx";
 
-// GNOME's top bar: black, bold, with round buttons that light up on hover and while open.
+// GNOME's top bar: black, bold, with round buttons that light up on hover and while open. The
+// buttons sit straight in the bar, or in the right side's box.
 const bar = css`
   background-color: ${theme.barBg};
   color: ${theme.barFg};
   font-weight: bold;
 
-  & > box > menubutton > button {
+  & > box > menubutton > button,
+  & > box > box > menubutton > button {
     min-height: 26px;
     margin: 3px;
     padding: 0 12px;
@@ -23,15 +27,18 @@ const bar = css`
     transition: background-color 150ms;
   }
 
-  & > box > menubutton > button:hover {
+  & > box > menubutton > button:hover,
+  & > box > box > menubutton > button:hover {
     background-color: alpha(${theme.barFg}, 0.17);
   }
 
-  & > box > menubutton > button:checked {
+  & > box > menubutton > button:checked,
+  & > box > box > menubutton > button:checked {
     background-color: alpha(${theme.barFg}, 0.28);
   }
 
-  & > box > menubutton > button:checked:hover {
+  & > box > menubutton > button:checked:hover,
+  & > box > box > menubutton > button:checked:hover {
     background-color: alpha(${theme.barFg}, 0.32);
   }
 `;
@@ -72,7 +79,16 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
 
   return (
     <GtkWindow ref={makeLayerSurface} visible={isLayerSurface} cssClasses={["hydatos-bar", bar]}>
-      <GtkCenterBox startWidget={<CommandMenu />} centerWidget={<ClockButton />} />
+      <GtkCenterBox
+        startWidget={<CommandMenu />}
+        centerWidget={<ClockButton />}
+        endWidget={
+          <GtkBox>
+            <PrivacyIndicator />
+            <QuickSettings />
+          </GtkBox>
+        }
+      />
     </GtkWindow>
   );
 }

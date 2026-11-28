@@ -7,7 +7,10 @@ import { Logind } from "../../src/services/logind.ts";
 /** A call the stand-in Logind received. */
 export type LogindCall =
   | { readonly subsystem: string; readonly device: string; readonly value: number }
-  | "suspend";
+  | "suspend"
+  | "reboot"
+  | "powerOff"
+  | "logout";
 
 /** Adds a backlight device folder under `backlightDir`, like `/sys/class/backlight/<name>`. */
 export function makeBacklight(
@@ -46,6 +49,15 @@ export function standInLogind(
       }),
     suspend: Effect.sync(() => {
       calls.push("suspend");
+    }),
+    reboot: Effect.sync(() => {
+      calls.push("reboot");
+    }),
+    powerOff: Effect.sync(() => {
+      calls.push("powerOff");
+    }),
+    logout: Effect.sync(() => {
+      calls.push("logout");
     }),
   });
 }

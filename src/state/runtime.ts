@@ -5,14 +5,17 @@ import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Audio } from "../services/audio.ts";
 import { Authenticator } from "../services/authenticator.ts";
+import { Battery } from "../services/battery.ts";
+import { Bluetooth } from "../services/bluetooth.ts";
 import { Brightness } from "../services/brightness.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
+import { Network } from "../services/network.ts";
 import { Notifications } from "../services/notifications.ts";
 import { Polkit } from "../services/polkit.ts";
-import { PowerSource } from "../services/power-source.ts";
+import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { TimeZone } from "../services/timezone.ts";
 
@@ -44,13 +47,16 @@ const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
 const shellLayer = Layer.mergeAll(
   Audio.layer,
   Authenticator.layer,
+  Battery.layer,
+  Bluetooth.layer,
   Brightness.layer,
   IdleMonitor.layer,
   Launcher.layer,
   Monitors.layer,
+  Network.layer,
   Notifications.layer,
   Polkit.layer,
-  PowerSource.layer,
+  PowerProfiles.layer,
   SessionLock.layer,
   TimeZone.layer,
 ).pipe(Layer.provideMerge(Logind.layer), Layer.provideMerge(nodePlatformLayer));

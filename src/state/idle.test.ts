@@ -1,11 +1,11 @@
 import { NodeServices } from "@effect/platform-node";
 import { Duration, Effect, Fiber, FileSystem, Layer, Queue, Stream } from "effect";
 import { afterEach, expect, test, vi } from "vitest";
+import { Battery, type BatteryState } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
 import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
 import { IdleMonitor, type IdleEvent } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
-import { PowerSource } from "../services/power-source.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { defaultIdleSettings, runIdle } from "./idle.ts";
 
@@ -44,7 +44,7 @@ afterEach(async () => {
  * (or none), and a screen off command that touches `<root>/screens-off` when `screenOff` is set.
  *
  * Stand-ins, since neither test tier has these yet: the compositor's idle notifications, which
- * take minutes and are covered by IdleMonitor's own compositor test; UPower's power source;
+ * take minutes and are covered by IdleMonitor's own compositor test; UPower's battery;
  * logind (see `standInLogind`); and the session lock, which needs GTK and is covered by the lock
  * screen's component test. Fake timers only replace `setTimeout` and `Date`, so Effect's
  * scheduler and file and process I/O stay real.
@@ -93,7 +93,10 @@ async function startIdle(options: {
           ),
       }),
     ),
-    Layer.succeed(PowerSource, PowerSource.of({ onBattery: Stream.fromQueue(powerSource) })),
+    Layer.succeed(
+      Battery,
+      Battery.of({ changes: Stream.fromQueue(powerSource).pipe(Stream.map(laptopBattery)) }),
+    ),
     Layer.succeed(
       SessionLock,
       SessionLock.of({
@@ -133,6 +136,19 @@ async function startIdle(options: {
   running = { root, logindCalls, locks: () => locks, watches, powerSource, fiber };
   await expect.poll(() => watches.length).toBe(1);
   return running;
+}
+
+/** A laptop's battery, on battery power or charging. */
+function laptopBattery(onBattery: boolean): BatteryState {
+  return {
+    present: true,
+    onBattery,
+    percentage: 50,
+    state: onBattery ? "discharging" : "charging",
+    timeToEmptySeconds: null,
+    timeToFullSeconds: null,
+    iconName: "battery-good-symbolic",
+  };
 }
 
 function latestWatch(idle: IdleHarness) {

@@ -27,6 +27,7 @@ import {
   type PrivacyUse,
   privacyUses,
 } from "./audio-privacy.ts";
+import { connectScoped } from "./gobject.ts";
 
 const SPEAKER_CLASS = "Audio/Sink";
 const MICROPHONE_CLASS = "Audio/Source";
@@ -147,7 +148,7 @@ export class Audio extends Context.Service<
       Effect.gen(function* () {
         const scope = yield* Effect.scope;
 
-        // Connects on first use and only once, like PowerSource, so waiting for PipeWire never
+        // Connects on first use and only once, like Battery, so waiting for PipeWire never
         // holds up the shared runtime. PipeWire is socket-activated, so it's there at login.
         // The attempt gets its own scope, so one that fails or times out closes what it opened.
         const getConnection = yield* Effect.cached(
@@ -628,13 +629,6 @@ function requestPluginChange<E>(
       Effect.timeoutOrElse({ duration: "1 second", orElse: () => Effect.void }),
     );
   }).pipe(Effect.scoped);
-}
-
-/** Keeps the signal handler that `connect` returns connected until the scope closes. */
-function connectScoped(instance: GObject.Object, connect: () => bigint) {
-  return Effect.acquireRelease(Effect.sync(connect), (handlerId) =>
-    Effect.sync(() => GObject.signalHandlerDisconnect(instance, handlerId)),
-  );
 }
 
 /**

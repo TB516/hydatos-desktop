@@ -1,7 +1,6 @@
-import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, Effect, Layer, Queue, Schema, Stream } from "effect";
-import { getSystemBus, subscribeDBusSignal } from "./dbus.ts";
+import { callDBus, getSystemBus, subscribeDBusSignal } from "./dbus.ts";
 
 const LOGIND_BUS_NAME = "org.freedesktop.login1";
 const LOGIND_MANAGER_PATH = "/org/freedesktop/login1";
@@ -10,6 +9,7 @@ const LOGIND_SESSION_INTERFACE = "org.freedesktop.login1.Session";
 const LOGIND_USER_PATH = "/org/freedesktop/login1/user/self";
 const LOGIND_USER_INTERFACE = "org.freedesktop.login1.User";
 const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+const LOGIND_TIMEOUT_MS = 5_000;
 
 /** The user's active graphical login session from systemd-logind. */
 export type LogindSession = {
@@ -35,31 +35,30 @@ const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(fu
     return fallbackSessionFromEnv();
   }
 
-  return yield* Effect.tryPromise(async () => {
-    const reply = await bus.call(
-      LOGIND_BUS_NAME,
-      LOGIND_USER_PATH,
-      PROPERTIES_INTERFACE,
-      "Get",
-      GLib.Variant.newTuple([
-        GLib.Variant.newString(LOGIND_USER_INTERFACE),
-        GLib.Variant.newString("Display"),
-      ]),
-      new GLib.VariantType("(v)"),
-      Gio.DBusCallFlags.NONE,
-      5_000,
-    );
-    const displayTuple = reply.getChildValue(0).getVariant();
-    const [sessionId] = displayTuple.getChildValue(0).getString();
-    const [objectPath] = displayTuple.getChildValue(1).getString();
+  const reply = yield* callDBus(bus, {
+    busName: LOGIND_BUS_NAME,
+    objectPath: LOGIND_USER_PATH,
+    interfaceName: PROPERTIES_INTERFACE,
+    method: "Get",
+    parameters: new GLib.Variant("(ss)", [LOGIND_USER_INTERFACE, "Display"]),
+    replyType: "(v)",
+    timeoutMs: LOGIND_TIMEOUT_MS,
+  });
+  const displayTuple = reply.getChildValue(0).getVariant();
+  const [sessionId] = displayTuple.getChildValue(0).getString();
+  const [objectPath] = displayTuple.getChildValue(1).getString();
 
-    if (sessionId.length === 0 || objectPath.length === 0) {
-      return null;
-    }
+  if (sessionId.length === 0 || objectPath.length === 0) {
+    return null;
+  }
 
-    return { sessionId, objectPath };
-  }).pipe(Effect.orElseSucceed(() => fallbackSessionFromEnv()));
-});
+  return { sessionId, objectPath };
+}).pipe(
+  Effect.orElseSucceed(fallbackSessionFromEnv),
+  // A GTKX binding that throws while reading the reply is a defect.
+  Effect.catchDefect(() => Effect.sync(fallbackSessionFromEnv)),
+  Effect.withSpan("Logind.session"),
+);
 
 const setBrightness = Effect.fn("Logind.setBrightness")(function* (
   subsystem: string,
@@ -73,53 +72,58 @@ const setBrightness = Effect.fn("Logind.setBrightness")(function* (
     return yield* new LogindCallFailed({ message: "No logind session to set brightness through" });
   }
 
-  yield* Effect.tryPromise({
-    try: () =>
-      bus.call(
-        LOGIND_BUS_NAME,
-        session.objectPath,
-        LOGIND_SESSION_INTERFACE,
-        "SetBrightness",
-        GLib.Variant.newTuple([
-          GLib.Variant.newString(subsystem),
-          GLib.Variant.newString(device),
-          GLib.Variant.newUint32(value),
-        ]),
-        null,
-        Gio.DBusCallFlags.NONE,
-        5_000,
-      ),
-    catch: (error) =>
-      new LogindCallFailed({ message: error instanceof Error ? error.message : String(error) }),
-  });
+  yield* callDBus(bus, {
+    busName: LOGIND_BUS_NAME,
+    objectPath: session.objectPath,
+    interfaceName: LOGIND_SESSION_INTERFACE,
+    method: "SetBrightness",
+    parameters: new GLib.Variant("(ssu)", [subsystem, device, value]),
+    timeoutMs: LOGIND_TIMEOUT_MS,
+  }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
 });
 
-const suspend: Effect.Effect<void, LogindCallFailed> = Effect.gen(function* () {
+const logout: Effect.Effect<void, LogindCallFailed> = Effect.gen(function* () {
+  const bus = yield* getSystemBus;
+  const session = yield* resolveDisplaySession;
+
+  if (bus === null || session === null) {
+    return yield* new LogindCallFailed({ message: "No logind session to log out of" });
+  }
+
+  yield* callDBus(bus, {
+    busName: LOGIND_BUS_NAME,
+    objectPath: session.objectPath,
+    interfaceName: LOGIND_SESSION_INTERFACE,
+    method: "Terminate",
+    timeoutMs: LOGIND_TIMEOUT_MS,
+  }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
+}).pipe(Effect.withSpan("Logind.logout"));
+
+/**
+ * Calls a Manager method that takes only `interactive`, such as `Suspend`. It's false, so the
+ * shell never asks polkit for a password.
+ */
+const callManager = Effect.fnUntraced(function* (method: string) {
   const bus = yield* getSystemBus;
 
   if (bus === null) {
-    return yield* new LogindCallFailed({ message: "No system bus to suspend through" });
+    return yield* new LogindCallFailed({ message: `No system bus to call ${method} through` });
   }
 
-  yield* Effect.tryPromise({
-    try: () =>
-      bus.call(
-        LOGIND_BUS_NAME,
-        LOGIND_MANAGER_PATH,
-        LOGIND_MANAGER_INTERFACE,
-        "Suspend",
-        // `interactive` is false: the shell never asks polkit for a password to suspend.
-        GLib.Variant.newTuple([GLib.Variant.newBoolean(false)]),
-        null,
-        Gio.DBusCallFlags.NONE,
-        5_000,
-      ),
-    catch: (error) =>
-      new LogindCallFailed({ message: error instanceof Error ? error.message : String(error) }),
-  });
-}).pipe(Effect.withSpan("Logind.suspend"));
+  yield* callDBus(bus, {
+    busName: LOGIND_BUS_NAME,
+    objectPath: LOGIND_MANAGER_PATH,
+    interfaceName: LOGIND_MANAGER_INTERFACE,
+    method,
+    parameters: new GLib.Variant("(b)", [false]),
+    timeoutMs: LOGIND_TIMEOUT_MS,
+  }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
+});
 
-/** Talks to systemd-logind on the system bus for the session, lock signals, brightness and suspend. */
+/**
+ * Talks to systemd-logind on the system bus for the session, lock signals, brightness, and
+ * suspending, rebooting, powering off and logging out.
+ */
 export class Logind extends Context.Service<
   Logind,
   {
@@ -138,6 +142,12 @@ export class Logind extends Context.Service<
     ) => Effect.Effect<void, LogindCallFailed>;
     /** Suspends the machine, as long as polkit allows it without a password. */
     readonly suspend: Effect.Effect<void, LogindCallFailed>;
+    /** Reboots the machine, as long as polkit allows it without a password. */
+    readonly reboot: Effect.Effect<void, LogindCallFailed>;
+    /** Powers the machine off, as long as polkit allows it without a password. */
+    readonly powerOff: Effect.Effect<void, LogindCallFailed>;
+    /** Ends the display session, which logs the user out. */
+    readonly logout: Effect.Effect<void, LogindCallFailed>;
   }
 >()("hydatos-shell/Logind") {
   static readonly layer = Layer.succeed(
@@ -146,7 +156,10 @@ export class Logind extends Context.Service<
       session: resolveDisplaySession,
       lockEvents: watchLockEvents(resolveDisplaySession),
       setBrightness,
-      suspend,
+      suspend: callManager("Suspend").pipe(Effect.withSpan("Logind.suspend")),
+      reboot: callManager("Reboot").pipe(Effect.withSpan("Logind.reboot")),
+      powerOff: callManager("PowerOff").pipe(Effect.withSpan("Logind.powerOff")),
+      logout,
     }),
   );
 }

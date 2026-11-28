@@ -1,9 +1,23 @@
 import * as Gio from "@gtkx/gi/gio";
-import type * as GLib from "@gtkx/gi/glib";
-import { Effect, type Scope } from "effect";
+import * as GLib from "@gtkx/gi/glib";
+import { Effect, Schema, type Scope } from "effect";
 
-/** Common D-Bus argument type signatures accepted by our exported interfaces. */
-export type DBusSignature = "s" | "u" | "i" | "b" | "o" | "as" | "a{ss}" | "a{sv}" | "a(sa{sv})";
+const DBUS_BUS_NAME = "org.freedesktop.DBus";
+const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+
+/** Common D-Bus type signatures accepted by our exported interfaces. */
+export type DBusSignature =
+  | "s"
+  | "u"
+  | "i"
+  | "b"
+  | "o"
+  | "as"
+  | "a{ss}"
+  | "a{sv}"
+  | "aa{sv}"
+  | "a(sa{sv})"
+  | "a{oa{sa{sv}}}";
 
 /** One argument of an exported D-Bus method. */
 export type DBusArgSpec = {
@@ -18,14 +32,27 @@ export type DBusMethodSpec = {
   readonly args: ReadonlyArray<DBusArgSpec>;
 };
 
+/** One property on an exported D-Bus interface. */
+export type DBusPropertySpec = {
+  readonly name: string;
+  readonly type: DBusSignature;
+  readonly access: "read" | "readwrite";
+};
+
 /** Typed definition of a D-Bus interface exported by the shell. */
 export type DBusInterfaceSpec = {
   readonly name: string;
   readonly methods: ReadonlyArray<DBusMethodSpec>;
+  readonly properties?: ReadonlyArray<DBusPropertySpec>;
 };
 
 /** Union of method names declared on `Spec`. */
 export type DBusMethodName<Spec extends DBusInterfaceSpec> = Spec["methods"][number]["name"];
+
+/** Union of property names declared on `Spec`. */
+export type DBusPropertyName<Spec extends DBusInterfaceSpec> = NonNullable<
+  Spec["properties"]
+>[number]["name"];
 
 /** Exhaustive handler map for every method declared on `Spec`. */
 export type DBusMethodHandlers<Spec extends DBusInterfaceSpec> = {
@@ -33,6 +60,15 @@ export type DBusMethodHandlers<Spec extends DBusInterfaceSpec> = {
     parameters: GLib.Variant,
     invocation: Gio.DBusMethodInvocation,
   ) => void;
+};
+
+/**
+ * Answers `org.freedesktop.DBus.Properties` calls for the properties declared on `Spec`. GDBus
+ * has already checked that a property exists, that it's writable, and the type of a new value.
+ */
+export type DBusPropertyHandlers<Spec extends DBusInterfaceSpec> = {
+  readonly get: (name: DBusPropertyName<Spec>) => GLib.Variant;
+  readonly set: (name: DBusPropertyName<Spec>, value: GLib.Variant) => void;
 };
 
 /** Subscription filter for `Gio.DBusConnection.signalSubscribe`. */
@@ -44,10 +80,101 @@ export type DBusSignalFilter = {
   readonly arg0?: string | null | undefined;
 };
 
+/** A D-Bus method call failed, its service isn't running, or its reply had the wrong type. */
+export class DBusCallFailed extends Schema.TaggedError<
+  DBusCallFailed,
+  { readonly brand: unique symbol }
+>()("DBusCallFailed", {
+  message: Schema.String,
+}) {}
+
+/** One D-Bus method call. */
+export type DBusCall = {
+  readonly busName: string;
+  readonly objectPath: string;
+  readonly interfaceName: string;
+  readonly method: string;
+  readonly parameters?: GLib.Variant;
+  /** The reply's type, such as `(a{sv})`, which GIO checks before the reply is returned. */
+  readonly replyType?: string;
+  /** How long to wait for the reply, in milliseconds. Defaults to GIO's own timeout. */
+  readonly timeoutMs?: number;
+};
+
 /** Connects to the system D-Bus, returning null when the system bus is unavailable. */
 export const getSystemBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
   Gio.busGetSync(Gio.BusType.SYSTEM, null),
 ).pipe(Effect.orElseSucceed(() => null));
+
+/**
+ * Calls a D-Bus method and returns its reply. It never starts a service that isn't running:
+ * optional services report themselves unavailable instead of the shell activating them.
+ */
+export function callDBus(
+  bus: Gio.DBusConnection,
+  call: DBusCall,
+): Effect.Effect<GLib.Variant, DBusCallFailed> {
+  return Effect.tryPromise({
+    try: () =>
+      bus.call(
+        call.busName,
+        call.objectPath,
+        call.interfaceName,
+        call.method,
+        call.parameters ?? null,
+        call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
+        Gio.DBusCallFlags.NO_AUTO_START,
+        call.timeoutMs ?? -1,
+      ),
+    catch: (error) =>
+      new DBusCallFailed({ message: error instanceof Error ? error.message : String(error) }),
+  });
+}
+
+/** Sets one property through `org.freedesktop.DBus.Properties.Set`. */
+export function setDBusProperty(
+  bus: Gio.DBusConnection,
+  target: { readonly busName: string; readonly objectPath: string; readonly interfaceName: string },
+  name: string,
+  value: GLib.Variant,
+): Effect.Effect<void, DBusCallFailed> {
+  return callDBus(bus, {
+    busName: target.busName,
+    objectPath: target.objectPath,
+    interfaceName: PROPERTIES_INTERFACE,
+    method: "Set",
+    parameters: new GLib.Variant("(ssv)", [target.interfaceName, name, value]),
+  }).pipe(Effect.asVoid);
+}
+
+/** Filter for the bus's `NameOwnerChanged` signal about `name`, for a service starting or stopping. */
+export function nameOwnerChanged(name: string): DBusSignalFilter {
+  return {
+    sender: DBUS_BUS_NAME,
+    interfaceName: DBUS_BUS_NAME,
+    member: "NameOwnerChanged",
+    objectPath: "/org/freedesktop/DBus",
+    arg0: name,
+  };
+}
+
+/**
+ * Filter for `PropertiesChanged` from `sender`, on `objectPath` or on every path when null, and
+ * only for the properties of `changedInterface` when given.
+ */
+export function propertiesChanged(
+  sender: string,
+  objectPath: string | null,
+  changedInterface?: string,
+): DBusSignalFilter {
+  return {
+    sender,
+    interfaceName: PROPERTIES_INTERFACE,
+    member: "PropertiesChanged",
+    objectPath,
+    arg0: changedInterface,
+  };
+}
 
 /**
  * Subscribes to a D-Bus signal within the current `Scope` and unsubscribes automatically when
@@ -92,13 +219,14 @@ export function buildDBusInterfaceInfo(spec: DBusInterfaceSpec): Gio.DBusInterfa
 /**
  * Exports a D-Bus object at `objectPath` for the lifetime of the current `Scope`, dispatching
  * incoming calls to an exhaustive, type-checked handler map and replying with `UnknownMethod`
- * for anything else.
+ * for anything else. The properties `Spec` declares are read and set through `properties`.
  */
 export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
   bus: Gio.DBusConnection,
   objectPath: string,
   spec: Spec,
   handlers: DBusMethodHandlers<Spec>,
+  properties?: DBusPropertyHandlers<Spec>,
 ): Effect.Effect<number, never, Scope.Scope> {
   return Effect.acquireRelease(
     Effect.sync(() => {
@@ -115,11 +243,17 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
           _connection: Gio.DBusConnection,
           _sender: string,
           _path: string,
-          _iface: string,
+          interfaceName: string,
           methodName: string,
           parameters: GLib.Variant,
           invocation: Gio.DBusMethodInvocation,
         ) => {
+          // Without property closures, GDBus passes Properties calls to the method handler.
+          if (interfaceName === PROPERTIES_INTERFACE) {
+            answerPropertyCall(spec, properties, methodName, parameters, invocation);
+            return;
+          }
+
           const handler = dispatch.get(methodName);
 
           if (handler === undefined) {
@@ -140,6 +274,54 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
   );
 }
 
+function answerPropertyCall<Spec extends DBusInterfaceSpec>(
+  spec: Spec,
+  properties: DBusPropertyHandlers<Spec> | undefined,
+  methodName: string,
+  parameters: GLib.Variant,
+  invocation: Gio.DBusMethodInvocation,
+) {
+  const declared = spec.properties ?? [];
+
+  if (properties === undefined) {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.UnknownProperty",
+      `${spec.name} has no properties`,
+    );
+    return;
+  }
+
+  if (methodName === "GetAll") {
+    const values: Record<string, GLib.Variant> = {};
+
+    for (const property of declared) {
+      values[property.name] = properties.get(property.name);
+    }
+
+    invocation.returnValue(new GLib.Variant("(a{sv})", [values]));
+    return;
+  }
+
+  const [name] = parameters.getChildValue(1).getString();
+  const property = declared.find((candidate) => candidate.name === name);
+
+  if (property === undefined) {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.UnknownProperty",
+      `${spec.name} has no property ${name}`,
+    );
+    return;
+  }
+
+  if (methodName === "Get") {
+    invocation.returnValue(new GLib.Variant("(v)", [properties.get(property.name)]));
+    return;
+  }
+
+  properties.set(property.name, parameters.getChildValue(2).getVariant());
+  invocation.returnValue(null);
+}
+
 function renderIntrospectionXml(spec: DBusInterfaceSpec): string {
   const methods = spec.methods
     .map((method) => {
@@ -154,7 +336,14 @@ function renderIntrospectionXml(spec: DBusInterfaceSpec): string {
     })
     .join("\n");
 
-  return `<node>\n  <interface name="${escapeXml(spec.name)}">\n${methods}\n  </interface>\n</node>`;
+  const properties = (spec.properties ?? [])
+    .map(
+      (property) =>
+        `    <property name="${escapeXml(property.name)}" type="${escapeXml(property.type)}" access="${property.access}"/>`,
+    )
+    .join("\n");
+
+  return `<node>\n  <interface name="${escapeXml(spec.name)}">\n${methods}\n${properties}\n  </interface>\n</node>`;
 }
 
 function escapeXml(value: string): string {

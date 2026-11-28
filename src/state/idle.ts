@@ -1,9 +1,9 @@
 import { Cause, Duration, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import { Battery } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
-import { PowerSource } from "../services/power-source.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { shellRuntime } from "./runtime.ts";
 
@@ -50,7 +50,7 @@ export const defaultIdleSettings: IdleSettings = {
  */
 export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
   const idleMonitor = yield* IdleMonitor;
-  const powerSource = yield* PowerSource;
+  const battery = yield* Battery;
   const brightness = yield* Brightness;
   const sessionLock = yield* SessionLock;
   const logind = yield* Logind;
@@ -120,7 +120,9 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
       return yield* Effect.never;
     }).pipe(Effect.scoped);
 
-  yield* powerSource.onBattery.pipe(
+  yield* battery.changes.pipe(
+    Stream.map((state) => state.onBattery),
+    Stream.changes,
     Stream.switchMap((onBattery) => {
       const profile = onBattery ? settings.battery : settings.ac;
 

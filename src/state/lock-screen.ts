@@ -20,12 +20,23 @@ export const lockAuthError = Atom.make<string | null>(null);
 /** True while PAM verification is running on the lock screen. */
 export const lockAuthPending = Atom.make(false);
 
+/**
+ * Whether the lock screen shows the shield or the unlock prompt. Shared by every monitor's lock
+ * surface, so a key or click on whichever one has focus wakes them all.
+ */
+export const lockScreenMode = Atom.make<"shield" | "unlock">("shield");
+
+/** The password typed so far, shared by every monitor's unlock prompt. */
+export const lockPassword = Atom.make("");
+
 /** Locks the session across all monitors. */
 export const lockSession = shellRuntime.fn(
   Effect.fn("lockSession")(function* (_: void, get: Atom.FnContext) {
     if (!isLocked(get(sessionLockState))) {
       get.set(lockAuthError, null);
       get.set(lockAuthPending, false);
+      get.set(lockScreenMode, "shield");
+      get.set(lockPassword, "");
     }
 
     const sessionLock = yield* SessionLock;
@@ -45,6 +56,8 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
           if (!isLocked(get.once(sessionLockState))) {
             get.set(lockAuthError, null);
             get.set(lockAuthPending, false);
+            get.set(lockScreenMode, "shield");
+            get.set(lockPassword, "");
           }
 
           return sessionLock.lock;
@@ -52,6 +65,7 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
 
         get.set(lockAuthError, null);
         get.set(lockAuthPending, false);
+        get.set(lockPassword, "");
         return sessionLock.unlock;
       }),
     );

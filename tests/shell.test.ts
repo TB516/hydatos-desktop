@@ -2,10 +2,10 @@
 // and removed through sway's IPC socket.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
+import { swaymsg } from "./fixtures/sway.ts";
 
 const projectRoot = join(import.meta.dirname, "..");
 const buildDir = join(projectRoot, ".cache", "shell-build");
@@ -17,24 +17,6 @@ const Outputs = Schema.Array(
 const Workspaces = Schema.Array(
   Schema.Struct({ output: Schema.String, visible: Schema.Boolean, rect: Rect }),
 );
-
-// The plugin starts sway without setting SWAYSOCK, so find its socket in the runtime dir.
-function swaySocket(): string {
-  const runtimeDir = process.env.XDG_RUNTIME_DIR ?? "";
-  const socket = readdirSync(runtimeDir).find((name) => /^sway-ipc\..*\.sock$/.test(name));
-
-  if (socket === undefined) {
-    throw new Error(`No sway IPC socket in ${runtimeDir}`);
-  }
-
-  return join(runtimeDir, socket);
-}
-
-function swaymsg(...args: Array<string>): string {
-  return execFileSync("swaymsg", ["--socket", swaySocket(), "--raw", ...args], {
-    encoding: "utf8",
-  });
-}
 
 /** Each active output's name, and whether its visible workspace leaves room for a bar. */
 function reservedSpace(): Map<string, boolean> {

@@ -15,12 +15,14 @@ import {
 } from "@gtkx/jsx/gtk";
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useRef, useState } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../state/clock.ts";
 import {
   assignLockWindow,
   lockAuthError,
   lockAuthPending,
+  lockPassword,
+  lockScreenMode,
   logindLockWatcher,
   sessionLockState,
   submitLockPassword,
@@ -90,9 +92,20 @@ const errorLabel = css`
   color: ${theme.errorFg};
 `;
 
+// Held with a key, these make it a shortcut rather than typing, so the shield wakes without taking
+// the key as the password's first character.
+const shortcutModifiers =
+  Gdk.ModifierType.CONTROL_MASK |
+  Gdk.ModifierType.ALT_MASK |
+  Gdk.ModifierType.SUPER_MASK |
+  Gdk.ModifierType.META_MASK;
+
 /** Wayland session-lock overlay across every monitor, with GNOME's shield → unlock flow. */
 export function LockScreen() {
   useAtomMount(logindLockWatcher);
+  // Kept mounted, so setting it from a window's ref runs straight away. An unmounted fn atom only
+  // runs once something mounts it, and then only for the last value set.
+  useAtomMount(assignLockWindow);
   const state = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => ({
     locked: false,
     monitors: [],
@@ -123,16 +136,18 @@ export function LockScreen() {
 
   return (
     <>
-      {state.monitors.map((monitor, index) => (
-        <LockMonitorWindow key={keyForMonitor(monitor)} monitor={monitor} primary={index === 0} />
+      {state.monitors.map((monitor) => (
+        <LockMonitorWindow key={keyForMonitor(monitor)} monitor={monitor} />
       ))}
     </>
   );
 }
 
 /**
- * The interactive shield → unlock view rendered inside each lock surface. Exported so component
- * tests can exercise the shield and password flow without requiring a session-lock compositor.
+ * The interactive shield → unlock view rendered inside each lock surface. Every monitor shows one,
+ * sharing its mode and password, so whichever surface the compositor focuses wakes them all.
+ * Exported so component tests can exercise the shield and password flow without requiring a
+ * session-lock compositor.
  */
 export function LockScreenContent() {
   const timeResult = useAtomValue(currentTime);
@@ -141,11 +156,36 @@ export function LockScreenContent() {
   const setError = useAtomSet(lockAuthError);
   const submit = useAtomSet(submitLockPassword);
 
-  const [mode, setMode] = useState<"shield" | "unlock">("shield");
-  const [password, setPassword] = useState("");
+  const mode = useAtomValue(lockScreenMode);
+  const setMode = useAtomSet(lockScreenMode);
+  const password = useAtomValue(lockPassword);
+  const setPassword = useAtomSet(lockPassword);
   const username = GLib.getUserName();
+  const surfaceRef = useRef<Gtk.Box | null>(null);
+  const entryRef = useRef<Gtk.PasswordEntry | null>(null);
+
+  // Key presses only reach a widget that has focus or holds it, and the shield shows only labels,
+  // so the surface takes focus itself whenever the shield shows, including after Escape.
+  useEffect(() => {
+    if (mode === "shield") {
+      surfaceRef.current?.grabFocus();
+    }
+  }, [mode]);
+
+  // Typing on another monitor resets this entry's text, which puts its cursor at the start. Keep it
+  // at the end, so focus moving here mid-password carries on typing after what's there. The entry
+  // focuses its inner text, so that's what knows whether it has the keyboard.
+  useEffect(() => {
+    const entry = entryRef.current;
+
+    if (entry !== null && entry.getDelegate()?.hasFocus() !== true) {
+      entry.setPosition(-1);
+    }
+  }, [password]);
 
   const focusPassword = useCallback((entry: Gtk.PasswordEntry | null) => {
+    entryRef.current = entry;
+
     if (entry !== null) {
       entry.grabFocus();
       entry.setPosition(-1);
@@ -181,14 +221,19 @@ export function LockScreenContent() {
 
   return (
     <GtkBox
+      ref={surfaceRef}
       orientation={Gtk.Orientation.VERTICAL}
       hexpand
       vexpand
+      // Only the shield needs the surface to hold focus; in the prompt, Tab skips it.
+      focusable={mode === "shield"}
       cssClasses={["hydatos-lock-screen", lockSurface]}
       controllers={[
         <GtkEventControllerKey
           key="keys"
-          onKeyPressed={(keyval) => {
+          // Sees Escape before the password entry does.
+          propagationPhase={Gtk.PropagationPhase.CAPTURE}
+          onKeyPressed={(keyval, _keycode, state) => {
             if (mode === "unlock") {
               if (keyval === Gdk.KEY_Escape) {
                 returnToShield();
@@ -201,7 +246,7 @@ export function LockScreenContent() {
             const typed = printableKey(keyval);
 
             if (typed !== null) {
-              revealUnlock(typed);
+              revealUnlock((state & shortcutModifiers) === 0 ? typed : "");
               return true;
             }
 
@@ -280,10 +325,10 @@ export function LockScreenContent() {
                   onChanged={(entry) => setPassword(entry.getText())}
                   onActivate={handleSubmit}
                 />
+                {/* No tooltip: gtk4-session-lock never shows popups on a lock surface. */}
                 <GtkButton
                   iconName="go-next-symbolic"
                   accessibleLabel="Unlock"
-                  tooltipText="Unlock"
                   cssClasses={[submitButton]}
                   sensitive={!pending && password.length > 0}
                   onClicked={handleSubmit}
@@ -305,7 +350,7 @@ export function LockScreenContent() {
   );
 }
 
-function LockMonitorWindow(props: { monitor: Gdk.Monitor; primary: boolean }) {
+function LockMonitorWindow(props: { monitor: Gdk.Monitor }) {
   const assign = useAtomSet(assignLockWindow);
   const assignedRef = useRef(false);
 
@@ -321,13 +366,12 @@ function LockMonitorWindow(props: { monitor: Gdk.Monitor; primary: boolean }) {
     [assign, props.monitor],
   );
 
+  // gtk4-session-lock presents the window itself when it's assigned, and needs it unrealized
+  // then. `visible={false}` keeps GTKX from presenting it first as an ordinary window, which the
+  // compositor refuses while locked. The library shows it from then on.
   return (
-    <GtkWindow ref={attachLockSurface} decorated={false} cssClasses={[lockSurface]}>
-      {props.primary ? (
-        <LockScreenContent />
-      ) : (
-        <GtkBox hexpand vexpand cssClasses={["hydatos-lock-screen", lockSurface]} />
-      )}
+    <GtkWindow ref={attachLockSurface} visible={false} decorated={false} cssClasses={[lockSurface]}>
+      <LockScreenContent />
     </GtkWindow>
   );
 }

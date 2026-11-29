@@ -44,6 +44,9 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-command`               | One command in the command menu                                                 |
 | `.hydatos-clock-panel`           | The panel that opens from the clock                                             |
 | `.hydatos-calendar`              | The calendar, with `.day`, `.today`, `.weekend` and `.other-month` on its days  |
+| `.hydatos-tray`                  | The tray icons in the bar                                                       |
+| `.hydatos-tray-item`             | One app's tray icon, with `.open` while its menu is open                        |
+| `.hydatos-tray-menu`             | The menu that opens from a tray icon                                            |
 | `.hydatos-privacy-indicator`     | The orange pill shown while an app uses the microphone, camera or screen        |
 | `.hydatos-privacy-menu`          | The menu that opens from the privacy pill, listing those apps                   |
 | `.hydatos-quick-settings`        | The quick settings panel                                                        |

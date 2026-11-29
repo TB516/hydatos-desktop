@@ -9,6 +9,7 @@ import { ClockButton } from "./clock/clock-button.tsx";
 import { CommandMenu } from "./command-menu/command-menu.tsx";
 import { PrivacyIndicator } from "./privacy/privacy-indicator.tsx";
 import { QuickSettings } from "./quick-settings/quick-settings.tsx";
+import { SystemTray } from "./tray/system-tray.tsx";
 
 // GNOME's top bar: black, bold, with round buttons that light up on hover and while open. The
 // buttons sit straight in the bar, or in the right side's box.
@@ -84,6 +85,7 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
         centerWidget={<ClockButton />}
         endWidget={
           <GtkBox>
+            <SystemTray />
             <PrivacyIndicator />
             <QuickSettings />
           </GtkBox>

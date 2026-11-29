@@ -3,7 +3,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { theme } from "../../theme.ts";
-import { dimmed, FittedLabel } from "./drawer.tsx";
+import { FittedLabel } from "../../components/fitted-label.tsx";
+import { dimmed } from "./drawer.tsx";
 
 /**
  * What every quick toggle provides, so the panel can lay out any of them in its grid. A tile's

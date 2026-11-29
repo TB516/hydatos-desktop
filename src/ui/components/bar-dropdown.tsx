@@ -37,11 +37,22 @@ const panel = css`
  * A menu or panel that drops down from the bar, styled like GNOME Shell's. A panel is a
  * larger dropdown with room for several sections, like the clock panel. `name` is a stable
  * class for user stylesheets, such as `hydatos-command-menu`.
+ *
+ * Inside a menu button, the button opens and closes it. Anywhere else, `open` does, and
+ * `onClosed` runs when it closes itself, on Escape or a click outside it.
  */
-export function BarDropdown(props: { size: "menu" | "panel"; name: string; children: ReactNode }) {
+export function BarDropdown(props: {
+  size: "menu" | "panel";
+  name: string;
+  open?: boolean;
+  onClosed?: () => void;
+  children: ReactNode;
+}) {
   return (
     <GtkPopover
       hasArrow={false}
+      visible={props.open}
+      onClosed={props.onClosed}
       cssClasses={cx("hydatos-dropdown", props.name, card, props.size === "panel" && panel)}
     >
       {props.children}

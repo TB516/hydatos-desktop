@@ -4,7 +4,8 @@ import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkSeparator } from "@gtkx/jsx/g
 import { Fragment } from "react";
 import type { BatteryState } from "../../../state/battery.ts";
 import { theme } from "../../theme.ts";
-import { drawerItem, FittedLabel } from "./drawer.tsx";
+import { FittedLabel } from "../../components/fitted-label.tsx";
+import { drawerItem } from "./drawer.tsx";
 
 /** One battery the panel shows: the machine's own, or a connected device's. */
 type BatteryDevice = {

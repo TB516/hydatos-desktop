@@ -8,6 +8,7 @@ import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
 import { lockSession } from "../state/lock-screen.ts";
 import { monitors } from "../state/monitors.ts";
+import { trayItems } from "../state/tray.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
 import { Bar } from "./bar/bar.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
@@ -27,6 +28,8 @@ export function Shell() {
   const micMute = useAtomSet(toggleMicMute);
   useAtomMount(userStylesheet);
   useAtomMount(idleWatcher);
+  // Keeps the tray's watcher and host on the bus with no bar, so apps' icons are there when one comes.
+  useAtomMount(trayItems);
 
   return (
     <AdwApplication

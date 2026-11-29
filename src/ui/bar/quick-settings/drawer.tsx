@@ -1,8 +1,8 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import * as Pango from "@gtkx/gi/pango";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
+import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
 
 // GNOME's raised, borderless menu card that opens inside Quick Settings, below the row that owns it.
@@ -125,24 +125,6 @@ export function DrawerRow(props: {
         {props.trailing}
       </GtkBox>
     </GtkButton>
-  );
-}
-
-/**
- * A one-line label that ellipsizes to fit the room it's given. An ellipsizing label still asks for
- * the width of its whole text, which would widen Quick Settings past its width, even from a closed
- * drawer, so this one asks for almost none and takes the room it gets with `hexpand`.
- */
-export function FittedLabel(props: { label: string; hexpand?: boolean; cssClasses?: string[] }) {
-  return (
-    <GtkLabel
-      label={props.label}
-      xalign={0}
-      hexpand={props.hexpand ?? false}
-      ellipsize={Pango.EllipsizeMode.END}
-      maxWidthChars={1}
-      cssClasses={props.cssClasses ?? []}
-    />
   );
 }
 

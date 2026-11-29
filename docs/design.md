@@ -159,7 +159,7 @@ These modules mark where an extension system would go, if one is ever needed.
 ### Milestone 3: notifications and replacing Noctalia
 
 - Notifications, media controls, Do Not Disturb
-- Switch off Noctalia. Until then it owns the notification and tray D-Bus names, so ours can't run alongside it.
+- Switch off Noctalia. Until then it owns the notification D-Bus name, so ours can't run alongside it. The tray registers with Noctalia's tray watcher meanwhile, and serves its own once Noctalia exits.
 
 ### Later
 

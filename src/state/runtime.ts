@@ -20,6 +20,7 @@ import { Polkit } from "../services/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { TimeZone } from "../services/timezone.ts";
+import { Tray } from "../services/tray.ts";
 
 const syslogPriority = {
   Fatal: 2,
@@ -63,6 +64,7 @@ const shellLayer = Layer.mergeAll(
   PowerProfiles.layer,
   SessionLock.layer,
   TimeZone.layer,
+  Tray.layer,
 ).pipe(Layer.provideMerge(Logind.layer), Layer.provideMerge(nodePlatformLayer));
 
 /** The one runtime every atom runs its services on. Lasts the whole session. */

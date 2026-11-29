@@ -12,12 +12,16 @@ export type DBusSignature =
   | "i"
   | "b"
   | "o"
+  | "v"
   | "as"
   | "a{ss}"
   | "a{sv}"
   | "aa{sv}"
   | "a(sa{sv})"
-  | "a{oa{sa{sv}}}";
+  | "a{oa{sa{sv}}}"
+  | "a(iiay)"
+  | "(sa(iiay)ss)"
+  | "(ia{sv}av)";
 
 /** One argument of an exported D-Bus method. */
 export type DBusArgSpec = {
@@ -39,11 +43,19 @@ export type DBusPropertySpec = {
   readonly access: "read" | "readwrite";
 };
 
+/** One signal on an exported D-Bus interface, emitted with `Gio.DBusConnection.emitSignal`. */
+export type DBusSignalSpec = {
+  readonly name: string;
+  readonly args: ReadonlyArray<{ readonly name: string; readonly type: DBusSignature }>;
+};
+
 /** Typed definition of a D-Bus interface exported by the shell. */
 export type DBusInterfaceSpec = {
   readonly name: string;
   readonly methods: ReadonlyArray<DBusMethodSpec>;
   readonly properties?: ReadonlyArray<DBusPropertySpec>;
+  /** Signals the interface emits, so introspection lists them. */
+  readonly signals?: ReadonlyArray<DBusSignalSpec>;
 };
 
 /** Union of method names declared on `Spec`. */
@@ -106,6 +118,11 @@ export const getSystemBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try
   Gio.busGetSync(Gio.BusType.SYSTEM, null),
 ).pipe(Effect.orElseSucceed(() => null));
 
+/** Connects to the session D-Bus, returning null when the session bus is unavailable. */
+export const getSessionBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
+  Gio.busGetSync(Gio.BusType.SESSION, null),
+).pipe(Effect.orElseSucceed(() => null));
+
 /**
  * Calls a D-Bus method and returns its reply. It never starts a service that isn't running:
  * optional services report themselves unavailable instead of the shell activating them.
@@ -147,8 +164,11 @@ export function setDBusProperty(
   }).pipe(Effect.asVoid);
 }
 
-/** Filter for the bus's `NameOwnerChanged` signal about `name`, for a service starting or stopping. */
-export function nameOwnerChanged(name: string): DBusSignalFilter {
+/**
+ * Filter for the bus's `NameOwnerChanged` signal about `name`, for a service starting or stopping,
+ * or about every name when null.
+ */
+export function nameOwnerChanged(name: string | null): DBusSignalFilter {
   return {
     sender: DBUS_BUS_NAME,
     interfaceName: DBUS_BUS_NAME,
@@ -257,6 +277,14 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
           parameters: GLib.Variant,
           invocation: Gio.DBusMethodInvocation,
         ) => {
+          // Production builds drop GIO classes no code uses as a value, and an invocation would
+          // then arrive without its methods. This check is what keeps the class in the build, so
+          // it always passes: GDBus only ever calls this with an invocation, which can't be
+          // answered without its methods anyway.
+          if (!(invocation instanceof Gio.DBusMethodInvocation)) {
+            return;
+          }
+
           // Without property closures, GDBus passes Properties calls to the method handler.
           if (interfaceName === PROPERTIES_INTERFACE) {
             answerPropertyCall(spec, properties, methodName, parameters, invocation);
@@ -352,7 +380,17 @@ function renderIntrospectionXml(spec: DBusInterfaceSpec): string {
     )
     .join("\n");
 
-  return `<node>\n  <interface name="${escapeXml(spec.name)}">\n${methods}\n${properties}\n  </interface>\n</node>`;
+  const signals = (spec.signals ?? [])
+    .map((signal) => {
+      const args = signal.args
+        .map((arg) => `      <arg name="${escapeXml(arg.name)}" type="${escapeXml(arg.type)}"/>`)
+        .join("\n");
+
+      return `    <signal name="${escapeXml(signal.name)}">\n${args}\n    </signal>`;
+    })
+    .join("\n");
+
+  return `<node>\n  <interface name="${escapeXml(spec.name)}">\n${methods}\n${properties}\n${signals}\n  </interface>\n</node>`;
 }
 
 function escapeXml(value: string): string {

@@ -13,7 +13,7 @@ import { shellRuntime } from "./runtime.ts";
 
 export type { AudioDevice, AudioState, PrivacyKind, PrivacyUse };
 
-/** Speakers, microphone, outputs and which apps are capturing, updated as they change. */
+/** Speakers, microphones, outputs, inputs and apps capturing, updated as they change. */
 export const audioState = shellRuntime.atom(Stream.unwrap(Audio.useSync((audio) => audio.changes)));
 
 /** The OSD for the speaker: GNOME's volume icons, with an empty bar while muted. */
@@ -121,5 +121,24 @@ export const setDefaultOutput = shellRuntime.fn(
   Effect.fn("setDefaultOutput")(function* (id: number) {
     const audio = yield* Audio;
     yield* logFailure(audio.setDefaultOutput(id));
+  }),
+);
+
+/**
+ * Sets the microphone volume from 0 to 100%, without an OSD since the slider shows it. A new
+ * value replaces one that hasn't started yet, so a quick drag skips the values in between.
+ */
+export const setMicVolume = shellRuntime.fn(
+  Effect.fn("setMicVolume")(function* (volume: number) {
+    const audio = yield* Audio;
+    yield* logFailure(audio.setMicVolume(volume));
+  }),
+);
+
+/** Makes the input with PipeWire id `id` the default microphone. */
+export const setDefaultInput = shellRuntime.fn(
+  Effect.fn("setDefaultInput")(function* (id: number) {
+    const audio = yield* Audio;
+    yield* logFailure(audio.setDefaultInput(id));
   }),
 );

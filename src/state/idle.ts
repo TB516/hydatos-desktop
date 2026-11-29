@@ -1,5 +1,6 @@
 import { Cause, Duration, Effect, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as Atom from "effect/reactivity/Atom";
 import { Battery } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
@@ -138,5 +139,14 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
   );
 });
 
-/** Runs the idle steps with the built-in settings while mounted. The shell mounts it for good. */
-export const idleWatcher = shellRuntime.atom(runIdle(defaultIdleSettings));
+/** While on, the screen never dims, locks or suspends on its own. Off at each start. */
+export const keepAwake = Atom.make(false).pipe(Atom.keepAlive);
+
+/**
+ * Runs the idle steps with the built-in settings while mounted, unless `keepAwake` is on. Turning
+ * it on stops them and puts the brightness back, and turning it off starts the idle time over.
+ * The shell mounts it for good.
+ */
+export const idleWatcher = shellRuntime.atom((get) =>
+  get(keepAwake) ? Effect.never : runIdle(defaultIdleSettings),
+);

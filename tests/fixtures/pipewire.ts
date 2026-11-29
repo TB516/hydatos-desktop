@@ -1,5 +1,5 @@
-// A private PipeWire and WirePlumber for tests, with a pretend speaker, headphones and
-// microphone from `pipewire/pipewire.conf`, so audio tests never touch the session's own.
+// A private PipeWire and WirePlumber for tests, with a pretend speaker, headphones and two
+// microphones from `pipewire/pipewire.conf`, so audio tests never touch the session's own.
 
 import { Effect, FileSystem, Path, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";

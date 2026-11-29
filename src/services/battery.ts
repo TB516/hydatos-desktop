@@ -1,3 +1,4 @@
+import * as GObject from "@gtkx/gi/gobject";
 import * as UPowerGlib from "@gtkx/gi/upowerglib";
 import { Cause, Context, Effect, Layer, Queue, Schedule, Stream } from "effect";
 import { connectScoped } from "./gobject.ts";
@@ -12,7 +13,25 @@ export type BatteryChargeState =
   | "pending-discharge"
   | "unknown";
 
-/** The battery and power source, from UPower's display device, which combines every battery. */
+/** The battery of a connected device, such as a wireless mouse or headset. */
+export type PeripheralBattery = {
+  /** UPower's object path for the device, which stays the same while it's connected. */
+  readonly id: string;
+  /** The device's model, or its vendor or kind when UPower doesn't know the model. */
+  readonly name: string;
+  /** UPower's name for the kind of device, such as `mouse`, `keyboard` or `headset`. */
+  readonly kind: string;
+  /** The charge, 0 to 100, in whole percentages. */
+  readonly percentage: number;
+  readonly state: BatteryChargeState;
+  /** UPower's symbolic icon for the charge and state. */
+  readonly iconName: string;
+};
+
+/**
+ * The battery and power source, from UPower's display device, which combines every battery, and
+ * the batteries of connected devices.
+ */
 export type BatteryState = {
   /** False on machines without a battery, or without UPower, so the battery pill hides. */
   readonly present: boolean;
@@ -27,12 +46,28 @@ export type BatteryState = {
   readonly timeToFullSeconds: number | null;
   /** UPower's symbolic icon for the charge and state, such as `battery-good-charging-symbolic`. */
   readonly iconName: string;
+  /** Connected devices that report their charge, sorted by name. */
+  readonly peripherals: ReadonlyArray<PeripheralBattery>;
 };
 
 /** What `batteryState` reads from UPower's display device. */
 export type DisplayDeviceReading = Pick<
   UPowerGlib.Device,
   "kind" | "isPresent" | "percentage" | "state" | "timeToEmpty" | "timeToFull" | "iconName"
+>;
+
+/** What `batteryState` reads from each of UPower's other devices. */
+export type DeviceReading = Pick<
+  UPowerGlib.Device,
+  | "kind"
+  | "isPresent"
+  | "powerSupply"
+  | "percentage"
+  | "state"
+  | "model"
+  | "vendor"
+  | "iconName"
+  | "getObjectPath"
 >;
 
 const MISSING_ICON = "battery-missing-symbolic";
@@ -45,6 +80,7 @@ const unavailableState: BatteryState = {
   timeToEmptySeconds: null,
   timeToFullSeconds: null,
   iconName: MISSING_ICON,
+  peripherals: [],
 };
 
 /**
@@ -92,15 +128,17 @@ export class Battery extends Context.Service<
 
             const { client, displayDevice } = connection;
 
-            const ticks = Stream.callback<void>(
+            const ticks = Stream.callback<ReadonlyArray<UPowerGlib.Device>>(
               (queue) =>
                 Effect.gen(function* () {
+                  let currentDevices: () => ReadonlyArray<UPowerGlib.Device> = () => [];
                   const tick = () => {
-                    Queue.offerUnsafe(queue, undefined);
+                    Queue.offerUnsafe(queue, currentDevices());
                   };
 
                   yield* connectScoped(client, () => client.connect("notify::on-battery", tick));
                   yield* connectScoped(displayDevice, () => displayDevice.connect("notify", tick));
+                  currentDevices = yield* watchDevices(client, tick);
 
                   tick();
                 }),
@@ -109,18 +147,19 @@ export class Battery extends Context.Service<
 
             // Reads after the signal that ticked has finished, never inside it. A GTKX binding
             // that throws is a defect, which would otherwise end the stream and with it `Idle`.
-            const readState = Effect.sync(() =>
-              batteryState(displayDevice, client.getOnBattery()),
-            ).pipe(
-              Effect.catchDefect((defect) =>
-                Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(
-                  Effect.as(unavailableState),
+            const readState = (devices: ReadonlyArray<UPowerGlib.Device>) =>
+              Effect.sync(() => batteryState(displayDevice, client.getOnBattery(), devices)).pipe(
+                Effect.catchDefect((defect) =>
+                  Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(
+                    Effect.as(unavailableState),
+                  ),
                 ),
-              ),
-            );
+              );
 
             return ticks.pipe(
-              Stream.mapEffect(() => Effect.yieldNow.pipe(Effect.andThen(readState))),
+              Stream.mapEffect((devices) =>
+                Effect.yieldNow.pipe(Effect.andThen(readState(devices))),
+              ),
               Stream.changes,
             );
           }),
@@ -130,24 +169,128 @@ export class Battery extends Context.Service<
   );
 }
 
-/** The battery state from UPower's display device and whether the machine is on battery. */
-export function batteryState(device: DisplayDeviceReading, onBattery: boolean): BatteryState {
-  const present = device.kind === UPowerGlib.DeviceKind.BATTERY && device.isPresent;
+/**
+ * Calls `tick` after any change to one of UPower's devices, and when one is added or removed,
+ * until the scope closes.
+ */
+const watchDevices = Effect.fnUntraced(function* (client: UPowerGlib.Client, tick: () => void) {
+  const deviceHandlers = new Map<
+    string,
+    { readonly device: UPowerGlib.Device; readonly handlerId: bigint }
+  >();
+
+  const watchDevice = (device: UPowerGlib.Device) => {
+    const path = device.getObjectPath();
+
+    // UPower can announce a device it already listed.
+    if (deviceHandlers.has(path)) {
+      return;
+    }
+
+    deviceHandlers.set(path, { device, handlerId: device.connect("notify", tick) });
+  };
+  const unwatchDevice = (path: string) => {
+    const watched = deviceHandlers.get(path);
+
+    if (watched === undefined) {
+      return;
+    }
+
+    GObject.signalHandlerDisconnect(watched.device, watched.handlerId);
+    deviceHandlers.delete(path);
+  };
+
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      for (const path of deviceHandlers.keys()) {
+        unwatchDevice(path);
+      }
+    }),
+  );
+
+  // UPower's GIR marks get_devices2 non-nullable, though it can return null on D-Bus failure.
+  const initialDevices: ReadonlyArray<UPowerGlib.Device> | null = client.getDevices2();
+
+  for (const device of initialDevices ?? []) {
+    watchDevice(device);
+  }
+
+  yield* connectScoped(client, () =>
+    client.connect("device-added", (device: UPowerGlib.Device) => {
+      watchDevice(device);
+      tick();
+    }),
+  );
+  yield* connectScoped(client, () =>
+    client.connect("device-removed", (path: string) => {
+      unwatchDevice(path);
+      tick();
+    }),
+  );
+
+  return () => Array.from(deviceHandlers.values(), ({ device }) => device);
+});
+
+/**
+ * The battery state from UPower's display device, whether the machine is on battery, and
+ * UPower's other devices, of which only connected devices that report a charge count.
+ */
+export function batteryState(
+  displayDevice: DisplayDeviceReading,
+  onBattery: boolean,
+  devices: Iterable<DeviceReading>,
+): BatteryState {
+  const peripherals = peripheralBatteries(devices);
+  const present = displayDevice.kind === UPowerGlib.DeviceKind.BATTERY && displayDevice.isPresent;
 
   if (!present) {
-    return { ...unavailableState, onBattery };
+    return { ...unavailableState, onBattery, peripherals };
   }
 
   return {
     present,
     onBattery,
     // Whole percentages, so UPower's tiny changes between readings don't each make a new state.
-    percentage: Math.round(device.percentage),
-    state: chargeState(device.state),
-    timeToEmptySeconds: estimate(device.timeToEmpty),
-    timeToFullSeconds: estimate(device.timeToFull),
-    iconName: device.iconName ?? MISSING_ICON,
+    percentage: Math.round(displayDevice.percentage),
+    state: chargeState(displayDevice.state),
+    timeToEmptySeconds: estimate(displayDevice.timeToEmpty),
+    timeToFullSeconds: estimate(displayDevice.timeToFull),
+    iconName: displayDevice.iconName ?? MISSING_ICON,
+    peripherals,
   };
+}
+
+/**
+ * Connected devices with a battery, sorted by name. The machine's own batteries and power
+ * supplies are left out, and so are devices that report no charge, which UPower gives as 0%.
+ */
+function peripheralBatteries(devices: Iterable<DeviceReading>): Array<PeripheralBattery> {
+  const peripherals: Array<PeripheralBattery> = [];
+
+  for (const device of devices) {
+    if (
+      device.powerSupply ||
+      device.kind === UPowerGlib.DeviceKind.LINE_POWER ||
+      !device.isPresent ||
+      device.percentage <= 0
+    ) {
+      continue;
+    }
+
+    const kind = UPowerGlib.Device.kindToString(device.kind);
+
+    peripherals.push({
+      id: device.getObjectPath(),
+      // UPower gives an empty model or vendor when the device doesn't report one.
+      name: device.model || device.vendor || kind,
+      kind,
+      percentage: Math.round(device.percentage),
+      state: chargeState(device.state),
+      iconName: device.iconName ?? MISSING_ICON,
+    });
+  }
+
+  return peripherals.toSorted((a, b) => a.name.localeCompare(b.name));
 }
 
 function chargeState(state: number): BatteryChargeState {

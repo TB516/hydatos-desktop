@@ -31,6 +31,8 @@ import { connectScoped } from "./gobject.ts";
 
 const SPEAKER_CLASS = "Audio/Sink";
 const MICROPHONE_CLASS = "Audio/Source";
+// Filters such as noise suppression offer their own microphone, which can be the default too.
+const INPUT_CLASSES = new Set([MICROPHONE_CLASS, "Audio/Source/Virtual"]);
 const DEFAULT_VOLUME_STEP = 0.05;
 const DEFAULT_MAX_VOLUME = 1;
 
@@ -57,6 +59,8 @@ export type AudioState = {
   readonly outputs: ReadonlyArray<AudioDevice>;
   /** The default input, or null when there's none. */
   readonly microphone: AudioDevice | null;
+  /** Every input, sorted by description, for picking the default. */
+  readonly inputs: ReadonlyArray<AudioDevice>;
   /** Apps capturing the microphone, camera or screen right now. */
   readonly privacy: ReadonlyArray<PrivacyUse>;
 };
@@ -92,6 +96,7 @@ const unavailableState: AudioState = {
   speaker: null,
   outputs: [],
   microphone: null,
+  inputs: [],
   privacy: [],
 };
 
@@ -134,8 +139,15 @@ export class Audio extends Context.Service<
     readonly toggleMute: Effect.Effect<AudioDevice | null, AudioCallFailed>;
     /** Mutes or unmutes the microphone. Returns it as changed, or null without one. */
     readonly toggleMicMute: Effect.Effect<AudioDevice | null, AudioCallFailed>;
+    /**
+     * Sets the microphone's volume, kept between 0 and 1. Any volume above 0 unmutes. Returns
+     * the microphone as changed, or null without one.
+     */
+    readonly setMicVolume: (volume: number) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
     /** Makes the output with PipeWire id `id` the default. */
     readonly setDefaultOutput: (id: number) => Effect.Effect<void, AudioCallFailed>;
+    /** Makes the input with PipeWire id `id` the default. */
+    readonly setDefaultInput: (id: number) => Effect.Effect<void, AudioCallFailed>;
   }
 >()("hydatos-shell/Audio") {
   /**
@@ -207,11 +219,62 @@ export class Audio extends Context.Service<
             return changed;
           }).pipe(Effect.uninterruptible, Semaphore.withPermit(controls));
 
-        // Any volume above silent unmutes, like GNOME's volume keys and slider.
-        const speakerVolume = (speaker: AudioDevice, volume: number) => ({
+        // Any volume above silent unmutes, like GNOME's volume keys and sliders.
+        const deviceVolume = (device: AudioDevice, volume: number) => ({
           volume,
-          muted: volume > 0 ? false : speaker.muted,
+          muted: volume > 0 ? false : device.muted,
         });
+
+        /** Makes the device with PipeWire id `id` the default for `mediaClass`. */
+        const setDefaultDevice = Effect.fn("Audio.setDefaultDevice")(
+          function* (mediaClass: typeof SPEAKER_CLASS | typeof MICROPHONE_CLASS, id: number) {
+            const now = yield* current;
+
+            if (now === null) {
+              return;
+            }
+
+            const isOutput = mediaClass === SPEAKER_CLASS;
+            const currentDefault = isOutput ? now.state.speaker : now.state.microphone;
+
+            // WirePlumber sends no change for a device that's already the default.
+            if (currentDefault?.id === id) {
+              return;
+            }
+
+            const kind = isOutput ? "output" : "input";
+            const device = (isOutput ? now.state.outputs : now.state.inputs).find(
+              (candidate) => candidate.id === id,
+            );
+
+            if (device === undefined) {
+              return yield* new AudioCallFailed({ message: `No audio ${kind} has id ${id}` });
+            }
+
+            const { defaultNodes } = now.connection;
+
+            yield* requestPluginChange(
+              defaultNodes,
+              Effect.gen(function* () {
+                const changed = emitPluginAction(
+                  defaultNodes,
+                  "set-default-configured-node-name",
+                  [mediaClass, device.name],
+                  TYPE_BOOLEAN,
+                ).getBoolean();
+
+                if (!changed) {
+                  return yield* new AudioCallFailed({
+                    message: `WirePlumber didn't make ${device.name} the default ${kind}`,
+                  });
+                }
+              }),
+              () => defaultNodeId(defaultNodes, mediaClass) === id,
+            );
+          },
+          Effect.uninterruptible,
+          Semaphore.withPermit(controls),
+        );
 
         return Audio.of({
           changes: Stream.unwrap(
@@ -231,7 +294,7 @@ export class Audio extends Context.Service<
 
             return changeDevice(
               (state) => state.speaker,
-              (speaker) => speakerVolume(speaker, clampVolume(volume, maxVolume)),
+              (speaker) => deviceVolume(speaker, clampVolume(volume, maxVolume)),
             ).pipe(Effect.withSpan("Audio.setVolume"));
           },
 
@@ -239,7 +302,7 @@ export class Audio extends Context.Service<
             changeDevice(
               (state) => state.speaker,
               (speaker) =>
-                speakerVolume(
+                deviceVolume(
                   speaker,
                   steppedVolume(
                     speaker.volume,
@@ -260,45 +323,20 @@ export class Audio extends Context.Service<
             (microphone) => ({ muted: !microphone.muted }),
           ).pipe(Effect.withSpan("Audio.toggleMicMute")),
 
-          setDefaultOutput: Effect.fn("Audio.setDefaultOutput")(
-            function* (id: number) {
-              const now = yield* current;
+          setMicVolume: (volume) => {
+            if (!Number.isFinite(volume)) {
+              return Effect.fail(new AudioCallFailed({ message: `${volume} isn't a volume` }));
+            }
 
-              // WirePlumber sends no change for an output that's already the default.
-              if (now === null || now.state.speaker?.id === id) {
-                return;
-              }
+            return changeDevice(
+              (state) => state.microphone,
+              (microphone) => deviceVolume(microphone, clampVolume(volume, DEFAULT_MAX_VOLUME)),
+            ).pipe(Effect.withSpan("Audio.setMicVolume"));
+          },
 
-              const output = now.state.outputs.find((device) => device.id === id);
+          setDefaultOutput: (id) => setDefaultDevice(SPEAKER_CLASS, id),
 
-              if (output === undefined) {
-                return yield* new AudioCallFailed({ message: `No audio output has id ${id}` });
-              }
-
-              const { defaultNodes } = now.connection;
-
-              yield* requestPluginChange(
-                defaultNodes,
-                Effect.gen(function* () {
-                  const changed = emitPluginAction(
-                    defaultNodes,
-                    "set-default-configured-node-name",
-                    [SPEAKER_CLASS, output.name],
-                    TYPE_BOOLEAN,
-                  ).getBoolean();
-
-                  if (!changed) {
-                    return yield* new AudioCallFailed({
-                      message: `WirePlumber didn't make ${output.name} the default output`,
-                    });
-                  }
-                }),
-                () => defaultNodeId(defaultNodes, SPEAKER_CLASS) === id,
-              );
-            },
-            Effect.uninterruptible,
-            Semaphore.withPermit(controls),
-          ),
+          setDefaultInput: (id) => setDefaultDevice(MICROPHONE_CLASS, id),
         });
       }),
     );
@@ -494,18 +532,23 @@ function readState(connection: Connection): AudioState {
   const speakerId = defaultNodeId(connection.defaultNodes, SPEAKER_CLASS);
   const microphoneId = defaultNodeId(connection.defaultNodes, MICROPHONE_CLASS);
 
-  const outputs = nodes
-    .filter((node) => node.properties.get("media.class") === SPEAKER_CLASS)
-    .flatMap((node) => audioDevice(connection.mixer, node) ?? [])
-    .toSorted((a, b) => a.description.localeCompare(b.description));
+  const devicesOf = (isClass: (mediaClass: string | undefined) => boolean) =>
+    nodes
+      .filter((node) => isClass(node.properties.get("media.class")))
+      .flatMap((node) => audioDevice(connection.mixer, node) ?? [])
+      .toSorted((a, b) => a.description.localeCompare(b.description));
 
-  const microphoneNode = nodes.find((node) => node.id === microphoneId);
+  const outputs = devicesOf((mediaClass) => mediaClass === SPEAKER_CLASS);
+  const inputs = devicesOf(
+    (mediaClass) => mediaClass !== undefined && INPUT_CLASSES.has(mediaClass),
+  );
 
   return {
     available: true,
     speaker: outputs.find((output) => output.id === speakerId) ?? null,
     outputs,
-    microphone: microphoneNode === undefined ? null : audioDevice(connection.mixer, microphoneNode),
+    microphone: inputs.find((input) => input.id === microphoneId) ?? null,
+    inputs,
     privacy: privacyUses(nodes, links),
   };
 }

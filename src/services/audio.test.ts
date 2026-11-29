@@ -49,7 +49,7 @@ function stepAndRead(audio: Audio["Service"], ...args: Parameters<Audio["Service
   });
 }
 
-it.live("reports the default speaker, every output and the default microphone", () =>
+it.live("reports the default speaker and microphone, and every output and input", () =>
   withAudio((audio) =>
     Effect.gen(function* () {
       const state = yield* stateWhere(audio, () => true);
@@ -71,6 +71,13 @@ it.live("reports the default speaker, every output and the default microphone", 
           description: "Test Microphone",
           muted: false,
         }),
+        inputs: [
+          expect.objectContaining({
+            name: "test-headset-microphone",
+            description: "Test Headset Microphone",
+          }),
+          expect.objectContaining({ name: "test-microphone", description: "Test Microphone" }),
+        ],
         privacy: [],
       });
     }),
@@ -114,7 +121,7 @@ it.live("steps the volume by 5% between silent and 100%, or by a custom step and
   ),
 );
 
-it.live("mutes the speaker and microphone, and changing the volume unmutes the speaker", () =>
+it.live("mutes the speaker and microphone, and changing either one's volume unmutes it", () =>
   withAudio((audio) =>
     Effect.gen(function* () {
       const speakerMuted = yield* audio.toggleMute;
@@ -122,33 +129,43 @@ it.live("mutes the speaker and microphone, and changing the volume unmutes the s
       const micMuted = yield* audio.toggleMicMute;
       const state = yield* stateWhere(audio, (state) => state.microphone?.muted === true);
 
+      yield* audio.setMicVolume(0.5);
+      const micChanged = yield* stateWhere(audio, (state) => state.microphone?.volume === 0.5);
+
       expect({
         speakerMuted: speakerMuted?.muted,
         steppedDown: { volume: state.speaker?.volume, muted: steppedDown?.muted },
         speakerAfterMicMute: state.speaker?.muted,
         micMuted: micMuted?.muted,
+        micAfterVolume: micChanged.microphone?.muted,
       }).toEqual({
         speakerMuted: true,
         steppedDown: { volume: 0.95, muted: false },
         speakerAfterMicMute: false,
         micMuted: true,
+        micAfterVolume: false,
       });
     }),
   ),
 );
 
-it.live("makes another output the default", () =>
+it.live("makes another output or input the default", () =>
   withAudio((audio) =>
     Effect.gen(function* () {
-      const { outputs } = yield* stateWhere(audio, () => true);
+      const { outputs, inputs } = yield* stateWhere(audio, () => true);
       const headphones = outputs.find((output) => output.name === "test-headphones");
+      const headset = inputs.find((input) => input.name === "test-headset-microphone");
 
       yield* audio.setDefaultOutput(headphones?.id ?? -1);
+      yield* audio.setDefaultInput(headset?.id ?? -1);
       const switched = yield* stateWhere(audio, () => true);
-      const unknown = yield* audio.setDefaultOutput(9_999).pipe(Effect.flip);
+      const unknownOutput = yield* audio.setDefaultOutput(9_999).pipe(Effect.flip);
+      const unknownInput = yield* audio.setDefaultInput(9_999).pipe(Effect.flip);
 
       expect(switched.speaker?.description).toBe("Test Headphones");
-      expect(unknown._tag).toBe("AudioCallFailed");
+      expect(switched.microphone?.description).toBe("Test Headset Microphone");
+      expect(unknownOutput._tag).toBe("AudioCallFailed");
+      expect(unknownInput._tag).toBe("AudioCallFailed");
     }),
   ),
 );

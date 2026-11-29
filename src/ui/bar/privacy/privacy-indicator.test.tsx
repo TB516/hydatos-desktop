@@ -28,7 +28,9 @@ test("lists each capturing app with what it uses, and hides once nothing is capt
       stepVolume: () => Effect.succeed(null),
       toggleMute: Effect.succeed(null),
       toggleMicMute: Effect.succeed(null),
+      setMicVolume: () => Effect.succeed(null),
       setDefaultOutput: () => Effect.void,
+      setDefaultInput: () => Effect.void,
     }),
   );
 
@@ -53,5 +55,5 @@ test("lists each capturing app with what it uses, and hides once nothing is capt
 });
 
 function audioWith(privacy: ReadonlyArray<PrivacyUse>): AudioState {
-  return { available: true, speaker: null, outputs: [], microphone: null, privacy };
+  return { available: true, speaker: null, outputs: [], microphone: null, inputs: [], privacy };
 }

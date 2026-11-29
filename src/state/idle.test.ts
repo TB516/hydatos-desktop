@@ -116,6 +116,7 @@ function laptopBattery(onBattery: boolean): BatteryState {
     timeToEmptySeconds: null,
     timeToFullSeconds: null,
     iconName: "battery-good-symbolic",
+    peripherals: [],
   };
 }
 

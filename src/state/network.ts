@@ -1,16 +1,26 @@
 import { Cause, Effect, Stream } from "effect";
 import {
+  type ConnectionStatus,
   Network,
   type NetworkCallFailed,
   type NetworkState,
   type PrimaryConnection,
+  type VpnConnection,
   type WifiNetwork,
+  type WiredNetwork,
 } from "../services/network.ts";
 import { shellRuntime } from "./runtime.ts";
 
-export type { NetworkState, PrimaryConnection, WifiNetwork };
+export type {
+  ConnectionStatus,
+  NetworkState,
+  PrimaryConnection,
+  VpnConnection,
+  WifiNetwork,
+  WiredNetwork,
+};
 
-/** Wired and Wi-Fi networking, updated as it changes. */
+/** Wired, Wi-Fi and VPN networking, updated as it changes. */
 export const networkState = shellRuntime.atom(
   Stream.unwrap(Network.useSync((network) => network.changes)),
 );
@@ -62,5 +72,21 @@ export const requestWifiScan = shellRuntime.fn(
         Effect.logDebug("Wi-Fi scan refused", Cause.fail(error)),
       ),
     );
+  }),
+);
+
+/** Connects or disconnects the plugged-in Ethernet cable. Failures go to the journal. */
+export const setWiredEnabled = shellRuntime.fn(
+  Effect.fn("setWiredEnabled")(function* (enabled: boolean) {
+    const network = yield* Network;
+    yield* logFailure(network.setWiredEnabled(enabled));
+  }),
+);
+
+/** Connects or disconnects a saved VPN or WireGuard connection. Failures go to the journal. */
+export const setVpnActive = shellRuntime.fn(
+  Effect.fn("setVpnActive")(function* ({ uuid, active }: { uuid: string; active: boolean }) {
+    const network = yield* Network;
+    yield* logFailure(network.setVpnActive(uuid, active));
   }),
 );

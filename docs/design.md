@@ -24,7 +24,7 @@ The app IDs double as the D-Bus names.
 
 **The OS picks the implementations.** Hydatos is freedesktop-sdk plus one chosen implementation of each standard: niri as the compositor, the portals, the keyring, the file manager. Those choices can change without changing the shell. Hydatos is one compatible OS, not a requirement.
 
-**Apps reach the desktop through standards.** Almost every app is a Flatpak, so apps see the desktop through portals and freedesktop D-Bus interfaces: notifications, tray icons, xdg-activation. Desktop-wide appearance settings like dark mode, accent color and fonts belong to the OS's settings portal. The settings app writes them wherever that portal reads them. They aren't part of the shell's own settings.
+**Apps reach the desktop through standards.** Almost every app is a Flatpak, so apps see the desktop through portals and freedesktop D-Bus interfaces: notifications, tray icons, xdg-activation. Desktop-wide appearance settings like dark mode, accent color and fonts belong to the OS's settings portal. The settings app writes them wherever that portal reads them. They aren't part of the shell's own settings. Quick Settings' dark style toggle writes the same GNOME `color-scheme` setting the portal reads.
 
 **Scope.** The shell aims for about the same features as the full shells that run on existing compositors, like Noctalia, DankMaterialShell and Caelestia, not full GNOME Shell or Plasma. Background jobs those shells don't handle are left to the OS or skipped.
 
@@ -81,7 +81,7 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 ### Lock screen, idle and polkit
 
 - **Lock screen.** Uses `Gtk4SessionLock` (from `gtk4-layer-shell`, wrapping `ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`, with an optional wallpaper setting later) and checks passwords via PAM, through a small helper program and the `hydatos-shell` PAM service the OS ships (falling back to the distro's usual service elsewhere). Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock, date and subtle top-right status icons; pressing any key or clicking reveals the avatar and password box while forwarding that first keystroke straight into the password field (Escape returns to the shield). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
-- **Idle.** Uses `ext-idle-notify-v1` with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming lowers the backlight to 20% (never brightening a dimmer screen) and skips when there is no backlight; input puts the brightness back, unless it was changed while dimmed. Switching between AC and battery starts the idle time over. Wayland video/media inhibitors suppress idle automatically.
+- **Idle.** Uses `ext-idle-notify-v1` with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming lowers the backlight to 20% (never brightening a dimmer screen) and skips when there is no backlight; input puts the brightness back, unless it was changed while dimmed. Switching between AC and battery starts the idle time over. Wayland video/media inhibitors suppress idle automatically, and Quick Settings' Keep Awake toggle holds off every idle step until it's turned off or the shell restarts.
 - **Polkit prompts.** Registers a `PolkitAgent.Listener` inside the shell process. Opens a centered GNOME-dark modal card on the focused monitor (`OVERLAY` layer, dimmed backdrop, exclusive keyboard focus) with "Authentication Required", polkit's message, user badge (selector only when multiple admin users exist), focused password input with inline retry errors, and Cancel / Authenticate buttons. Concurrent requests queue cleanly one after another.
 
 ## Launcher
@@ -167,6 +167,6 @@ These modules mark where an extension system would go, if one is ever needed.
 - Launcher (apps + pins first; `SearchProvider2` and standalone providers later)
 - Dock (parked while pins live in the launcher)
 - The settings app
-- Connected-device batteries in Quick Settings via UPower (covering non-Bluetooth wireless peripherals and controllers alongside the main battery)
+- Connected-device batteries in Quick Settings via UPower (covering non-Bluetooth wireless peripherals and controllers alongside the main battery; the `Battery` service already reports them)
 - Optional modules: system stats, bootc update indicator, calendar events
 - An extension system, only if the optional modules outgrow on/off settings

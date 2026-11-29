@@ -52,11 +52,19 @@ const noBattery: BatteryState = {
   timeToEmptySeconds: null,
   timeToFullSeconds: null,
   iconName: "battery-missing-symbolic",
+  peripherals: [],
 };
 
 /** A desktop with wired networking and speakers, and nothing else. */
 const desktop: Machine = {
-  audio: { available: true, speaker: speakers, outputs: [speakers], microphone: null, privacy: [] },
+  audio: {
+    available: true,
+    speaker: speakers,
+    outputs: [speakers],
+    microphone: null,
+    inputs: [],
+    privacy: [],
+  },
   network: {
     available: true,
     primary: { type: "ethernet", name: "Wired", interfaceName: "eth0" },
@@ -64,6 +72,8 @@ const desktop: Machine = {
     wifiEnabled: false,
     wifiHardwareEnabled: true,
     wifiNetworks: [],
+    wired: { status: "connected", name: "Wired" },
+    vpns: [],
   },
   bluetooth: { available: false, powered: false, devices: [] },
   battery: noBattery,
@@ -77,6 +87,7 @@ const laptop: Machine = {
     speaker: speakers,
     outputs: [headphones, speakers],
     microphone: null,
+    inputs: [],
     privacy: [],
   },
   network: {
@@ -90,6 +101,8 @@ const laptop: Machine = {
       { ssid: "Cafe", strength: 40, secured: false, connected: false, saved: false },
       { ssid: "Office", strength: 30, secured: true, connected: false, saved: false },
     ],
+    wired: null,
+    vpns: [],
   },
   bluetooth: {
     available: true,
@@ -113,6 +126,7 @@ const laptop: Machine = {
     timeToEmptySeconds: 3_600,
     timeToFullSeconds: null,
     iconName: "battery-good-symbolic",
+    peripherals: [],
   },
   powerProfiles: {
     available: true,
@@ -159,7 +173,9 @@ async function renderQuickSettings(machine: Machine) {
         stepVolume: () => Effect.succeed(machine.audio.speaker),
         toggleMute: Effect.succeed(machine.audio.speaker),
         toggleMicMute: Effect.succeed(null),
+        setMicVolume: () => Effect.succeed(null),
         setDefaultOutput: controls.setDefaultOutput,
+        setDefaultInput: () => Effect.void,
       }),
     ),
     Layer.succeed(
@@ -170,6 +186,8 @@ async function renderQuickSettings(machine: Machine) {
         connectWifi: controls.connectWifi,
         disconnectWifi: Effect.void,
         requestScan: Effect.void,
+        setWiredEnabled: () => Effect.void,
+        setVpnActive: () => Effect.void,
       }),
     ),
     Layer.succeed(

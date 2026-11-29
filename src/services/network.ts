@@ -24,6 +24,24 @@ export type PrimaryConnection =
   | { readonly type: "other"; readonly name: string }
   | { readonly type: "none" };
 
+/** How far along a wired or VPN connection is. */
+export type ConnectionStatus = "connected" | "connecting" | "disconnected";
+
+/** The wired network, on an Ethernet device with a cable plugged in. */
+export type WiredNetwork = {
+  readonly status: ConnectionStatus;
+  /** The active connection's name, or the device's interface name while disconnected. */
+  readonly name: string;
+};
+
+/** A saved VPN or WireGuard connection. */
+export type VpnConnection = {
+  /** NetworkManager's id for the saved connection, which stays the same across renames. */
+  readonly uuid: string;
+  readonly name: string;
+  readonly status: ConnectionStatus;
+};
+
 /** Everything the shell shows about networking, from NetworkManager. */
 export type NetworkState = {
   /** False when NetworkManager isn't running, so the network toggles hide. */
@@ -37,6 +55,10 @@ export type NetworkState = {
   readonly wifiHardwareEnabled: boolean;
   /** Networks in range, the connected one first, then by signal strength. */
   readonly wifiNetworks: ReadonlyArray<WifiNetwork>;
+  /** The wired network, or null while no Ethernet device has a cable plugged in. */
+  readonly wired: WiredNetwork | null;
+  /** Saved VPN and WireGuard connections, sorted by name. */
+  readonly vpns: ReadonlyArray<VpnConnection>;
 };
 
 /** NetworkManager refused a change, or isn't running. */
@@ -62,6 +84,8 @@ const unavailableState: NetworkState = {
   wifiEnabled: false,
   wifiHardwareEnabled: false,
   wifiNetworks: [],
+  wired: null,
+  vpns: [],
 };
 
 /**
@@ -87,6 +111,16 @@ export class Network extends Context.Service<
     readonly disconnectWifi: Effect.Effect<void, NetworkCallFailed>;
     /** Asks the Wi-Fi device to look for networks. NetworkManager may refuse one too soon after another. */
     readonly requestScan: Effect.Effect<void, NetworkCallFailed>;
+    /**
+     * Connects the plugged-in Ethernet device through its best saved connection, or disconnects
+     * it, which keeps it from connecting again on its own until it's turned back on.
+     */
+    readonly setWiredEnabled: (enabled: boolean) => Effect.Effect<void, NetworkCallFailed>;
+    /** Connects or disconnects the saved VPN or WireGuard connection with id `uuid`. */
+    readonly setVpnActive: (
+      uuid: string,
+      active: boolean,
+    ) => Effect.Effect<void, NetworkCallFailed>;
   }
 >()("hydatos-shell/Network") {
   static readonly layer = Layer.effect(
@@ -198,6 +232,60 @@ export class Network extends Context.Service<
           const { device } = yield* requireWifiDevice;
           yield* networkCall(() => device.requestScanAsync(null));
         }).pipe(Effect.withSpan("Network.requestScan")),
+
+        setWiredEnabled: Effect.fn("Network.setWiredEnabled")(function* (enabled: boolean) {
+          const client = yield* requireClient;
+          const device = wiredDevice(client);
+
+          if (device === null) {
+            return yield* new NetworkCallFailed({ message: "No Ethernet cable is plugged in" });
+          }
+
+          const state = device.getState();
+
+          if (enabled) {
+            if (state >= NM.DeviceState.PREPARE && state <= NM.DeviceState.ACTIVATED) {
+              return;
+            }
+
+            // NetworkManager picks the device's best saved connection.
+            yield* networkCall(() => client.activateConnectionAsync(null, device, null));
+            return;
+          }
+
+          if (state <= NM.DeviceState.DISCONNECTED) {
+            return;
+          }
+
+          yield* networkCall(() => device.disconnectAsync(null));
+        }),
+
+        setVpnActive: Effect.fn("Network.setVpnActive")(function* (uuid: string, active: boolean) {
+          const client = yield* requireClient;
+          const activeConnection = client
+            .getActiveConnections()
+            .find((candidate) => candidate.getUuid() === uuid);
+
+          if (!active) {
+            if (activeConnection !== undefined) {
+              yield* networkCall(() => client.deactivateConnectionAsync(activeConnection));
+            }
+
+            return;
+          }
+
+          if (activeConnection !== undefined) {
+            return;
+          }
+
+          const connection: NM.RemoteConnection | null = client.getConnectionByUuid(uuid);
+
+          if (connection === null || !isVpn(connection)) {
+            return yield* new NetworkCallFailed({ message: `No saved VPN has id ${uuid}` });
+          }
+
+          yield* networkCall(() => client.activateConnectionAsync(connection, null, null));
+        }),
       });
     }),
   );
@@ -215,6 +303,7 @@ function networkCall<A>(call: () => Promise<A>): Effect.Effect<void, NetworkCall
  * Emits the state now and after every change NetworkManager reports. Signals only tick, and a
  * burst of them reads the state once. Access point strengths change with each scan, which the
  * device's `last-scan` reports, and the connected access point's strength changes between scans.
+ * Plugging in a cable changes an Ethernet device's `carrier`.
  */
 function watchState(client: NM.Client): Stream.Stream<NetworkState> {
   const ticks = Stream.callback<void>(
@@ -262,6 +351,10 @@ function watchState(client: NM.Client): Stream.Stream<NetworkState> {
 
           const handlerIds = [device.connect("state-changed", tick)];
 
+          if (device instanceof NM.DeviceEthernet) {
+            handlerIds.push(device.connect("notify::carrier", tick));
+          }
+
           if (device instanceof NM.DeviceWifi) {
             handlerIds.push(
               device.connect("notify::active-access-point", () => {
@@ -289,10 +382,41 @@ function watchState(client: NM.Client): Stream.Stream<NetworkState> {
           }
         };
 
+        // VPNs have no device of their own, so their progress comes from the active connection.
+        const activeConnectionHandlers = new Map<
+          string,
+          { readonly activeConnection: NM.ActiveConnection; readonly handlerId: bigint }
+        >();
+        const watchActiveConnections = () => {
+          const current = new Map(
+            client
+              .getActiveConnections()
+              .map((activeConnection) => [activeConnection.getPath(), activeConnection]),
+          );
+
+          for (const [path, watched] of activeConnectionHandlers) {
+            if (!current.has(path)) {
+              GObject.signalHandlerDisconnect(watched.activeConnection, watched.handlerId);
+              activeConnectionHandlers.delete(path);
+            }
+          }
+
+          for (const [path, activeConnection] of current) {
+            if (!activeConnectionHandlers.has(path)) {
+              const handlerId = activeConnection.connect("state-changed", tick);
+              activeConnectionHandlers.set(path, { activeConnection, handlerId });
+            }
+          }
+        };
+
         yield* Effect.addFinalizer(() =>
           Effect.sync(() => {
             for (const device of deviceHandlers.keys()) {
               unwatchDevice(device);
+            }
+
+            for (const { activeConnection, handlerId } of activeConnectionHandlers.values()) {
+              GObject.signalHandlerDisconnect(activeConnection, handlerId);
             }
           }),
         );
@@ -301,12 +425,13 @@ function watchState(client: NM.Client): Stream.Stream<NetworkState> {
           watchDevice(device);
         }
 
+        watchActiveConnections();
+
         const clientSignals = [
           "notify::nm-running",
           "notify::wireless-enabled",
           "notify::wireless-hardware-enabled",
           "notify::primary-connection",
-          "notify::active-connections",
           "connection-added",
           "connection-removed",
         ] as const;
@@ -315,6 +440,12 @@ function watchState(client: NM.Client): Stream.Stream<NetworkState> {
           yield* connectScoped(client, () => client.connect(signal, tick));
         }
 
+        yield* connectScoped(client, () =>
+          client.connect("notify::active-connections", () => {
+            watchActiveConnections();
+            tick();
+          }),
+        );
         yield* connectScoped(client, () =>
           client.connect("device-added", (device: NM.Device) => {
             watchDevice(device);
@@ -357,6 +488,8 @@ function readState(client: NM.Client): NetworkState {
     wifiEnabled: client.wirelessGetEnabled() && wifiHardwareEnabled,
     wifiHardwareEnabled,
     wifiNetworks: device === null ? [] : wifiNetworks(accessPointNetworks(client, device)),
+    wired: wiredNetwork(client),
+    vpns: vpnConnections(client),
   };
 }
 
@@ -369,6 +502,79 @@ function wifiDevice(client: NM.Client): NM.DeviceWifi | null {
   }
 
   return null;
+}
+
+/**
+ * The Ethernet device the shell controls: the first one with a cable plugged in. Virtual
+ * Ethernet devices, like containers' veth pairs, have a device type of their own.
+ */
+function wiredDevice(client: NM.Client): NM.DeviceEthernet | null {
+  for (const device of client.getDevices()) {
+    if (
+      device instanceof NM.DeviceEthernet &&
+      device.getDeviceType() === NM.DeviceType.ETHERNET &&
+      device.getState() !== NM.DeviceState.UNMANAGED &&
+      device.getCarrier()
+    ) {
+      return device;
+    }
+  }
+
+  return null;
+}
+
+function wiredNetwork(client: NM.Client): WiredNetwork | null {
+  const device = wiredDevice(client);
+
+  if (device === null) {
+    return null;
+  }
+
+  const activeConnection: NM.ActiveConnection | null = device.getActiveConnection();
+  const state = device.getState();
+  let status: ConnectionStatus = "disconnected";
+
+  if (state === NM.DeviceState.ACTIVATED) {
+    status = "connected";
+  } else if (state >= NM.DeviceState.PREPARE && state < NM.DeviceState.ACTIVATED) {
+    status = "connecting";
+  }
+
+  return { status, name: activeConnection?.getId() ?? device.getIface() };
+}
+
+function isVpn(connection: NM.Connection): boolean {
+  const type = connection.getConnectionType();
+  return type === NM.SETTING_VPN_SETTING_NAME || type === NM.SETTING_WIREGUARD_SETTING_NAME;
+}
+
+/** Saved VPN and WireGuard connections, with how far along each one's active connection is. */
+function vpnConnections(client: NM.Client): Array<VpnConnection> {
+  const activeStates = new Map(
+    client
+      .getActiveConnections()
+      .map((activeConnection) => [activeConnection.getUuid(), activeConnection.getState()]),
+  );
+
+  return client
+    .getConnections()
+    .filter(isVpn)
+    .map((connection) => {
+      const uuid = connection.getUuid();
+      return { uuid, name: connection.getId(), status: vpnStatus(activeStates.get(uuid)) };
+    })
+    .toSorted((a, b) => a.name.localeCompare(b.name));
+}
+
+function vpnStatus(state: number | undefined): ConnectionStatus {
+  switch (state) {
+    case NM.ActiveConnectionState.ACTIVATED:
+      return "connected";
+    case NM.ActiveConnectionState.ACTIVATING:
+      return "connecting";
+    default:
+      return "disconnected";
+  }
 }
 
 function primaryConnection(client: NM.Client): PrimaryConnection {

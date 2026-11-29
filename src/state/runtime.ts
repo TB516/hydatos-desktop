@@ -8,7 +8,9 @@ import { Authenticator } from "../services/authenticator.ts";
 import { Battery } from "../services/battery.ts";
 import { Bluetooth } from "../services/bluetooth.ts";
 import { Brightness } from "../services/brightness.ts";
+import { DarkStyle } from "../services/dark-style.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
+import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
@@ -50,7 +52,9 @@ const shellLayer = Layer.mergeAll(
   Battery.layer,
   Bluetooth.layer,
   Brightness.layer,
+  DarkStyle.layer,
   IdleMonitor.layer,
+  KeyboardBacklight.layer,
   Launcher.layer,
   Monitors.layer,
   Network.layer,

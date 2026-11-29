@@ -1,6 +1,6 @@
 import * as UPowerGlib from "@gtkx/gi/upowerglib";
 import { expect, test } from "vitest";
-import { batteryState, type DisplayDeviceReading } from "./battery.ts";
+import { batteryState, type DeviceReading, type DisplayDeviceReading } from "./battery.ts";
 
 const laptop: DisplayDeviceReading = {
   kind: UPowerGlib.DeviceKind.BATTERY,
@@ -13,7 +13,7 @@ const laptop: DisplayDeviceReading = {
 };
 
 test("reads a discharging laptop battery in whole percentages, with no estimate where UPower has none", () => {
-  expect(batteryState(laptop, true)).toEqual({
+  expect(batteryState(laptop, true, [])).toEqual({
     present: true,
     onBattery: true,
     percentage: 42,
@@ -21,6 +21,7 @@ test("reads a discharging laptop battery in whole percentages, with no estimate 
     timeToEmptySeconds: 5_400,
     timeToFullSeconds: null,
     iconName: "battery-good-symbolic",
+    peripherals: [],
   });
 });
 
@@ -35,11 +36,53 @@ test("has no battery on a desktop, whose display device is of unknown kind", () 
     iconName: "battery-missing-symbolic",
   };
 
-  expect(batteryState(desktop, false)).toEqual(
+  expect(batteryState(desktop, false, [])).toEqual(
     expect.objectContaining({
       present: false,
       onBattery: false,
       iconName: "battery-missing-symbolic",
     }),
   );
+});
+
+test("lists connected devices that report a charge by name, without the machine's own power", () => {
+  const device = (
+    reading: Partial<DeviceReading> & Pick<DeviceReading, "kind">,
+  ): DeviceReading => ({
+    isPresent: true,
+    powerSupply: false,
+    percentage: 0,
+    state: UPowerGlib.DeviceState.DISCHARGING,
+    model: null,
+    vendor: null,
+    iconName: "battery-good-symbolic",
+    getObjectPath: () => `/org/freedesktop/UPower/devices/${reading.kind}`,
+    ...reading,
+  });
+  const devices = [
+    device({ kind: UPowerGlib.DeviceKind.LINE_POWER, powerSupply: true, percentage: 0 }),
+    device({ kind: UPowerGlib.DeviceKind.BATTERY, powerSupply: true, percentage: 41.6 }),
+    device({ kind: UPowerGlib.DeviceKind.MOUSE, model: "", vendor: "Logitech", percentage: 55.4 }),
+    device({ kind: UPowerGlib.DeviceKind.KEYBOARD, model: "", percentage: 80 }),
+    device({
+      kind: UPowerGlib.DeviceKind.HEADSET,
+      model: "Headset",
+      isPresent: false,
+      percentage: 30,
+    }),
+    // Paired but reporting no charge.
+    device({ kind: UPowerGlib.DeviceKind.PHONE, model: "Phone" }),
+  ];
+
+  expect(batteryState(laptop, true, devices).peripherals).toEqual([
+    {
+      id: `/org/freedesktop/UPower/devices/${UPowerGlib.DeviceKind.KEYBOARD}`,
+      name: "keyboard",
+      kind: "keyboard",
+      percentage: 80,
+      state: "discharging",
+      iconName: "battery-good-symbolic",
+    },
+    expect.objectContaining({ name: "Logitech", kind: "mouse", percentage: 55 }),
+  ]);
 });

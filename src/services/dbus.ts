@@ -203,17 +203,26 @@ export function subscribeDBusSignal(
   );
 }
 
-/** Converts a typed `DBusInterfaceSpec` into GIO's `DBusInterfaceInfo` via `DBusNodeInfo.newForXml`. */
-export function buildDBusInterfaceInfo(spec: DBusInterfaceSpec): Gio.DBusInterfaceInfo {
-  const xml = renderIntrospectionXml(spec);
-  const nodeInfo = Gio.DBusNodeInfo.newForXml(xml);
-  const interfaceInfo = nodeInfo.lookupInterface(spec.name);
+/**
+ * Converts a typed `DBusInterfaceSpec` into GIO's `DBusInterfaceInfo` via `DBusNodeInfo.newForXml`.
+ * The XML comes from the spec, so GIO rejecting it is a defect.
+ */
+export function buildDBusInterfaceInfo(
+  spec: DBusInterfaceSpec,
+): Effect.Effect<Gio.DBusInterfaceInfo> {
+  return Effect.gen(function* () {
+    const interfaceInfo = yield* Effect.sync(() =>
+      Gio.DBusNodeInfo.newForXml(renderIntrospectionXml(spec)).lookupInterface(spec.name),
+    );
 
-  if (interfaceInfo === null) {
-    throw new Error(`D-Bus interface "${spec.name}" missing after parsing introspection XML`);
-  }
+    if (interfaceInfo === null) {
+      return yield* Effect.die(
+        new Error(`D-Bus interface "${spec.name}" missing after parsing introspection XML`),
+      );
+    }
 
-  return interfaceInfo;
+    return interfaceInfo;
+  });
 }
 
 /**
@@ -229,8 +238,8 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
   properties?: DBusPropertyHandlers<Spec>,
 ): Effect.Effect<number, never, Scope.Scope> {
   return Effect.acquireRelease(
-    Effect.sync(() => {
-      const interfaceInfo = buildDBusInterfaceInfo(spec);
+    Effect.gen(function* () {
+      const interfaceInfo = yield* buildDBusInterfaceInfo(spec);
       const dispatch = new Map<
         string,
         (parameters: GLib.Variant, invocation: Gio.DBusMethodInvocation) => void

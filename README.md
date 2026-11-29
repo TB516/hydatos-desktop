@@ -1,6 +1,6 @@
 # Hydatos Desktop
 
-The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with a calendar in the middle, and quick settings for sound, brightness, Wi-Fi, Bluetooth, battery and power on the right. It looks like GNOME Shell, but you can restyle it.
+The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
 
 ## Customize the look
 
@@ -32,7 +32,7 @@ For example, a dark blue bar with softer menus:
 }
 ```
 
-The highlight color, such as today's date in the calendar, follows the accent color in your system settings.
+The highlight color, such as today's date in the calendar, follows the accent color in your system settings. A battery that's running low, or charging, takes on your system's warning or success color.
 
 You can also write any other GTK CSS rule, for example to change corner radius, fonts or spacing. These names stay the same between versions:
 
@@ -48,6 +48,9 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-privacy-menu`          | The menu that opens from the privacy pill, listing those apps                   |
 | `.hydatos-quick-settings`        | The quick settings panel                                                        |
 | `.hydatos-quick-toggle`          | A quick toggle pill, like Wi-Fi, with `.active` while it's on                   |
+| `.hydatos-battery-capsule`       | The pill of batteries at the top of quick settings                              |
+| `.hydatos-battery`               | One battery in that pill, with `.low` and `.charging`                           |
+| `.hydatos-battery-row`           | One battery in the Batteries drawer, with `.low` and `.charging`                |
 | `.hydatos-quick-settings-drawer` | The card that opens below a quick toggle or slider, like the Wi-Fi network list |
 | `.hydatos-osd`                   | The on-screen display pill (volume, mute and brightness)                        |
 | `.hydatos-lock-screen`           | The lock screen surface                                                         |

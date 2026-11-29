@@ -17,7 +17,10 @@ export type BatteryChargeState =
 export type PeripheralBattery = {
   /** UPower's object path for the device, which stays the same while it's connected. */
   readonly id: string;
-  /** The device's model, or its vendor or kind when UPower doesn't know the model. */
+  /**
+   * The device's model, or its vendor when UPower doesn't know the model, or else a plain name
+   * for its kind, like "Mouse".
+   */
   readonly name: string;
   /** UPower's name for the kind of device, such as `mouse`, `keyboard` or `headset`. */
   readonly kind: string;
@@ -46,7 +49,7 @@ export type BatteryState = {
   readonly timeToFullSeconds: number | null;
   /** UPower's symbolic icon for the charge and state, such as `battery-good-charging-symbolic`. */
   readonly iconName: string;
-  /** Connected devices that report their charge, sorted by name. */
+  /** Connected devices that report their charge, lowest charge first, then by name. */
   readonly peripherals: ReadonlyArray<PeripheralBattery>;
 };
 
@@ -261,8 +264,9 @@ export function batteryState(
 }
 
 /**
- * Connected devices with a battery, sorted by name. The machine's own batteries and power
- * supplies are left out, and so are devices that report no charge, which UPower gives as 0%.
+ * Connected devices with a battery, lowest charge first so the ones running low come first, then
+ * by name. The machine's own batteries and power supplies are left out, and so are devices that
+ * report no charge, which UPower gives as 0%.
  */
 function peripheralBatteries(devices: Iterable<DeviceReading>): Array<PeripheralBattery> {
   const peripherals: Array<PeripheralBattery> = [];
@@ -282,7 +286,7 @@ function peripheralBatteries(devices: Iterable<DeviceReading>): Array<Peripheral
     peripherals.push({
       id: device.getObjectPath(),
       // UPower gives an empty model or vendor when the device doesn't report one.
-      name: device.model || device.vendor || kind,
+      name: device.model || device.vendor || (kindNames.get(kind) ?? "Device"),
       kind,
       percentage: Math.round(device.percentage),
       state: chargeState(device.state),
@@ -290,8 +294,21 @@ function peripheralBatteries(devices: Iterable<DeviceReading>): Array<Peripheral
     });
   }
 
-  return peripherals.toSorted((a, b) => a.name.localeCompare(b.name));
+  return peripherals.toSorted(
+    (a, b) => a.percentage - b.percentage || a.name.localeCompare(b.name),
+  );
 }
+
+// Names for UPower's kinds of device, for devices that report neither a model nor a vendor.
+const kindNames = new Map([
+  ["mouse", "Mouse"],
+  ["keyboard", "Keyboard"],
+  ["headphones", "Headphones"],
+  ["headset", "Headset"],
+  ["gaming-input", "Controller"],
+  ["phone", "Phone"],
+  ["tablet", "Tablet"],
+]);
 
 function chargeState(state: number): BatteryChargeState {
   switch (state) {

@@ -28,11 +28,11 @@ it.live(
         yield* keyboard.pressKey(0);
         const pressed = yield* nextState((state) => state.level === 0);
 
-        expect(before).toEqual({ available: false, level: 0 });
+        expect(before).toEqual({ available: false, level: 0, steps: 0 });
         expect(setWithout._tag).toBe("KeyboardBacklightCallFailed");
-        expect(started).toEqual({ available: true, level: 1 / 3 });
+        expect(started).toEqual({ available: true, level: 1 / 3, steps: 3 });
         expect(set.level).toBe(2 / 3);
-        expect(pressed).toEqual({ available: true, level: 0 });
+        expect(pressed).toEqual({ available: true, level: 0, steps: 3 });
       }).pipe(Effect.provide(KeyboardBacklight.layerOn(bus)));
     }),
 );

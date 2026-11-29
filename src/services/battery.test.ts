@@ -45,7 +45,7 @@ test("has no battery on a desktop, whose display device is of unknown kind", () 
   );
 });
 
-test("lists connected devices that report a charge by name, without the machine's own power", () => {
+test("lists connected devices that report a charge, lowest first, without the machine's own power", () => {
   const device = (
     reading: Partial<DeviceReading> & Pick<DeviceReading, "kind">,
   ): DeviceReading => ({
@@ -75,14 +75,15 @@ test("lists connected devices that report a charge by name, without the machine'
   ];
 
   expect(batteryState(laptop, true, devices).peripherals).toEqual([
+    expect.objectContaining({ name: "Logitech", kind: "mouse", percentage: 55 }),
+    // Named for its kind, since it reports neither a model nor a vendor.
     {
       id: `/org/freedesktop/UPower/devices/${UPowerGlib.DeviceKind.KEYBOARD}`,
-      name: "keyboard",
+      name: "Keyboard",
       kind: "keyboard",
       percentage: 80,
       state: "discharging",
       iconName: "battery-good-symbolic",
     },
-    expect.objectContaining({ name: "Logitech", kind: "mouse", percentage: 55 }),
   ]);
 });

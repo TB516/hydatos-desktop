@@ -7,14 +7,14 @@ import { theme } from "../../theme.ts";
 
 // GNOME's raised, borderless menu card that opens inside Quick Settings, below the row that owns it.
 const card = css`
-  padding: 14px;
+  padding: 12px;
   border-radius: 24px;
   background-color: alpha(${theme.cardFg}, 0.08);
 `;
 
 const badge = css`
-  min-width: 40px;
-  min-height: 40px;
+  min-width: 36px;
+  min-height: 36px;
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.12);
 `;
@@ -25,24 +25,35 @@ const activeBadge = css`
 `;
 
 const title = css`
-  font-size: 1.25em;
+  font-size: 1.05em;
   font-weight: bold;
 `;
 
-const row = css`
+/**
+ * The padding and rounding of a drawer's rows, which also lines up rows that aren't buttons, like
+ * the batteries, with the rest.
+ */
+export const drawerItem = css`
   min-height: 0;
-  padding: 7px 12px;
-  border-radius: 12px;
+  padding: 7px 10px;
+  border-radius: 10px;
   font-weight: normal;
+`;
 
+const row = css`
   &:hover,
   &:focus-visible {
     background-color: ${theme.rowHoverBg};
   }
 `;
 
+// GNOME's faint pill behind the choice in use, like the connected network.
+const checkedRow = css`
+  background-color: alpha(${theme.cardFg}, 0.07);
+`;
+
 const message = css`
-  padding: 7px 12px;
+  padding: 7px 10px;
   color: ${theme.dimFg};
 `;
 
@@ -56,7 +67,8 @@ export const dimmed = css`
 
 /**
  * A card that slides open below its row in Quick Settings, with a round icon badge and a title
- * above its rows. The badge takes the accent color while the feature is on.
+ * above its rows. Like GNOME's, the badge only takes the accent color while the toggle pill that
+ * opens it is on, so drawers under sliders and other controls keep it gray.
  */
 export function Drawer(props: {
   open: boolean;
@@ -73,10 +85,10 @@ export function Drawer(props: {
         marginTop={12}
         cssClasses={["hydatos-quick-settings-drawer", card]}
       >
-        <GtkBox spacing={12} marginBottom={8}>
+        <GtkBox spacing={10} marginBottom={6}>
           <GtkImage
             iconName={props.iconName}
-            pixelSize={20}
+            pixelSize={18}
             cssClasses={cx(badge, props.active && activeBadge)}
           />
           <GtkLabel label={props.title} cssClasses={[title]} />
@@ -88,8 +100,8 @@ export function Drawer(props: {
 }
 
 /**
- * One choice in a drawer. The in-use one, like the connected network, shows a checkmark right
- * after its label, so every row's icon and label still line up.
+ * One choice in a drawer. The in-use one, like the connected network, sits on a faint pill with
+ * a checkmark at its right end, before `trailing`.
  */
 export function DrawerRow(props: {
   label: string;
@@ -101,20 +113,36 @@ export function DrawerRow(props: {
 }) {
   return (
     <GtkButton
-      cssClasses={["flat", row]}
+      cssClasses={cx("flat", drawerItem, row, props.checked === true && checkedRow)}
       accessibleLabel={props.label}
       sensitive={props.sensitive ?? true}
       onClicked={props.onClicked}
     >
-      <GtkBox spacing={12}>
+      <GtkBox spacing={10}>
         {props.iconName !== undefined && <GtkImage iconName={props.iconName} />}
-        <GtkBox spacing={6} hexpand>
-          <GtkLabel label={props.label} xalign={0} ellipsize={Pango.EllipsizeMode.END} />
-          {props.checked === true && <GtkImage iconName="object-select-symbolic" />}
-        </GtkBox>
+        <FittedLabel label={props.label} hexpand />
+        {props.checked === true && <GtkImage iconName="object-select-symbolic" />}
         {props.trailing}
       </GtkBox>
     </GtkButton>
+  );
+}
+
+/**
+ * A one-line label that ellipsizes to fit the room it's given. An ellipsizing label still asks for
+ * the width of its whole text, which would widen Quick Settings past its width, even from a closed
+ * drawer, so this one asks for almost none and takes the room it gets with `hexpand`.
+ */
+export function FittedLabel(props: { label: string; hexpand?: boolean; cssClasses?: string[] }) {
+  return (
+    <GtkLabel
+      label={props.label}
+      xalign={0}
+      hexpand={props.hexpand ?? false}
+      ellipsize={Pango.EllipsizeMode.END}
+      maxWidthChars={1}
+      cssClasses={props.cssClasses ?? []}
+    />
   );
 }
 

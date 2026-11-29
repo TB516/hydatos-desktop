@@ -83,10 +83,14 @@ export const setWiredEnabled = shellRuntime.fn(
   }),
 );
 
-/** Connects or disconnects a saved VPN or WireGuard connection. Failures go to the journal. */
+/**
+ * Connects or disconnects a saved VPN or WireGuard connection. Failures go to the journal. Each
+ * call runs to the end, so disconnecting several VPNs at once doesn't cancel all but the last.
+ */
 export const setVpnActive = shellRuntime.fn(
   Effect.fn("setVpnActive")(function* ({ uuid, active }: { uuid: string; active: boolean }) {
     const network = yield* Network;
     yield* logFailure(network.setVpnActive(uuid, active));
   }),
+  { concurrent: true },
 );

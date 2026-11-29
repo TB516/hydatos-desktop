@@ -19,6 +19,8 @@ export type KeyboardBacklightState = {
   readonly available: boolean;
   /** The brightness, from 0 (off) to 1 (brightest). */
   readonly level: number;
+  /** How many brightness steps the keyboard has above off, or 0 without one. */
+  readonly steps: number;
 };
 
 /** UPower refused to change the keyboard backlight, or there's none. */
@@ -29,7 +31,7 @@ export class KeyboardBacklightCallFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-const unavailableState: KeyboardBacklightState = { available: false, level: 0 };
+const unavailableState: KeyboardBacklightState = { available: false, level: 0, steps: 0 };
 
 const makeKeyboardBacklight = Effect.fnUntraced(function* (
   connect: Effect.Effect<Gio.DBusConnection | null>,
@@ -54,7 +56,7 @@ const makeKeyboardBacklight = Effect.fnUntraced(function* (
         return unavailableState;
       }
 
-      return { available: true, level: brightness / maxBrightness };
+      return { available: true, level: brightness / maxBrightness, steps: maxBrightness };
     }).pipe(
       Effect.catch((error) =>
         Effect.logDebug("The keyboard backlight is unavailable", Cause.fail(error)).pipe(

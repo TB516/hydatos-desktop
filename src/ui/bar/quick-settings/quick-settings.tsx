@@ -4,7 +4,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton, GtkSeparator } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Fragment, useEffect, useState } from "react";
-import { audioState, speakerOsd } from "../../../state/audio.ts";
+import { type AudioState, audioState, speakerOsd } from "../../../state/audio.ts";
 import { type BatteryState, batteryState } from "../../../state/battery.ts";
 import { bluetoothState } from "../../../state/bluetooth.ts";
 import { brightnessLevel } from "../../../state/brightness.ts";
@@ -18,12 +18,18 @@ import {
 } from "../../../state/power.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { theme } from "../../theme.ts";
+import { BatteryCapsule, BatteryRows, batteryDevices } from "./batteries.tsx";
 import { useBluetoothToggle } from "./bluetooth.tsx";
+import { useDarkStyleToggle } from "./dark-style.tsx";
 import { Drawer, DrawerRow, dimmed } from "./drawer.tsx";
-import { networkIconName, useWifiToggle } from "./network.tsx";
+import { useKeepAwakeToggle } from "./keep-awake.tsx";
+import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
+import { networkIconName, useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
 import { usePowerModeToggle } from "./power-mode.tsx";
 import { QuickToggle, type QuickToggleTile } from "./quick-toggle.tsx";
-import { BrightnessSlider, VolumeSlider } from "./sliders.tsx";
+import { BrightnessSlider, MicrophoneSlider, VolumeSlider } from "./sliders.tsx";
+
+const PANEL_WIDTH = 360;
 
 // The panel's own text is regular weight, rather than the bar's bold.
 const panel = css`
@@ -34,19 +40,15 @@ const pillShape = css`
   min-height: 40px;
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
-`;
 
-const batteryPill = css`
-  padding: 0 14px;
+  &:hover {
+    background-color: alpha(currentColor, 0.2);
+  }
 `;
 
 const circleButton = css`
   min-width: 40px;
   padding: 0;
-
-  &:hover {
-    background-color: alpha(currentColor, 0.2);
-  }
 `;
 
 // GNOME tints the Power button while its menu is open, without the accent color.
@@ -61,7 +63,7 @@ const separator = css`
 
 /**
  * The bar's Quick Settings: a button with network, Bluetooth, volume and battery status that
- * opens GNOME's system panel, with sliders, quick toggles and the power menu.
+ * opens GNOME's system panel, with the batteries, sliders, quick toggles and the power menu.
  */
 export function QuickSettings() {
   const [isOpen, setIsOpen] = useState(false);
@@ -105,6 +107,7 @@ export function QuickSettings() {
           <QuickSettingsPanel
             openDrawer={openDrawer}
             onToggleDrawer={(id) => setOpenDrawer((current) => (current === id ? null : id))}
+            onCloseDrawer={() => setOpenDrawer(null)}
             onClose={() => setOpen(false)}
           />
         </BarDropdown>
@@ -153,19 +156,43 @@ function BatteryStatus(props: { battery: BatteryState }) {
 function QuickSettingsPanel(props: {
   openDrawer: string | null;
   onToggleDrawer: (id: string) => void;
+  onCloseDrawer: () => void;
   onClose: () => void;
 }) {
+  const audio = AsyncResult.getOrElse(useAtomValue(audioState), () => null);
   const battery = AsyncResult.getOrElse(useAtomValue(batteryState), () => null);
   const lock = useAtomSet(lockSession);
   const runPower = useAtomSet(runPowerAction);
   const requestPower = useAtomSet(requestPowerAction);
-  const tiles = [useWifiToggle(), useBluetoothToggle(), usePowerModeToggle()].filter(
-    (tile) => tile !== null,
-  );
+  const tiles = [
+    useWifiToggle(),
+    useWiredToggle(),
+    useBluetoothToggle(),
+    useVpnToggle(),
+    usePowerModeToggle(),
+    useKeyboardBacklightToggle(),
+    useDarkStyleToggle(),
+    useKeepAwakeToggle(),
+  ].filter((tile) => tile !== null);
 
-  const anyDrawerOpen = props.openDrawer !== null;
+  const batteries = batteryDevices(battery);
+
+  // If the control whose drawer was open vanishes or loses its drawer, stop fading the rest, and
+  // forget the drawer, so it doesn't open again by itself when the control comes back.
+  const drawerGone =
+    props.openDrawer !== null && !hasDrawer(props.openDrawer, audio, batteries, tiles);
+  const openDrawer = drawerGone ? null : props.openDrawer;
+  const { onCloseDrawer } = props;
+
+  useEffect(() => {
+    if (drawerGone) {
+      onCloseDrawer();
+    }
+  }, [drawerGone, onCloseDrawer]);
+
+  const anyDrawerOpen = openDrawer !== null;
   // Fades every control but the one whose drawer is open.
-  const dimmedUnlessOpen = (id: string) => anyDrawerOpen && props.openDrawer !== id;
+  const dimmedUnlessOpen = (id: string) => anyDrawerOpen && openDrawer !== id;
 
   const confirmPower = (action: ConfirmablePowerAction) => {
     props.onClose();
@@ -173,14 +200,22 @@ function QuickSettingsPanel(props: {
   };
 
   return (
-    <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={360} cssClasses={[panel]}>
+    <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={PANEL_WIDTH} cssClasses={[panel]}>
       <GtkBox spacing={12}>
-        {battery !== null && battery.present && (
-          <GtkBox cssClasses={cx(pillShape, batteryPill, anyDrawerOpen && dimmed)}>
-            <BatteryStatus battery={battery} />
-          </GtkBox>
+        {batteries.length > 0 ? (
+          <BatteryCapsule
+            devices={batteries}
+            cssClasses={cx(
+              pillShape,
+              openDrawer === "batteries" && openButton,
+              dimmedUnlessOpen("batteries") && dimmed,
+            )}
+            onClicked={() => props.onToggleDrawer("batteries")}
+          />
+        ) : (
+          // Keeps Lock and Power at the right.
+          <GtkBox hexpand />
         )}
-        <GtkBox hexpand />
         <GtkButton
           iconName="system-lock-screen-symbolic"
           tooltipText="Lock"
@@ -198,14 +233,22 @@ function QuickSettingsPanel(props: {
           cssClasses={cx(
             pillShape,
             circleButton,
-            props.openDrawer === "power" && openButton,
+            openDrawer === "power" && openButton,
             dimmedUnlessOpen("power") && dimmed,
           )}
           onClicked={() => props.onToggleDrawer("power")}
         />
       </GtkBox>
       <Drawer
-        open={props.openDrawer === "power"}
+        open={openDrawer === "batteries"}
+        title="Batteries"
+        iconName={battery?.present === true ? battery.iconName : "battery-good-symbolic"}
+        active={false}
+      >
+        <BatteryRows devices={batteries} />
+      </Drawer>
+      <Drawer
+        open={openDrawer === "power"}
         title="Power Off"
         iconName="system-shutdown-symbolic"
         active={false}
@@ -224,9 +267,14 @@ function QuickSettingsPanel(props: {
       </Drawer>
 
       <VolumeSlider
-        outputsOpen={props.openDrawer === "audio-output"}
+        outputsOpen={openDrawer === "audio-output"}
         dimmed={dimmedUnlessOpen("audio-output")}
         onToggleOutputs={() => props.onToggleDrawer("audio-output")}
+      />
+      <MicrophoneSlider
+        inputsOpen={openDrawer === "audio-input"}
+        dimmed={dimmedUnlessOpen("audio-input")}
+        onToggleInputs={() => props.onToggleDrawer("audio-input")}
       />
       <BrightnessSlider dimmed={anyDrawerOpen} />
 
@@ -237,7 +285,7 @@ function QuickSettingsPanel(props: {
               <QuickToggle
                 key={tile.id}
                 tile={tile}
-                expanded={props.openDrawer === tile.id}
+                expanded={openDrawer === tile.id}
                 dimmed={dimmedUnlessOpen(tile.id)}
                 onToggleDrawer={() => props.onToggleDrawer(tile.id)}
               />
@@ -245,21 +293,51 @@ function QuickSettingsPanel(props: {
             {/* Keeps a lone tile at half width. */}
             {row.length === 1 && <GtkBox />}
           </GtkBox>
-          {row.map((tile) => (
-            <Drawer
-              key={tile.id}
-              open={props.openDrawer === tile.id}
-              title={tile.drawerTitle}
-              iconName={tile.iconName}
-              active={tile.active}
-            >
-              {tile.drawer}
-            </Drawer>
-          ))}
+          {row.map(
+            (tile) =>
+              tile.drawerTitle !== undefined && (
+                <Drawer
+                  key={tile.id}
+                  open={openDrawer === tile.id}
+                  title={tile.drawerTitle}
+                  iconName={tile.iconName}
+                  active={tile.active}
+                >
+                  {tile.drawer}
+                </Drawer>
+              ),
+          )}
         </Fragment>
       ))}
     </GtkBox>
   );
+}
+
+/** Whether `id` still names a drawer that's mounted right now. */
+function hasDrawer(
+  id: string,
+  audio: AudioState | null,
+  batteries: ReadonlyArray<unknown>,
+  tiles: ReadonlyArray<QuickToggleTile>,
+): boolean {
+  if (id === "power") {
+    return true;
+  }
+
+  // A desktop's last connected device can go away while the drawer is open.
+  if (id === "batteries") {
+    return batteries.length > 0;
+  }
+
+  if (id === "audio-output") {
+    return audio !== null && audio.speaker !== null && audio.outputs.length > 1;
+  }
+
+  if (id === "audio-input") {
+    return audio !== null && audio.microphone !== null && audio.inputs.length > 1;
+  }
+
+  return tiles.some((tile) => tile.id === id && tile.drawerTitle !== undefined);
 }
 
 /** The tiles in rows of two, so each row's drawers open right below it. */

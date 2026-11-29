@@ -7,7 +7,10 @@ import {
   type NetworkState,
   networkState,
   requestWifiScan,
+  setVpnActive,
   setWifiEnabled,
+  setWiredEnabled,
+  type VpnConnection,
 } from "../../../state/network.ts";
 import { theme } from "../../theme.ts";
 import { DrawerMessage, DrawerRow } from "./drawer.tsx";
@@ -107,6 +110,131 @@ function wifiIconName(enabled: boolean, connectedStrength: number | undefined): 
   }
 
   return wifiSignalIconName(connectedStrength);
+}
+
+/**
+ * The wired network quick toggle, which connects or disconnects the plugged-in cable. Hidden
+ * while no cable is plugged in.
+ */
+export function useWiredToggle(): QuickToggleTile | null {
+  const result = useAtomValue(networkState);
+  const setEnabled = useAtomSet(setWiredEnabled);
+
+  if (!AsyncResult.isSuccess(result) || !result.value.available) {
+    return null;
+  }
+
+  const { wired } = result.value;
+
+  if (wired === null) {
+    return null;
+  }
+
+  const disconnected = wired.status === "disconnected";
+
+  return {
+    id: "wired",
+    label: "Wired",
+    subtitle: wired.name === "Wired" ? null : wired.name,
+    iconName: disconnected ? "network-wired-disconnected-symbolic" : "network-wired-symbolic",
+    active: !disconnected,
+    onToggle: () => setEnabled(disconnected),
+  };
+}
+
+/**
+ * The VPN quick toggle. With one saved VPN, the whole pill connects or disconnects it. With
+ * more, the pill disconnects the ones in use, or opens the drawer to pick one when none are.
+ * Hidden without saved VPNs.
+ */
+export function useVpnToggle(): QuickToggleTile | null {
+  const result = useAtomValue(networkState);
+  const setActive = useAtomSet(setVpnActive);
+
+  if (!AsyncResult.isSuccess(result) || !result.value.available) {
+    return null;
+  }
+
+  const { vpns } = result.value;
+  const [firstVpn] = vpns;
+
+  if (firstVpn === undefined) {
+    return null;
+  }
+
+  const inUse = vpns.filter((vpn) => vpn.status !== "disconnected");
+
+  const tile = {
+    id: "vpn",
+    label: "VPN",
+    subtitle: vpnSummary(vpns, inUse),
+    iconName: vpnIconName(inUse),
+    active: inUse.length > 0,
+  };
+
+  if (vpns.length === 1) {
+    return {
+      ...tile,
+      onToggle: () =>
+        setActive({ uuid: firstVpn.uuid, active: firstVpn.status === "disconnected" }),
+    };
+  }
+
+  const disconnectInUse = () => {
+    for (const vpn of inUse) {
+      setActive({ uuid: vpn.uuid, active: false });
+    }
+  };
+
+  return {
+    ...tile,
+    onToggle: inUse.length > 0 ? disconnectInUse : null,
+    drawerTitle: "VPN",
+    drawer: vpns.map((vpn) => (
+      <DrawerRow
+        key={vpn.uuid}
+        label={vpn.name}
+        iconName={vpnIconName([vpn])}
+        checked={vpn.status !== "disconnected"}
+        onClicked={() => setActive({ uuid: vpn.uuid, active: vpn.status === "disconnected" })}
+      />
+    )),
+  };
+}
+
+/** The VPN in use, or how many are, or the lone saved VPN's name while it's off. */
+function vpnSummary(
+  vpns: ReadonlyArray<VpnConnection>,
+  inUse: ReadonlyArray<VpnConnection>,
+): string | null {
+  const [first] = inUse;
+
+  if (inUse.length > 1) {
+    return `${inUse.length} Active`;
+  }
+
+  if (first !== undefined) {
+    return first.name;
+  }
+
+  if (vpns.length === 1) {
+    return vpns[0]?.name ?? null;
+  }
+
+  return null;
+}
+
+/** GNOME's VPN icon for any VPN in `vpns` being connected, or else connecting, or neither. */
+function vpnIconName(vpns: ReadonlyArray<VpnConnection>): string {
+  if (vpns.some((vpn) => vpn.status === "connected")) {
+    return "network-vpn-symbolic";
+  }
+
+  if (vpns.some((vpn) => vpn.status !== "disconnected")) {
+    return "network-vpn-acquiring-symbolic";
+  }
+
+  return "network-vpn-disabled-symbolic";
 }
 
 function WifiNetworks(props: { network: NetworkState; onConnect: (ssid: string) => void }) {

@@ -1,10 +1,9 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import * as Pango from "@gtkx/gi/pango";
-import { GtkBox, GtkButton, GtkImage, GtkLabel } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkImage } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { theme } from "../../theme.ts";
-import { dimmed } from "./drawer.tsx";
+import { dimmed, FittedLabel } from "./drawer.tsx";
 
 /**
  * What every quick toggle provides, so the panel can lay out any of them in its grid. A tile's
@@ -19,16 +18,26 @@ export type QuickToggleTile = {
   readonly iconName: string;
   /** Whether the feature is on, which lights the pill in the accent color. */
   readonly active: boolean;
-  /** Turns the feature on or off, or null when the whole pill opens the drawer instead. */
-  readonly onToggle: (() => void) | null;
-  /** Runs as the drawer opens, such as to look for Wi-Fi networks. */
-  readonly onExpand?: () => void;
-  readonly drawerTitle: string;
-  readonly drawer: ReactNode;
-};
+} & (
+  | {
+      /** Turns the feature on or off, or null when the whole pill opens the drawer instead. */
+      readonly onToggle: (() => void) | null;
+      /** Runs as the drawer opens, such as to look for Wi-Fi networks. */
+      readonly onExpand?: () => void;
+      readonly drawerTitle: string;
+      readonly drawer: ReactNode;
+    }
+  | {
+      /** A tile without a drawer is one whole pill that only turns the feature on or off. */
+      readonly onToggle: () => void;
+      readonly onExpand?: never;
+      readonly drawerTitle?: never;
+      readonly drawer?: never;
+    }
+);
 
 // GNOME's full-round split pill. The two halves meet without a divider, and each lights up on
-// its own when hovered.
+// its own when hovered. A tile without a drawer is one round button.
 const pill = css`
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
@@ -42,13 +51,22 @@ const pill = css`
     font-weight: normal;
   }
 
+  /* Snug around the label and the arrow, so titles like "Power Mode" fit in half the panel. */
   & > button:first-child {
-    padding-left: 16px;
+    padding-left: 14px;
+    padding-right: 4px;
     border-radius: 999px 0 0 999px;
   }
 
   & > button:last-child {
+    min-width: 0;
+    padding: 0 10px 0 8px;
     border-radius: 0 999px 999px 0;
+  }
+
+  & > button:only-child {
+    padding: 0 16px 0 14px;
+    border-radius: 999px;
   }
 
   & > button:hover {
@@ -74,8 +92,8 @@ const tileSubtitle = css`
 `;
 
 /**
- * A quick toggle pill: the left part turns the feature on or off, the arrow opens its drawer. It
- * fades while another control's drawer is open.
+ * A quick toggle pill: the left part turns the feature on or off, the arrow opens its drawer. A
+ * tile without a drawer has no arrow. It fades while another control's drawer is open.
  */
 export function QuickToggle(props: {
   tile: QuickToggleTile;
@@ -84,6 +102,8 @@ export function QuickToggle(props: {
   onToggleDrawer: () => void;
 }) {
   const { tile } = props;
+
+  const hasDrawer = tile.drawerTitle !== undefined;
 
   const toggleDrawer = () => {
     if (!props.expanded) {
@@ -104,31 +124,24 @@ export function QuickToggle(props: {
       )}
     >
       <GtkButton hexpand accessibleLabel={tile.label} onClicked={tile.onToggle ?? toggleDrawer}>
-        <GtkBox spacing={12}>
+        <GtkBox spacing={10}>
           <GtkImage iconName={tile.iconName} />
-          <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER}>
-            <GtkLabel
-              label={tile.label}
-              xalign={0}
-              ellipsize={Pango.EllipsizeMode.END}
-              cssClasses={[tileTitle]}
-            />
+          {/* Fitted, so a long subtitle can't widen the row of two equal tiles, and the panel. */}
+          <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} hexpand>
+            <FittedLabel label={tile.label} cssClasses={[tileTitle]} />
             {tile.subtitle !== null && (
-              <GtkLabel
-                label={tile.subtitle}
-                xalign={0}
-                ellipsize={Pango.EllipsizeMode.END}
-                cssClasses={[tileSubtitle]}
-              />
+              <FittedLabel label={tile.subtitle} cssClasses={[tileSubtitle]} />
             )}
           </GtkBox>
         </GtkBox>
       </GtkButton>
-      <GtkButton
-        iconName="go-next-symbolic"
-        accessibleLabel={`${tile.label} menu`}
-        onClicked={toggleDrawer}
-      />
+      {hasDrawer && (
+        <GtkButton
+          iconName="go-next-symbolic"
+          accessibleLabel={`${tile.label} menu`}
+          onClicked={toggleDrawer}
+        />
+      )}
     </GtkBox>
   );
 }

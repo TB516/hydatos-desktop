@@ -20,6 +20,7 @@ function startCountdown() {
     Logind.of({
       session: Effect.succeed(null),
       lockEvents: Stream.empty,
+      sleepInhibited: Stream.make(false),
       setBrightness: () => Effect.void,
       suspend: Effect.void,
       reboot: Effect.sync(reboot),

@@ -1,6 +1,13 @@
+import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Context, Effect, Layer, Queue, Schema, Stream } from "effect";
-import { callDBus, getSystemBus, subscribeDBusSignal } from "./dbus.ts";
+import { Cause, Context, Effect, Layer, Queue, Schema, Stream } from "effect";
+import {
+  callDBus,
+  getSystemBus,
+  nameOwnerChanged,
+  propertiesChanged,
+  subscribeDBusSignal,
+} from "./dbus.ts";
 
 const LOGIND_BUS_NAME = "org.freedesktop.login1";
 const LOGIND_MANAGER_PATH = "/org/freedesktop/login1";
@@ -132,6 +139,11 @@ export class Logind extends Context.Service<
     /** Stream of lock/unlock requests from logind (Lock, Unlock, PrepareForSleep). */
     readonly lockEvents: Stream.Stream<LockEvent>;
     /**
+     * Whether an app holds a `sleep` inhibitor lock in block mode, from logind's
+     * `BlockInhibited`, then each change. False without logind, so nothing waits on it forever.
+     */
+    readonly sleepInhibited: Stream.Stream<boolean>;
+    /**
      * Sets a device's raw brightness through the display session, such as subsystem `backlight`
      * and device `intel_backlight`. logind writes the sysfs file, so the shell needs no root.
      */
@@ -155,6 +167,7 @@ export class Logind extends Context.Service<
     Logind.of({
       session: resolveDisplaySession,
       lockEvents: watchLockEvents(resolveDisplaySession),
+      sleepInhibited: watchSleepInhibited(getSystemBus),
       setBrightness,
       suspend: callManager("Suspend").pipe(Effect.withSpan("Logind.suspend")),
       reboot: callManager("Reboot").pipe(Effect.withSpan("Logind.reboot")),
@@ -249,4 +262,86 @@ function watchLockEvents(
       );
     }),
   );
+}
+
+/**
+ * Follows logind's `BlockInhibited` on the bus from `connect`, which tests point at their private
+ * bus: true while it lists `sleep`, then each change. False when there's no bus or logind can't
+ * be read, so a caller waiting for false never hangs.
+ */
+export function watchSleepInhibited(
+  connect: Effect.Effect<Gio.DBusConnection | null>,
+): Stream.Stream<boolean> {
+  return Stream.unwrap(
+    Effect.map(connect, (bus) => {
+      if (bus === null) {
+        return Stream.succeed(false);
+      }
+
+      const readBlockInhibited = callDBus(bus, {
+        busName: LOGIND_BUS_NAME,
+        objectPath: LOGIND_MANAGER_PATH,
+        interfaceName: PROPERTIES_INTERFACE,
+        method: "Get",
+        parameters: new GLib.Variant("(ss)", [LOGIND_MANAGER_INTERFACE, "BlockInhibited"]),
+        replyType: "(v)",
+        timeoutMs: LOGIND_TIMEOUT_MS,
+      }).pipe(
+        Effect.map((reply) => {
+          const value = reply.getChildValue(0).getVariant();
+
+          return (
+            value.isOfType(new GLib.VariantType("s")) && hasSleepInhibitor(value.getString()[0])
+          );
+        }),
+        Effect.catch((error) =>
+          Effect.logDebug("Reading logind's inhibitors failed", Cause.fail(error)).pipe(
+            Effect.as(false),
+          ),
+        ),
+        // A GTKX binding that throws while reading the reply is a defect.
+        Effect.catchDefect((defect) =>
+          Effect.logWarning("Reading logind's inhibitors failed", Cause.die(defect)).pipe(
+            Effect.as(false),
+          ),
+        ),
+      );
+
+      return watchManager(bus).pipe(
+        // Reads after the signal that ticked has finished, never inside it.
+        Stream.mapEffect(() => Effect.yieldNow.pipe(Effect.andThen(readBlockInhibited))),
+        Stream.changes,
+      );
+    }),
+  );
+}
+
+/**
+ * Ticks now, after every change to logind's Manager properties, and when logind starts or
+ * stops. A burst of signals reads `BlockInhibited` once.
+ */
+function watchManager(bus: Gio.DBusConnection): Stream.Stream<void> {
+  return Stream.callback<void>(
+    (queue) =>
+      Effect.gen(function* () {
+        const tick = () => {
+          Queue.offerUnsafe(queue, undefined);
+        };
+
+        yield* subscribeDBusSignal(
+          bus,
+          propertiesChanged(LOGIND_BUS_NAME, LOGIND_MANAGER_PATH, LOGIND_MANAGER_INTERFACE),
+          tick,
+        );
+        yield* subscribeDBusSignal(bus, nameOwnerChanged(LOGIND_BUS_NAME), tick);
+
+        tick();
+      }),
+    { bufferSize: 1, strategy: "sliding" },
+  );
+}
+
+/** Whether a `BlockInhibited` value, a colon-separated list like `sleep:idle`, has `sleep`. */
+function hasSleepInhibitor(blockInhibited: string): boolean {
+  return blockInhibited.split(":").includes("sleep");
 }

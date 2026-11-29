@@ -31,15 +31,18 @@ export function makeBacklight(
 /**
  * The test sandbox has no logind on its private system bus, so this stand-in offers each call
  * to `calls`, and writes SetBrightness values under `backlightDir` the way the kernel would.
+ * Nothing inhibits sleep unless the test passes its own `sleepInhibited`.
  */
 export function standInLogind(
   fs: FileSystem.FileSystem,
   backlightDir: string,
   calls: Queue.Queue<LogindCall>,
+  sleepInhibited: Stream.Stream<boolean> = Stream.make(false),
 ): Logind["Service"] {
   return Logind.of({
     session: Effect.succeed(null),
     lockEvents: Stream.empty,
+    sleepInhibited,
     setBrightness: (subsystem, device, value) =>
       Effect.gen(function* () {
         yield* fs

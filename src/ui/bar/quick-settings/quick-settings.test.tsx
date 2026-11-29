@@ -347,6 +347,7 @@ async function renderQuickSettings(machine: Machine) {
       Logind.of({
         session: Effect.succeed(null),
         lockEvents: Stream.empty,
+        sleepInhibited: Stream.make(false),
         setBrightness: () => Effect.void,
         suspend: Effect.sync(controls.suspend),
         reboot: Effect.sync(controls.reboot),

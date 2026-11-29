@@ -18,8 +18,9 @@ type IdleWatch = {
 
 /**
  * Starts the idle steps for the test's scope, with the default timeouts, a laptop backlight at
- * `brightness` out of 200 (or none), and a screen off command that touches `screensOffPath`
- * when `screenOff` is set.
+ * `brightness` out of 200 (or none), a screen off command that touches `screensOffPath`
+ * when `screenOff` is set, and logind's `sleep` inhibitors from `sleepInhibited` (none by
+ * default).
  *
  * Stand-ins, since neither test tier has these yet: the compositor's idle notifications, which
  * take minutes and are covered by IdleMonitor's own compositor test; UPower's battery;
@@ -30,6 +31,7 @@ const startIdle = Effect.fnUntraced(function* (options: {
   readonly onBattery: boolean;
   readonly brightness: number | null;
   readonly screenOff: boolean;
+  readonly sleepInhibited?: Stream.Stream<boolean>;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped();
@@ -80,7 +82,7 @@ const startIdle = Effect.fnUntraced(function* (options: {
         assignWindow: () => Effect.void,
       }),
     ),
-    Layer.succeed(Logind, standInLogind(fs, backlightDir, logindCalls)),
+    Layer.succeed(Logind, standInLogind(fs, backlightDir, logindCalls, options.sleepInhibited)),
   );
 
   const settings = {
@@ -207,4 +209,92 @@ it.effect("still locks without a backlight to dim", () =>
 
     expect(yield* Queue.size(idle.logindCalls)).toBe(0);
   }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+/**
+ * Starts idle on battery with logind's `sleep` inhibitors from a queue the test fills, and takes
+ * it through dimming and locking to the moment it would suspend, 15 minutes in.
+ */
+const idleUntilSuspend = Effect.fnUntraced(function* (inhibited: boolean) {
+  const inhibitors = yield* Queue.unbounded<boolean>();
+  yield* Queue.offer(inhibitors, inhibited);
+  const idle = yield* startIdle({
+    onBattery: true,
+    brightness: 150,
+    screenOff: false,
+    sleepInhibited: Stream.fromQueue(inhibitors),
+  });
+  const watch = yield* Queue.take(idle.watches);
+
+  yield* Queue.offer(watch.events, "idled");
+  expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(40));
+
+  yield* TestClock.adjust("12 minutes");
+  expect(idle.locks()).toBe(1);
+
+  return { ...idle, inhibitors, watch };
+});
+
+it.effect("waits for a sleep inhibitor to go, then a minute more, before suspending", () =>
+  Effect.gen(function* () {
+    const idle = yield* idleUntilSuspend(true);
+
+    yield* TestClock.adjust("1 hour");
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+
+    yield* Queue.offer(idle.inhibitors, false);
+    yield* TestClock.adjust("59 seconds");
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+
+    yield* TestClock.adjust("1 second");
+    expect(yield* Queue.take(idle.logindCalls)).toBe("suspend");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts the minute over when a sleep inhibitor comes back during it", () =>
+  Effect.gen(function* () {
+    const idle = yield* idleUntilSuspend(true);
+
+    yield* Queue.offer(idle.inhibitors, false);
+    yield* TestClock.adjust("30 seconds");
+    yield* Queue.offer(idle.inhibitors, true);
+    yield* TestClock.adjust("1 hour");
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+
+    yield* Queue.offer(idle.inhibitors, false);
+    yield* TestClock.adjust("59 seconds");
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+
+    yield* TestClock.adjust("1 second");
+    expect(yield* Queue.take(idle.logindCalls)).toBe("suspend");
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("input while waiting on a sleep inhibitor stops suspending and restores brightness", () =>
+  Effect.gen(function* () {
+    const idle = yield* idleUntilSuspend(true);
+
+    yield* Queue.offer(idle.inhibitors, false);
+    yield* TestClock.adjust("30 seconds");
+    yield* Queue.offer(idle.watch.events, "resumed");
+    expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(150));
+
+    yield* TestClock.adjust("1 hour");
+    expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "plugging in while waiting on a sleep inhibitor stops suspending and restores brightness",
+  () =>
+    Effect.gen(function* () {
+      const idle = yield* idleUntilSuspend(true);
+
+      yield* Queue.offer(idle.powerSource, false);
+      expect(yield* Queue.take(idle.logindCalls)).toEqual(backlight(150));
+
+      yield* Queue.offer(idle.inhibitors, false);
+      yield* TestClock.adjust("1 hour");
+      expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+    }).pipe(Effect.provide(NodeServices.layer)),
 );

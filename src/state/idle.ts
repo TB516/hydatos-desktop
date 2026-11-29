@@ -9,6 +9,8 @@ import { SessionLock } from "../services/session-lock.ts";
 import { shellRuntime } from "./runtime.ts";
 
 const DIM_FRACTION = 0.2;
+/** How long suspending waits after the last `sleep` inhibitor goes, for its app to settle. */
+const SLEEP_INHIBITOR_GRACE = Duration.minutes(1);
 
 /** When each idle step happens, counted from the user's last input. */
 export type IdleProfile = {
@@ -47,7 +49,8 @@ export const defaultIdleSettings: IdleSettings = {
 /**
  * Dims, locks, turns the screens off and suspends as the user stays idle, with the profile for
  * the current power source. Input puts the brightness back, and so does switching between AC
- * and battery, which also starts the idle time over. Runs until interrupted.
+ * and battery, which also starts the idle time over. Suspending waits for logind's `sleep`
+ * inhibitors to go, then for a grace period. Runs until interrupted.
  */
 export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
   const idleMonitor = yield* IdleMonitor;
@@ -72,6 +75,25 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
     Effect.catchTag("PlatformError", (error) =>
       Effect.logWarning("The screen off command failed to run", Cause.fail(error)),
     ),
+  );
+
+  // Done right away when nothing inhibits sleep. Otherwise waits for the inhibitors to go, then
+  // for the grace period, and starts that over if one comes back during it. A stream that ends,
+  // such as a stub's `Stream.empty`, also finishes `runHead`, so suspend goes ahead.
+  const sleepAllowed = logind.sleepInhibited.pipe(
+    Stream.zipWithIndex,
+    Stream.switchMap(([inhibited, index]) => {
+      if (inhibited) {
+        return Stream.empty;
+      }
+
+      if (index === 0) {
+        return Stream.succeed(undefined);
+      }
+
+      return Stream.fromEffect(Effect.sleep(SLEEP_INHIBITOR_GRACE));
+    }),
+    Stream.runHead,
   );
 
   // Starts once the compositor reports the user idle for `dimAfter`, and runs until the user is
@@ -111,6 +133,7 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
 
       if (profile.suspendAfter !== null) {
         yield* Effect.sleep(Duration.subtract(profile.suspendAfter, profile.lockAfter));
+        yield* sleepAllowed;
         yield* logind.suspend.pipe(
           Effect.catchTag("LogindCallFailed", (error) =>
             Effect.logWarning("Suspending failed", Cause.fail(error)),

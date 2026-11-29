@@ -58,9 +58,9 @@ function waylandSocketPath(): string | null {
 }
 
 /**
- * Opens a Wayland connection for the current scope and asks for one idle notification on the
- * first seat. Returns the stream of its events. Closing the connection when the scope closes
- * destroys its objects on the compositor's side.
+ * Opens a Wayland connection for the current scope and returns a stream that asks for one idle
+ * notification on the first seat, then emits its events. Closing the connection when the scope
+ * closes destroys its objects on the compositor's side, and ends the stream without an error.
  */
 const openIdleNotification = Effect.fnUntraced(function* (timeout: Duration.Duration) {
   const socketPath = waylandSocketPath();
@@ -72,6 +72,16 @@ const openIdleNotification = Effect.fnUntraced(function* (timeout: Duration.Dura
   const socket = yield* NodeSocket.makeNet({ path: socketPath, openTimeout: "2 seconds" });
   const pull = yield* Socket.readerBytes(socket);
   const writer = yield* socket.writer;
+
+  // Added after the reader, so it runs before the reader's own finalizer, which fails a read still
+  // waiting in another fiber with a close error, as when `Stream.switchMap` swaps the watch. Any
+  // error from then on only means the watch is stopping.
+  let closing = false;
+  yield* Effect.addFinalizer(() =>
+    Effect.sync(() => {
+      closing = true;
+    }),
+  );
 
   const send = (objectId: number, opcode: number, args: ReadonlyArray<WaylandArg> = []) =>
     writer.write(encodeMessage(objectId, opcode, args));
@@ -114,56 +124,59 @@ const openIdleNotification = Effect.fnUntraced(function* (timeout: Duration.Dura
       return message;
     });
 
-  // List the globals, then a sync round trip marks the end of the initial list.
-  yield* send(DISPLAY_ID, DISPLAY_GET_REGISTRY, [REGISTRY_ID]);
-  yield* send(DISPLAY_ID, DISPLAY_SYNC, [SYNC_CALLBACK_ID]);
+  // Asks for the idle notification.
+  const subscribe = Effect.gen(function* () {
+    // List the globals, then a sync round trip marks the end of the initial list.
+    yield* send(DISPLAY_ID, DISPLAY_GET_REGISTRY, [REGISTRY_ID]);
+    yield* send(DISPLAY_ID, DISPLAY_SYNC, [SYNC_CALLBACK_ID]);
 
-  const globals = new Map<string, number>();
+    const globals = new Map<string, number>();
 
-  while (true) {
-    const message = yield* nextMessage;
+    while (true) {
+      const message = yield* nextMessage;
 
-    if (message.objectId === SYNC_CALLBACK_ID) {
-      break;
-    }
+      if (message.objectId === SYNC_CALLBACK_ID) {
+        break;
+      }
 
-    if (message.objectId === REGISTRY_ID && message.opcode === REGISTRY_GLOBAL_EVENT) {
-      const args = readArgs(message.args);
-      const name = args.uint();
-      const interfaceName = args.string();
+      if (message.objectId === REGISTRY_ID && message.opcode === REGISTRY_GLOBAL_EVENT) {
+        const args = readArgs(message.args);
+        const name = args.uint();
+        const interfaceName = args.string();
 
-      // The first seat stands in for the user, as in other idle daemons.
-      if (!globals.has(interfaceName)) {
-        globals.set(interfaceName, name);
+        // The first seat stands in for the user, as in other idle daemons.
+        if (!globals.has(interfaceName)) {
+          globals.set(interfaceName, name);
+        }
       }
     }
-  }
 
-  const seatName = globals.get("wl_seat");
-  const notifierName = globals.get("ext_idle_notifier_v1");
+    const seatName = globals.get("wl_seat");
+    const notifierName = globals.get("ext_idle_notifier_v1");
 
-  if (seatName === undefined || notifierName === undefined) {
-    return yield* new IdleMonitorUnavailable({
-      message: "The compositor doesn't support ext-idle-notify-v1",
-    });
-  }
+    if (seatName === undefined || notifierName === undefined) {
+      return yield* new IdleMonitorUnavailable({
+        message: "The compositor doesn't support ext-idle-notify-v1",
+      });
+    }
 
-  // Version 1 has everything used here. Its `get_idle_notification`, unlike
-  // `get_input_idle_notification`, waits while an app such as a video player inhibits idle.
-  yield* send(REGISTRY_ID, REGISTRY_BIND, [seatName, "wl_seat", 1, SEAT_ID]);
-  yield* send(REGISTRY_ID, REGISTRY_BIND, [
-    notifierName,
-    "ext_idle_notifier_v1",
-    1,
-    IDLE_NOTIFIER_ID,
-  ]);
-  yield* send(IDLE_NOTIFIER_ID, IDLE_NOTIFIER_GET_IDLE_NOTIFICATION, [
-    IDLE_NOTIFICATION_ID,
-    Duration.toMillis(timeout),
-    SEAT_ID,
-  ]);
+    // Version 1 has everything used here. Its `get_idle_notification`, unlike
+    // `get_input_idle_notification`, waits while an app such as a video player inhibits idle.
+    yield* send(REGISTRY_ID, REGISTRY_BIND, [seatName, "wl_seat", 1, SEAT_ID]);
+    yield* send(REGISTRY_ID, REGISTRY_BIND, [
+      notifierName,
+      "ext_idle_notifier_v1",
+      1,
+      IDLE_NOTIFIER_ID,
+    ]);
+    yield* send(IDLE_NOTIFIER_ID, IDLE_NOTIFIER_GET_IDLE_NOTIFICATION, [
+      IDLE_NOTIFICATION_ID,
+      Duration.toMillis(timeout),
+      SEAT_ID,
+    ]);
+  });
 
-  return Stream.fromEffectRepeat(
+  const events = Stream.fromEffectRepeat(
     Effect.gen(function* () {
       while (true) {
         const message = yield* nextMessage;
@@ -175,6 +188,11 @@ const openIdleNotification = Effect.fnUntraced(function* (timeout: Duration.Dura
         }
       }
     }),
+  );
+
+  return Stream.fromEffectDrain(subscribe).pipe(
+    Stream.concat(events),
+    Stream.catch((error) => (closing ? Stream.empty : Stream.fail(error))),
   );
 });
 

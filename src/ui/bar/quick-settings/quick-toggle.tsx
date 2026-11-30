@@ -4,7 +4,7 @@ import { GtkBox, GtkButton, GtkImage } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { theme } from "../../theme.ts";
 import { FittedLabel } from "../../components/fitted-label.tsx";
-import { dimmed } from "./drawer.tsx";
+import { DimmableControl } from "./drawer.tsx";
 
 /**
  * What every quick toggle provides, so the panel can lay out any of them in its grid. A tile's
@@ -43,7 +43,6 @@ const pill = css`
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
   transition:
-    opacity 200ms,
     background-color 150ms,
     color 150ms;
 
@@ -101,13 +100,15 @@ const tileSubtitle = css`
 
 /**
  * A quick toggle pill: the left part turns the feature on or off, the arrow opens its drawer. A
- * tile without a drawer has no arrow. It fades while another control's drawer is open.
+ * tile without a drawer has no arrow. It fades while another control's drawer is open, and a click
+ * on it then closes that drawer.
  */
 export function QuickToggle(props: {
   tile: QuickToggleTile;
   expanded: boolean;
   dimmed: boolean;
   onToggleDrawer: () => void;
+  onCloseDrawer: () => void;
 }) {
   const { tile } = props;
 
@@ -122,34 +123,35 @@ export function QuickToggle(props: {
   };
 
   return (
-    <GtkBox
-      cssClasses={cx(
-        "hydatos-quick-toggle",
-        pill,
-        tile.active && "active",
-        tile.active && activePill,
-        props.dimmed && dimmed,
-      )}
-    >
-      <GtkButton hexpand accessibleLabel={tile.label} onClicked={tile.onToggle ?? toggleDrawer}>
-        <GtkBox spacing={10}>
-          <GtkImage iconName={tile.iconName} />
-          {/* Fitted, so a long subtitle can't widen the row of two equal tiles, and the panel. */}
-          <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} hexpand>
-            <FittedLabel label={tile.label} cssClasses={[tileTitle]} />
-            {tile.subtitle !== null && (
-              <FittedLabel label={tile.subtitle} cssClasses={[tileSubtitle]} />
-            )}
+    <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
+      <GtkBox
+        cssClasses={cx(
+          "hydatos-quick-toggle",
+          pill,
+          tile.active && "active",
+          tile.active && activePill,
+        )}
+      >
+        <GtkButton hexpand accessibleLabel={tile.label} onClicked={tile.onToggle ?? toggleDrawer}>
+          <GtkBox spacing={10}>
+            <GtkImage iconName={tile.iconName} />
+            {/* Fitted, so a long subtitle can't widen the row of two equal tiles, and the panel. */}
+            <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} hexpand>
+              <FittedLabel label={tile.label} cssClasses={[tileTitle]} />
+              {tile.subtitle !== null && (
+                <FittedLabel label={tile.subtitle} cssClasses={[tileSubtitle]} />
+              )}
+            </GtkBox>
           </GtkBox>
-        </GtkBox>
-      </GtkButton>
-      {hasDrawer && (
-        <GtkButton
-          iconName="go-next-symbolic"
-          accessibleLabel={`${tile.label} menu`}
-          onClicked={toggleDrawer}
-        />
-      )}
-    </GtkBox>
+        </GtkButton>
+        {hasDrawer && (
+          <GtkButton
+            iconName="go-next-symbolic"
+            accessibleLabel={`${tile.label} menu`}
+            onClicked={toggleDrawer}
+          />
+        )}
+      </GtkBox>
+    </DimmableControl>
   );
 }

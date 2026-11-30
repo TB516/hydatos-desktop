@@ -1,5 +1,5 @@
 import { useAtom, useAtomSet, useAtomValue } from "@effect/atom-react";
-import { css, cx } from "@gtkx/css";
+import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkAdjustment, GtkBox, GtkButton, GtkImage, GtkScale } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -17,7 +17,7 @@ import {
   toggleSpeakerMute,
 } from "../../../state/audio.ts";
 import { brightnessLevel, setBrightnessLevel } from "../../../state/brightness.ts";
-import { Drawer, DrawerRow, dimmed } from "./drawer.tsx";
+import { DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
 
 const iconButton = css`
   min-width: 34px;
@@ -30,20 +30,16 @@ const sliderIcon = css`
   min-width: 34px;
 `;
 
-// Animates dimming both ways, so a slider brightens back as smoothly as it fades.
-const sliderRow = css`
-  transition: opacity 200ms;
-`;
-
 /**
  * The speaker volume slider, with a mute button and, when there's more than one output, an arrow
  * that opens the output picker below it. Hidden without a speaker. Fades while another control's
- * drawer is open.
+ * drawer is open, and a click or drag on it then closes that drawer.
  */
 export function VolumeSlider(props: {
   outputsOpen: boolean;
   dimmed: boolean;
   onToggleOutputs: () => void;
+  onCloseDrawer: () => void;
 }) {
   const result = useAtomValue(audioState);
   const [volumeChange, setVolume] = useAtom(setSpeakerVolume);
@@ -70,6 +66,7 @@ export function VolumeSlider(props: {
       onChangeVolume={setVolume}
       onPick={setOutput}
       onTogglePicker={props.onToggleOutputs}
+      onCloseDrawer={props.onCloseDrawer}
     />
   );
 }
@@ -77,12 +74,13 @@ export function VolumeSlider(props: {
 /**
  * The microphone volume slider, the speaker slider's twin, with the input picker below it. Shown
  * whenever there's a microphone, not only while an app records. Fades while another control's
- * drawer is open.
+ * drawer is open, like the speaker slider.
  */
 export function MicrophoneSlider(props: {
   inputsOpen: boolean;
   dimmed: boolean;
   onToggleInputs: () => void;
+  onCloseDrawer: () => void;
 }) {
   const result = useAtomValue(audioState);
   const [volumeChange, setVolume] = useAtom(setMicVolume);
@@ -109,6 +107,7 @@ export function MicrophoneSlider(props: {
       onChangeVolume={setVolume}
       onPick={setInput}
       onTogglePicker={props.onToggleInputs}
+      onCloseDrawer={props.onCloseDrawer}
     />
   );
 }
@@ -132,34 +131,37 @@ function AudioDeviceSlider(props: {
   onChangeVolume: (volume: number) => void;
   onPick: (id: number) => void;
   onTogglePicker: () => void;
+  onCloseDrawer: () => void;
 }) {
   const { device, devices } = props;
 
   return (
     <>
-      <GtkBox spacing={6} marginTop={12} cssClasses={cx(sliderRow, props.dimmed && dimmed)}>
-        <GtkButton
-          iconName={props.iconName}
-          accessibleLabel={props.muteLabel}
-          cssClasses={["flat", iconButton]}
-          onClicked={props.onToggleMute}
-        />
-        <LevelSlider
-          label={props.label}
-          // GNOME's slider drops to empty while muted, and stops at 100%.
-          value={device.muted ? 0 : Math.min(1, device.volume)}
-          changing={props.changing}
-          onChange={props.onChangeVolume}
-        />
-        {devices.length > 1 && (
+      <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
+        <GtkBox spacing={6} marginTop={12}>
           <GtkButton
-            iconName="go-next-symbolic"
-            accessibleLabel={props.pickerTitle}
+            iconName={props.iconName}
+            accessibleLabel={props.muteLabel}
             cssClasses={["flat", iconButton]}
-            onClicked={props.onTogglePicker}
+            onClicked={props.onToggleMute}
           />
-        )}
-      </GtkBox>
+          <LevelSlider
+            label={props.label}
+            // GNOME's slider drops to empty while muted, and stops at 100%.
+            value={device.muted ? 0 : Math.min(1, device.volume)}
+            changing={props.changing}
+            onChange={props.onChangeVolume}
+          />
+          {devices.length > 1 && (
+            <GtkButton
+              iconName="go-next-symbolic"
+              accessibleLabel={props.pickerTitle}
+              cssClasses={["flat", iconButton]}
+              onClicked={props.onTogglePicker}
+            />
+          )}
+        </GtkBox>
+      </DimmableControl>
       <Drawer
         open={props.pickerOpen}
         title={props.pickerTitle}
@@ -182,9 +184,9 @@ function AudioDeviceSlider(props: {
 
 /**
  * The screen brightness slider. Hidden on machines without a backlight, like most desktops. Fades
- * while a drawer is open.
+ * while a drawer is open, and a click or drag on it then closes that drawer.
  */
-export function BrightnessSlider(props: { dimmed: boolean }) {
+export function BrightnessSlider(props: { dimmed: boolean; onCloseDrawer: () => void }) {
   const result = useAtomValue(brightnessLevel);
   const [levelChange, setLevel] = useAtom(setBrightnessLevel);
   const level = AsyncResult.getOrElse(result, () => null);
@@ -194,16 +196,18 @@ export function BrightnessSlider(props: { dimmed: boolean }) {
   }
 
   return (
-    <GtkBox spacing={6} marginTop={12} cssClasses={cx(sliderRow, props.dimmed && dimmed)}>
-      <GtkImage iconName="display-brightness-symbolic" cssClasses={[sliderIcon]} />
-      <LevelSlider
-        label="Brightness"
-        value={level}
-        // The level is read again after each change, so it stays stale until that's done too.
-        changing={levelChange.waiting || result.waiting}
-        onChange={setLevel}
-      />
-    </GtkBox>
+    <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
+      <GtkBox spacing={6} marginTop={12}>
+        <GtkImage iconName="display-brightness-symbolic" cssClasses={[sliderIcon]} />
+        <LevelSlider
+          label="Brightness"
+          value={level}
+          // The level is read again after each change, so it stays stale until that's done too.
+          changing={levelChange.waiting || result.waiting}
+          onChange={setLevel}
+        />
+      </GtkBox>
+    </DimmableControl>
   );
 }
 

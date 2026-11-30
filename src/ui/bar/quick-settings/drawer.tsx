@@ -1,6 +1,6 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkGestureClick, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
@@ -87,14 +87,48 @@ const message = css`
   color: ${theme.dimFg};
 `;
 
-/**
- * Fades a control while another control's drawer is open, so the open drawer stands out, like
- * GNOME's. A control's own style sets `transition: opacity`, rather than this, so it brightens back
- * as smoothly as it fades.
- */
-export const dimmed = css`
+// Animates dimming both ways, so a control brightens back as smoothly as it fades.
+const dimmable = css`
+  transition: opacity 200ms;
+`;
+
+const dimmed = css`
   opacity: 0.65;
 `;
+
+/**
+ * Holds a control that fades while another control's drawer is open, so the open drawer stands
+ * out, like GNOME's. As in GNOME, the faded control can't be used then: a click or drag on it only
+ * closes the open drawer, so trying to close it can't lock the screen or change the volume by
+ * accident, and Tab skips it.
+ */
+export function DimmableControl(props: {
+  dimmed: boolean;
+  onCloseDrawer: () => void;
+  children: ReactNode;
+}) {
+  return (
+    <GtkBox
+      canFocus={!props.dimmed}
+      cssClasses={cx(dimmable, props.dimmed && dimmed)}
+      controllers={[
+        <GtkGestureClick
+          key="close-drawer"
+          button={0}
+          onPressed={(_nPress, _x, _y, gesture) => {
+            if (props.dimmed) {
+              gesture.setState(Gtk.EventSequenceState.CLAIMED);
+              props.onCloseDrawer();
+            }
+          }}
+        />,
+      ]}
+    >
+      {/* While faded, GTK's pointer passes through the control and lands on the box above. */}
+      <GtkBox canTarget={!props.dimmed}>{props.children}</GtkBox>
+    </GtkBox>
+  );
+}
 
 /**
  * A card that slides open below its row in Quick Settings, with a round icon badge and a title

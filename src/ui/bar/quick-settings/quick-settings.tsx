@@ -19,7 +19,7 @@ import { theme } from "../../theme.ts";
 import { BatteryCapsule, BatteryRows, batteryDevices } from "./batteries.tsx";
 import { useBluetoothToggle } from "./bluetooth.tsx";
 import { useDarkStyleToggle } from "./dark-style.tsx";
-import { Drawer, DrawerRow, dimmed } from "./drawer.tsx";
+import { DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
 import { useKeepAwakeToggle } from "./keep-awake.tsx";
 import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
 import { useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
@@ -39,7 +39,6 @@ const pillShape = css`
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
   transition:
-    opacity 200ms,
     background-color 150ms,
     color 150ms;
 
@@ -195,7 +194,7 @@ function QuickSettingsPanel(props: {
   }, [drawerGone, onCloseDrawer]);
 
   const anyDrawerOpen = openDrawer !== null;
-  // Fades every control but the one whose drawer is open.
+  // Fades every control but the one whose drawer is open, and turns a click on one into closing it.
   const dimmedUnlessOpen = (id: string) => anyDrawerOpen && openDrawer !== id;
 
   const confirmPower = (action: ConfirmablePowerAction) => {
@@ -207,41 +206,38 @@ function QuickSettingsPanel(props: {
     <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={PANEL_WIDTH} cssClasses={[panel]}>
       <GtkBox spacing={8}>
         {batteries.length > 0 ? (
-          <BatteryCapsule
-            devices={batteries}
-            cssClasses={cx(
-              pillShape,
-              openDrawer === "batteries" && openButton,
-              dimmedUnlessOpen("batteries") && dimmed,
-            )}
-            onClicked={() => props.onToggleDrawer("batteries")}
-          />
+          <DimmableControl dimmed={dimmedUnlessOpen("batteries")} onCloseDrawer={onCloseDrawer}>
+            <BatteryCapsule
+              devices={batteries}
+              cssClasses={cx(pillShape, openDrawer === "batteries" && openButton)}
+              onClicked={() => props.onToggleDrawer("batteries")}
+            />
+          </DimmableControl>
         ) : (
           // Keeps Lock and Power at the right.
           <GtkBox hexpand />
         )}
-        <GtkButton
-          iconName="system-lock-screen-symbolic"
-          tooltipText="Lock"
-          accessibleLabel="Lock"
-          cssClasses={cx(pillShape, circleButton, anyDrawerOpen && dimmed)}
-          onClicked={() => {
-            props.onClose();
-            lock();
-          }}
-        />
-        <GtkButton
-          iconName="system-shutdown-symbolic"
-          tooltipText="Power"
-          accessibleLabel="Power"
-          cssClasses={cx(
-            pillShape,
-            circleButton,
-            openDrawer === "power" && openButton,
-            dimmedUnlessOpen("power") && dimmed,
-          )}
-          onClicked={() => props.onToggleDrawer("power")}
-        />
+        <DimmableControl dimmed={anyDrawerOpen} onCloseDrawer={onCloseDrawer}>
+          <GtkButton
+            iconName="system-lock-screen-symbolic"
+            tooltipText="Lock"
+            accessibleLabel="Lock"
+            cssClasses={cx(pillShape, circleButton)}
+            onClicked={() => {
+              props.onClose();
+              lock();
+            }}
+          />
+        </DimmableControl>
+        <DimmableControl dimmed={dimmedUnlessOpen("power")} onCloseDrawer={onCloseDrawer}>
+          <GtkButton
+            iconName="system-shutdown-symbolic"
+            tooltipText="Power"
+            accessibleLabel="Power"
+            cssClasses={cx(pillShape, circleButton, openDrawer === "power" && openButton)}
+            onClicked={() => props.onToggleDrawer("power")}
+          />
+        </DimmableControl>
       </GtkBox>
       <Drawer
         open={openDrawer === "batteries"}
@@ -274,13 +270,15 @@ function QuickSettingsPanel(props: {
         outputsOpen={openDrawer === "audio-output"}
         dimmed={dimmedUnlessOpen("audio-output")}
         onToggleOutputs={() => props.onToggleDrawer("audio-output")}
+        onCloseDrawer={onCloseDrawer}
       />
       <MicrophoneSlider
         inputsOpen={openDrawer === "audio-input"}
         dimmed={dimmedUnlessOpen("audio-input")}
         onToggleInputs={() => props.onToggleDrawer("audio-input")}
+        onCloseDrawer={onCloseDrawer}
       />
-      <BrightnessSlider dimmed={anyDrawerOpen} />
+      <BrightnessSlider dimmed={anyDrawerOpen} onCloseDrawer={onCloseDrawer} />
 
       {pairs(tiles).map((row) => (
         <Fragment key={row.map((tile) => tile.id).join(" ")}>
@@ -292,6 +290,7 @@ function QuickSettingsPanel(props: {
                 expanded={openDrawer === tile.id}
                 dimmed={dimmedUnlessOpen(tile.id)}
                 onToggleDrawer={() => props.onToggleDrawer(tile.id)}
+                onCloseDrawer={onCloseDrawer}
               />
             ))}
             {/* Keeps a lone tile at half width. */}

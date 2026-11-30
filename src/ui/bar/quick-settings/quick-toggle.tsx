@@ -108,7 +108,6 @@ export function QuickToggle(props: {
   expanded: boolean;
   dimmed: boolean;
   onToggleDrawer: () => void;
-  onCloseDrawer: () => void;
 }) {
   const { tile } = props;
 
@@ -123,7 +122,7 @@ export function QuickToggle(props: {
   };
 
   return (
-    <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
+    <DimmableControl dimmed={props.dimmed}>
       <GtkBox
         cssClasses={cx(
           "hydatos-quick-toggle",

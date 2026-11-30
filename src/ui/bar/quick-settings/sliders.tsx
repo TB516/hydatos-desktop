@@ -39,7 +39,6 @@ export function VolumeSlider(props: {
   outputsOpen: boolean;
   dimmed: boolean;
   onToggleOutputs: () => void;
-  onCloseDrawer: () => void;
 }) {
   const result = useAtomValue(audioState);
   const [volumeChange, setVolume] = useAtom(setSpeakerVolume);
@@ -66,7 +65,6 @@ export function VolumeSlider(props: {
       onChangeVolume={setVolume}
       onPick={setOutput}
       onTogglePicker={props.onToggleOutputs}
-      onCloseDrawer={props.onCloseDrawer}
     />
   );
 }
@@ -80,7 +78,6 @@ export function MicrophoneSlider(props: {
   inputsOpen: boolean;
   dimmed: boolean;
   onToggleInputs: () => void;
-  onCloseDrawer: () => void;
 }) {
   const result = useAtomValue(audioState);
   const [volumeChange, setVolume] = useAtom(setMicVolume);
@@ -107,7 +104,6 @@ export function MicrophoneSlider(props: {
       onChangeVolume={setVolume}
       onPick={setInput}
       onTogglePicker={props.onToggleInputs}
-      onCloseDrawer={props.onCloseDrawer}
     />
   );
 }
@@ -131,14 +127,13 @@ function AudioDeviceSlider(props: {
   onChangeVolume: (volume: number) => void;
   onPick: (id: number) => void;
   onTogglePicker: () => void;
-  onCloseDrawer: () => void;
 }) {
   const { device, devices } = props;
 
   return (
     <>
-      <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
-        <GtkBox spacing={6} marginTop={12}>
+      <DimmableControl dimmed={props.dimmed} marginTop={12}>
+        <GtkBox spacing={6}>
           <GtkButton
             iconName={props.iconName}
             accessibleLabel={props.muteLabel}
@@ -186,7 +181,7 @@ function AudioDeviceSlider(props: {
  * The screen brightness slider. Hidden on machines without a backlight, like most desktops. Fades
  * while a drawer is open, and a click or drag on it then closes that drawer.
  */
-export function BrightnessSlider(props: { dimmed: boolean; onCloseDrawer: () => void }) {
+export function BrightnessSlider(props: { dimmed: boolean }) {
   const result = useAtomValue(brightnessLevel);
   const [levelChange, setLevel] = useAtom(setBrightnessLevel);
   const level = AsyncResult.getOrElse(result, () => null);
@@ -196,8 +191,8 @@ export function BrightnessSlider(props: { dimmed: boolean; onCloseDrawer: () => 
   }
 
   return (
-    <DimmableControl dimmed={props.dimmed} onCloseDrawer={props.onCloseDrawer}>
-      <GtkBox spacing={6} marginTop={12}>
+    <DimmableControl dimmed={props.dimmed} marginTop={12}>
+      <GtkBox spacing={6}>
         <GtkImage iconName="display-brightness-symbolic" cssClasses={[sliderIcon]} />
         <LevelSlider
           label="Brightness"

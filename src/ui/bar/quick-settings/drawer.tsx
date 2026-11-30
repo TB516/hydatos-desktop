@@ -1,6 +1,6 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkButton, GtkGestureClick, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
@@ -96,38 +96,54 @@ const dimmed = css`
   opacity: 0.65;
 `;
 
+// Marks active (non-dimmed) controls and any open drawer — the parts of Quick Settings where a
+// press leaves the open drawer alone. It's internal, so it leaves out the `hydatos-` prefix.
+const inUse = "drawer-in-use";
+
 /**
  * Holds a control that fades while another control's drawer is open, so the open drawer stands
- * out, like GNOME's. As in GNOME, the faded control can't be used then: a click or drag on it only
- * closes the open drawer, so trying to close it can't lock the screen or change the volume by
- * accident, and Tab skips it.
+ * out, like GNOME's. As in GNOME, the faded control can't be used then: GTK's pointer passes
+ * through it, so a click or drag on it only closes the open drawer (see `closesDrawer`), and it
+ * can't lock the screen or change the volume by accident. Tab skips it too.
  */
 export function DimmableControl(props: {
   dimmed: boolean;
-  onCloseDrawer: () => void;
+  marginTop?: number;
   children: ReactNode;
 }) {
   return (
     <GtkBox
+      marginTop={props.marginTop}
       canFocus={!props.dimmed}
-      cssClasses={cx(dimmable, props.dimmed && dimmed)}
-      controllers={[
-        <GtkGestureClick
-          key="close-drawer"
-          button={0}
-          onPressed={(_nPress, _x, _y, gesture) => {
-            if (props.dimmed) {
-              gesture.setState(Gtk.EventSequenceState.CLAIMED);
-              props.onCloseDrawer();
-            }
-          }}
-        />,
-      ]}
+      cssClasses={cx(dimmable, props.dimmed ? dimmed : inUse)}
     >
-      {/* While faded, GTK's pointer passes through the control and lands on the box above. */}
       <GtkBox canTarget={!props.dimmed}>{props.children}</GtkBox>
     </GtkBox>
   );
+}
+
+/**
+ * Whether a press on `target`, which GTK picked inside the Quick Settings popover `popover`, closes
+ * the open drawer: it lands in the panel, on empty space, its padding or a faded control, rather
+ * than on the open drawer, the control that owns it, or outside the panel's card, where the
+ * popover's own closing takes over.
+ */
+export function closesDrawer(target: Gtk.Widget | null, popover: Gtk.Widget): boolean {
+  if (target === popover) {
+    return false;
+  }
+
+  for (let widget: Gtk.Widget | null = target; widget !== null; widget = widget.getParent()) {
+    if (widget === popover) {
+      return true;
+    }
+
+    if (widget.hasCssClass(inUse)) {
+      return false;
+    }
+  }
+
+  return false;
 }
 
 /**
@@ -145,10 +161,11 @@ export function Drawer(props: {
   return (
     <GtkRevealer
       revealChild={props.open}
+      canTarget={props.open}
       transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
       transitionDuration={220}
       overflow={Gtk.Overflow.HIDDEN}
-      cssClasses={cx("hydatos-quick-settings-drawer", card, !props.open && closedCard)}
+      cssClasses={cx("hydatos-quick-settings-drawer", card, props.open ? inUse : closedCard)}
     >
       <GtkBox
         orientation={Gtk.Orientation.VERTICAL}

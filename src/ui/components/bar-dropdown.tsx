@@ -52,13 +52,15 @@ const panel = css`
  * class for user stylesheets, such as `hydatos-command-menu`.
  *
  * Inside a menu button, the button opens and closes it. Anywhere else, `open` does, and
- * `onClosed` runs when it closes itself, on Escape or a click outside it.
+ * `onClosed` runs when it closes itself, on Escape or a click outside it. `controllers` are added to
+ * the popover itself, so they also see presses on the card's padding around `children`.
  */
 export function BarDropdown(props: {
   size: "menu" | "panel";
   name: string;
   open?: boolean;
   onClosed?: () => void;
+  controllers?: ReactNode;
   children: ReactNode;
 }) {
   const [isMapped, setIsMapped] = useState(false);
@@ -68,6 +70,7 @@ export function BarDropdown(props: {
       hasArrow={false}
       visible={props.open}
       onClosed={props.onClosed}
+      controllers={props.controllers}
       onMap={() => setIsMapped(true)}
       onUnmap={() => setIsMapped(false)}
       cssClasses={cx(

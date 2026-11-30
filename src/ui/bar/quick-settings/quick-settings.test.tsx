@@ -544,6 +544,24 @@ test("a click or drag on a faded control only closes the open drawer", async () 
   expect(controls.setVolume).not.toHaveBeenCalled();
 });
 
+test("a click on empty space in the panel closes the open drawer, but not one inside it", async () => {
+  await renderQuickSettings(desktop);
+  await openPanel();
+
+  await userEvent.click(await button("Power"));
+  expect(await button("Suspend")).toBeVisible();
+  await userEvent.click(await screen.findByText("Power Off"));
+  expect(await button("Suspend")).toBeVisible();
+
+  // The blank space that keeps Lock and Power at the right, on a machine without batteries.
+  const spacer = (await button("Lock")).getParent()?.getParent()?.getPrevSibling();
+  if (!(spacer instanceof Gtk.Box)) {
+    throw new Error("Expected the spacer left of Lock");
+  }
+  await userEvent.click(spacer);
+  await expectGone("Suspend");
+});
+
 test("keeps the control whose drawer is open in use", async () => {
   const controls = await renderQuickSettings(laptop);
   await openPanel();

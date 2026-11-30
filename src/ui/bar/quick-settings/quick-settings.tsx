@@ -1,7 +1,15 @@
 import { useAtomRefresh, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton, GtkSeparator } from "@gtkx/jsx/gtk";
+import {
+  GtkBox,
+  GtkButton,
+  GtkGestureClick,
+  GtkImage,
+  GtkLabel,
+  GtkMenuButton,
+  GtkSeparator,
+} from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Fragment, useEffect, useState } from "react";
 import { type AudioState, audioState, speakerOsd } from "../../../state/audio.ts";
@@ -19,7 +27,7 @@ import { theme } from "../../theme.ts";
 import { BatteryCapsule, BatteryRows, batteryDevices } from "./batteries.tsx";
 import { useBluetoothToggle } from "./bluetooth.tsx";
 import { useDarkStyleToggle } from "./dark-style.tsx";
-import { DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
+import { closesDrawer, DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
 import { useKeepAwakeToggle } from "./keep-awake.tsx";
 import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
 import { useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
@@ -111,7 +119,25 @@ export function QuickSettings() {
       active={isOpen}
       onNotifyActive={setOpen}
       popover={
-        <BarDropdown size="panel" name="hydatos-quick-settings">
+        <BarDropdown
+          size="panel"
+          name="hydatos-quick-settings"
+          controllers={
+            <GtkGestureClick
+              button={0}
+              onPressed={(_nPress, x, y, gesture) => {
+                const popover = gesture.getWidget();
+
+                if (
+                  popover !== null &&
+                  closesDrawer(popover.pick(x, y, Gtk.PickFlags.DEFAULT), popover)
+                ) {
+                  setOpenDrawer(null);
+                }
+              }}
+            />
+          }
+        >
           <QuickSettingsPanel
             openDrawer={openDrawer}
             onToggleDrawer={(id) => setOpenDrawer((current) => (current === id ? null : id))}
@@ -194,7 +220,7 @@ function QuickSettingsPanel(props: {
   }, [drawerGone, onCloseDrawer]);
 
   const anyDrawerOpen = openDrawer !== null;
-  // Fades every control but the one whose drawer is open, and turns a click on one into closing it.
+  // Fades every control but the one whose drawer is open.
   const dimmedUnlessOpen = (id: string) => anyDrawerOpen && openDrawer !== id;
 
   const confirmPower = (action: ConfirmablePowerAction) => {
@@ -206,7 +232,7 @@ function QuickSettingsPanel(props: {
     <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={PANEL_WIDTH} cssClasses={[panel]}>
       <GtkBox spacing={8}>
         {batteries.length > 0 ? (
-          <DimmableControl dimmed={dimmedUnlessOpen("batteries")} onCloseDrawer={onCloseDrawer}>
+          <DimmableControl dimmed={dimmedUnlessOpen("batteries")}>
             <BatteryCapsule
               devices={batteries}
               cssClasses={cx(pillShape, openDrawer === "batteries" && openButton)}
@@ -217,7 +243,7 @@ function QuickSettingsPanel(props: {
           // Keeps Lock and Power at the right.
           <GtkBox hexpand />
         )}
-        <DimmableControl dimmed={anyDrawerOpen} onCloseDrawer={onCloseDrawer}>
+        <DimmableControl dimmed={anyDrawerOpen}>
           <GtkButton
             iconName="system-lock-screen-symbolic"
             tooltipText="Lock"
@@ -229,7 +255,7 @@ function QuickSettingsPanel(props: {
             }}
           />
         </DimmableControl>
-        <DimmableControl dimmed={dimmedUnlessOpen("power")} onCloseDrawer={onCloseDrawer}>
+        <DimmableControl dimmed={dimmedUnlessOpen("power")}>
           <GtkButton
             iconName="system-shutdown-symbolic"
             tooltipText="Power"
@@ -270,15 +296,13 @@ function QuickSettingsPanel(props: {
         outputsOpen={openDrawer === "audio-output"}
         dimmed={dimmedUnlessOpen("audio-output")}
         onToggleOutputs={() => props.onToggleDrawer("audio-output")}
-        onCloseDrawer={onCloseDrawer}
       />
       <MicrophoneSlider
         inputsOpen={openDrawer === "audio-input"}
         dimmed={dimmedUnlessOpen("audio-input")}
         onToggleInputs={() => props.onToggleDrawer("audio-input")}
-        onCloseDrawer={onCloseDrawer}
       />
-      <BrightnessSlider dimmed={anyDrawerOpen} onCloseDrawer={onCloseDrawer} />
+      <BrightnessSlider dimmed={anyDrawerOpen} />
 
       {pairs(tiles).map((row) => (
         <Fragment key={row.map((tile) => tile.id).join(" ")}>
@@ -290,7 +314,6 @@ function QuickSettingsPanel(props: {
                 expanded={openDrawer === tile.id}
                 dimmed={dimmedUnlessOpen(tile.id)}
                 onToggleDrawer={() => props.onToggleDrawer(tile.id)}
-                onCloseDrawer={onCloseDrawer}
               />
             ))}
             {/* Keeps a lone tile at half width. */}

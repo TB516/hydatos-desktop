@@ -3,9 +3,20 @@ import { GtkPopover } from "@gtkx/jsx/gtk";
 import { type ReactNode, useState } from "react";
 import { theme } from "../theme.ts";
 
-// A GNOME menu card. Starts invisible while closed so the first frame after map never flashes
-// before the fade begins.
+// A GNOME menu card. Starts invisible while closed so the first frame after map never flashes.
 const card = css`
+  @keyframes hydatos-dropdown-in {
+    from {
+      opacity: 0;
+      transform: translateY(-6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
   & > contents {
     margin-top: 6px;
     padding: 6px;
@@ -18,13 +29,12 @@ const card = css`
   }
 `;
 
-// Fades the card in once mapped, matching GNOME's 150ms popup timing. Removing this class on unmap
-// resets it immediately without a transition, ready for the next open. GTK skips transitions when
-// the system turns animations off.
+// Smooth 160ms glide out from the bar edge (fast start so clicks feel instant, soft settle at the
+// end), without scale blur on text. Removing the class on unmap resets it for the next open.
 const mappedCard = css`
   & > contents {
     opacity: 1;
-    transition: opacity 150ms ease-out;
+    animation: hydatos-dropdown-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
   }
 `;
 

@@ -1,6 +1,6 @@
 import { DateTime } from "effect";
 import { expect, test } from "vitest";
-import { monthWeeks } from "./calendar.ts";
+import { decadeYears, monthWeeks } from "./calendar.ts";
 
 const sundayFirst = { firstDay: 7, weekend: [6, 7] };
 const mondayFirst = { firstDay: 1, weekend: [6, 7] };
@@ -45,4 +45,14 @@ test("marks the days outside the month and the weekend", () => {
     true,
     true,
   ]);
+});
+
+test("pads the decade with a year either side", () => {
+  const years = decadeYears(2026);
+
+  expect(years.map((cell) => cell.year)).toEqual([
+    2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026, 2027, 2028, 2029, 2030,
+  ]);
+  expect(years.filter((cell) => !cell.isInDecade).map((cell) => cell.year)).toEqual([2019, 2030]);
+  expect(decadeYears(2030)[1]?.year).toBe(2030);
 });

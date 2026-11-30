@@ -55,3 +55,24 @@ export function monthWeeks(
 function isoWeekday(date: DateTime.Utc): number {
   return DateTime.toPartsUtc(date).weekDay || 7;
 }
+
+/** The calendar's zoom level: a month of days, a year of months, or a decade of years. */
+export type CalendarView = "days" | "months" | "years";
+
+/** One cell of the years grid. */
+export type CalendarYear = {
+  readonly year: number;
+  readonly isInDecade: boolean;
+};
+
+/**
+ * The years shown for the decade containing `year`: its ten years, padded with one year either
+ * side to fill a 3×4 grid.
+ */
+export function decadeYears(year: number): ReadonlyArray<CalendarYear> {
+  const decadeStart = Math.floor(year / 10) * 10;
+  return Array.from({ length: 12 }, (_, index) => ({
+    year: decadeStart - 1 + index,
+    isInDecade: index > 0 && index < 11,
+  }));
+}

@@ -37,7 +37,7 @@ The app IDs double as the D-Bus names.
 ```
 
 - **Left.** A command menu of your own shortcuts, like the custom-command-menu GNOME extension.
-- **Center.** A 12-hour clock that follows time zone changes without a restart. Clicking it opens a panel with the calendar, notifications, media controls and Do Not Disturb.
+- **Center.** A 12-hour clock that follows time zone changes without a restart. Clicking it opens a panel with the calendar, notifications, media controls and Do Not Disturb. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the battery and connected devices' batteries, the volume, microphone and brightness sliders, network, Bluetooth, power profiles, keyboard backlight, dark style, Keep Awake and the power menu.
 
 By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.

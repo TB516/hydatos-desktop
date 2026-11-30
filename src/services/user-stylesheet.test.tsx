@@ -25,7 +25,14 @@ function colorOf(widget: Gtk.Widget) {
 test("applies theme variables from the user stylesheet, and again when it changes", async () => {
   directory = await mkdtemp(join(tmpdir(), "hydatos-style-"));
   const path = join(directory, "style.css");
-  await render(<MonthCalendar today={DateTime.makeUnsafe({ year: 2026, month: 11, day: 20 })} />);
+  await render(
+    <MonthCalendar
+      today={DateTime.makeUnsafe({ year: 2026, month: 11, day: 20 })}
+      view="days"
+      shownMonth={DateTime.makeUnsafe({ year: 2026, month: 11, day: 1 })}
+      onShow={() => {}}
+    />,
+  );
   // The weekday headings use the dimmed text color.
   const [heading] = screen.getAllByText("M");
   assert(heading);

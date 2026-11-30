@@ -1,19 +1,34 @@
 import { useAtomValue } from "@effect/atom-react";
-import { css } from "@gtkx/css";
+import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkImage, GtkLabel, GtkMenuButton, GtkSeparator } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton, GtkSeparator } from "@gtkx/jsx/gtk";
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../../state/clock.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { theme } from "../../theme.ts";
-import { localDay } from "./calendar.ts";
+import { type CalendarView, localDay } from "./calendar.ts";
 import { MonthCalendar } from "./month-calendar.tsx";
 
 // Same-width digits, so the bar doesn't shift as the minutes change.
 const clockLabel = css`
   font-feature-settings: "tnum";
+`;
+
+// The weekday and date over the calendar. Padded rather than spaced, so it doesn't move when it
+// turns into a button.
+const dateHeader = css`
+  min-height: 0;
+  padding: 6px 9px;
+  border-radius: 12px;
+`;
+
+const dateHeaderButton = css`
+  &:hover,
+  &:focus-visible {
+    background-color: ${theme.rowHoverBg};
+  }
 `;
 
 const weekdayLabel = css`
@@ -65,6 +80,23 @@ export function ClockButton() {
 }
 
 function ClockPanel(props: { time: DateTime.Zoned; date: string }) {
+  const today = localDay(props.time);
+  const thisMonth = DateTime.startOf(today, "month");
+  const [view, setView] = useState<CalendarView>("days");
+  const [shownMonth, setShownMonth] = useState(thisMonth);
+  const isShowingToday = view === "days" && DateTime.Equivalence(shownMonth, thisMonth);
+
+  const header = (
+    <GtkBox orientation={Gtk.Orientation.VERTICAL}>
+      <GtkLabel
+        label={DateTime.format(props.time, { weekday: "long" })}
+        cssClasses={[weekdayLabel]}
+        xalign={0}
+      />
+      <GtkLabel label={props.date} cssClasses={[dateLabel]} xalign={0} />
+    </GtkBox>
+  );
+
   return (
     <GtkBox>
       {/* Notifications and media controls replace the placeholder in milestone 3. */}
@@ -80,15 +112,31 @@ function ClockPanel(props: { time: DateTime.Zoned; date: string }) {
       </GtkBox>
       <GtkSeparator orientation={Gtk.Orientation.VERTICAL} marginTop={6} marginBottom={6} />
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12}>
-        <GtkBox orientation={Gtk.Orientation.VERTICAL} marginStart={9} marginTop={9}>
-          <GtkLabel
-            label={DateTime.format(props.time, { weekday: "long" })}
-            cssClasses={[weekdayLabel]}
-            xalign={0}
-          />
-          <GtkLabel label={props.date} cssClasses={[dateLabel]} xalign={0} />
-        </GtkBox>
-        <MonthCalendar today={localDay(props.time)} />
+        {/* Like GNOME's TodayButton, the button stays mounted and only becomes interactive once the
+            calendar leaves today's month, so clicking it doesn't boot keyboard focus out of the
+            popover and break Escape. */}
+        <GtkButton
+          marginTop={3}
+          focusable={!isShowingToday}
+          canTarget={!isShowingToday}
+          tooltipText={isShowingToday ? undefined : "Return to today"}
+          cssClasses={cx("flat", dateHeader, !isShowingToday && dateHeaderButton)}
+          onClicked={() => {
+            setView("days");
+            setShownMonth(thisMonth);
+          }}
+        >
+          {header}
+        </GtkButton>
+        <MonthCalendar
+          today={today}
+          view={view}
+          shownMonth={shownMonth}
+          onShow={(nextView, month) => {
+            setView(nextView);
+            setShownMonth(month);
+          }}
+        />
       </GtkBox>
     </GtkBox>
   );

@@ -30,6 +30,11 @@ const sliderIcon = css`
   min-width: 34px;
 `;
 
+// Animates dimming both ways, so a slider brightens back as smoothly as it fades.
+const sliderRow = css`
+  transition: opacity 200ms;
+`;
+
 /**
  * The speaker volume slider, with a mute button and, when there's more than one output, an arrow
  * that opens the output picker below it. Hidden without a speaker. Fades while another control's
@@ -132,7 +137,7 @@ function AudioDeviceSlider(props: {
 
   return (
     <>
-      <GtkBox spacing={6} marginTop={12} cssClasses={cx(props.dimmed && dimmed)}>
+      <GtkBox spacing={6} marginTop={12} cssClasses={cx(sliderRow, props.dimmed && dimmed)}>
         <GtkButton
           iconName={props.iconName}
           accessibleLabel={props.muteLabel}
@@ -189,7 +194,7 @@ export function BrightnessSlider(props: { dimmed: boolean }) {
   }
 
   return (
-    <GtkBox spacing={6} marginTop={12} cssClasses={cx(props.dimmed && dimmed)}>
+    <GtkBox spacing={6} marginTop={12} cssClasses={cx(sliderRow, props.dimmed && dimmed)}>
       <GtkImage iconName="display-brightness-symbolic" cssClasses={[sliderIcon]} />
       <LevelSlider
         label="Brightness"

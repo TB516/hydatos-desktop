@@ -38,6 +38,10 @@ const pillShape = css`
   min-height: 36px;
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
+  transition:
+    opacity 200ms,
+    background-color 150ms,
+    color 150ms;
 
   &:hover {
     background-color: alpha(currentColor, 0.2);

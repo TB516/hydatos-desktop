@@ -6,10 +6,36 @@ import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
 
 // GNOME's raised, borderless menu card that opens inside Quick Settings, below the row that owns it.
+// The revealer itself is the card and clips to its rounded corners, so all four stay round as it
+// slides shut, while the rows inside fade out faster than it closes and fade in as it opens. Its
+// background fades out before it's fully shut too, so its last pixel of height doesn't linger as a
+// sliver. Its gap above closes with it, so a closed drawer takes no room.
 const card = css`
-  padding: 12px;
+  margin-top: 12px;
   border-radius: 24px;
   background-color: alpha(${theme.cardFg}, 0.08);
+  transition:
+    margin-top 220ms ease-out,
+    background-color 180ms ease-out;
+`;
+
+const closedCard = css`
+  margin-top: 0;
+  background-color: transparent;
+  transition:
+    margin-top 220ms ease-out,
+    background-color 150ms ease-in;
+`;
+
+const contents = css`
+  padding: 12px;
+  opacity: 1;
+  transition: opacity 190ms ease-out;
+`;
+
+const closedContents = css`
+  opacity: 0;
+  transition: opacity 130ms ease-in;
 `;
 
 const badge = css`
@@ -41,6 +67,10 @@ export const drawerItem = css`
 `;
 
 const row = css`
+  transition:
+    background-color 150ms,
+    color 150ms;
+
   &:hover,
   &:focus-visible {
     background-color: ${theme.rowHoverBg};
@@ -59,7 +89,8 @@ const message = css`
 
 /**
  * Fades a control while another control's drawer is open, so the open drawer stands out, like
- * GNOME's.
+ * GNOME's. A control's own style sets `transition: opacity`, rather than this, so it brightens back
+ * as smoothly as it fades.
  */
 export const dimmed = css`
   opacity: 0.65;
@@ -78,12 +109,17 @@ export function Drawer(props: {
   children: ReactNode;
 }) {
   return (
-    <GtkRevealer revealChild={props.open} transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}>
+    <GtkRevealer
+      revealChild={props.open}
+      transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
+      transitionDuration={220}
+      overflow={Gtk.Overflow.HIDDEN}
+      cssClasses={cx("hydatos-quick-settings-drawer", card, !props.open && closedCard)}
+    >
       <GtkBox
         orientation={Gtk.Orientation.VERTICAL}
         spacing={2}
-        marginTop={12}
-        cssClasses={["hydatos-quick-settings-drawer", card]}
+        cssClasses={cx(contents, !props.open && closedContents)}
       >
         <GtkBox spacing={10} marginBottom={6}>
           <GtkImage

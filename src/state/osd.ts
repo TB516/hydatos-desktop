@@ -6,6 +6,8 @@ const OSD_TIMEOUT_MS = 1_500;
 
 /** Contents of the on-screen display pill (volume, brightness, or mute indicator). */
 export type OsdState = {
+  /** Which continuous level is shown, so the bar glides within one metric and snaps across them. */
+  readonly kind?: "volume" | "brightness" | undefined;
   readonly iconName: string;
   /** Fraction from 0 to 1 (pass 0 for muted volume so the pill keeps its width), or omitted for non-level toggles. */
   readonly level?: number | undefined;

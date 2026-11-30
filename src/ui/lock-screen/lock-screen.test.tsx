@@ -136,14 +136,12 @@ test("opens on the shield, reveals unlock on click, shows error on wrong passwor
   await userEvent.click(hint);
 
   const entry = await screen.findByPlaceholderText("Password");
-  await userEvent.type(entry, "wrong");
-  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Unlock" }));
+  await userEvent.type(entry, "wrong{Enter}");
 
   expect(await screen.findByText("Sorry, that didn't work. Please try again.")).toBeVisible();
   expect(unlock).not.toHaveBeenCalled();
 
-  await userEvent.type(entry, "correct-horse");
-  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Unlock" }));
+  await userEvent.type(entry, "correct-horse{Enter}");
 
   expect(authenticate).toHaveBeenCalledTimes(2);
   expect(unlock).toHaveBeenCalledOnce();
@@ -220,9 +218,7 @@ test("every monitor can wake the lock screen, and they share the prompt", async 
   expect(firstEntry).toHaveValue("pwX");
 
   // Submitting on the first monitor sends what was typed on both.
-  const [firstUnlock] = screen.getAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Unlock" });
-  assert(firstUnlock);
-  await userEvent.click(firstUnlock);
+  await userEvent.keyboard(firstEntry, "{Enter}");
 
   expect(authenticate).toHaveBeenCalledWith(expect.any(String), "pwX");
 });

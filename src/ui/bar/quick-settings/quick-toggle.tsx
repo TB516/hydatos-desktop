@@ -42,6 +42,10 @@ export type QuickToggleTile = {
 const pill = css`
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
+  transition:
+    opacity 200ms,
+    background-color 150ms,
+    color 150ms;
 
   & > button {
     min-height: 48px;
@@ -50,6 +54,9 @@ const pill = css`
     background-color: transparent;
     box-shadow: none;
     font-weight: normal;
+    transition:
+      background-color 150ms,
+      color 150ms;
   }
 
   /* Snug around the label and the arrow, so titles like "Power Mode" fit in half the panel. */

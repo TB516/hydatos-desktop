@@ -10,10 +10,11 @@ import {
   GtkEventControllerKey,
   GtkLabel,
   GtkPasswordEntry,
+  GtkRevealer,
   GtkWindow,
 } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelPolkitAuth,
   polkitAgent,
@@ -23,6 +24,10 @@ import {
 } from "../../state/polkit.ts";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
+
+const transparentWindow = css`
+  background-color: transparent;
+`;
 
 const backdrop = css`
   background-color: rgba(0, 0, 0, 0.45);
@@ -96,33 +101,57 @@ const cancelButton = css`
   }
 `;
 
-/** Modal password prompt shown when Polkit requests user authentication. */
+/**
+ * Modal password prompt shown when Polkit requests user authentication. It fades in and out, and
+ * keeps showing the last prompt while it fades out. A queued prompt replaces the one before it in
+ * place, without closing.
+ */
 export function PolkitDialog() {
   useAtomMount(polkitAgent);
   const prompt = AsyncResult.getOrElse(useAtomValue(polkitPrompt), () => null);
+  const [shown, setShown] = useState(prompt);
+  const hide = useCallback(() => setShown(null), []);
 
-  if (prompt === null) {
+  if (prompt !== null && prompt !== shown) {
+    setShown(prompt);
+  }
+
+  if (shown === null) {
     return null;
   }
 
-  return <PolkitPromptWindow key={prompt.cookie} prompt={prompt} />;
+  return <PolkitWindow prompt={shown} visible={prompt !== null} onHidden={hide} />;
 }
 
-function PolkitPromptWindow(props: { prompt: PolkitPrompt }) {
-  const submit = useAtomSet(submitPolkitAuth);
+function PolkitWindow(props: { prompt: PolkitPrompt; visible: boolean; onHidden: () => void }) {
   const cancel = useAtomSet(cancelPolkitAuth);
   const [isLayerSurface, setIsLayerSurface] = useState(false);
-  const [password, setPassword] = useState("");
-  const [selectedIndex, setSelectedIndex] = useState(0);
+  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
+  const [isMapped, setIsMapped] = useState(false);
+  const windowRef = useRef<Gtk.Window | null>(null);
+  const reveal = props.visible && isMapped;
+  const { onHidden } = props;
 
-  const selectedIdentity = props.prompt.identities[selectedIndex] ?? props.prompt.identities[0];
+  // If the prompt closes before the window maps, the revealer never runs a fade-out to call onHidden.
+  useEffect(() => {
+    if (!props.visible && !isMapped) {
+      onHidden();
+    }
+  }, [props.visible, isMapped, onHidden]);
 
-  const identityModel = useMemo(
-    () => Gtk.StringList.new(props.prompt.identities.map((identity) => identity.name)),
-    [props.prompt.identities],
-  );
+  // While it fades out, the keyboard goes straight back to the windows under it.
+  useEffect(() => {
+    if (windowRef.current !== null) {
+      LayerShell.setKeyboardMode(
+        windowRef.current,
+        props.visible ? LayerShell.KeyboardMode.EXCLUSIVE : LayerShell.KeyboardMode.NONE,
+      );
+    }
+  }, [props.visible]);
 
   const makeOverlaySurface = useCallback((window: Gtk.Window | null) => {
+    windowRef.current = window;
+
     if (window === null) {
       return;
     }
@@ -141,21 +170,6 @@ function PolkitPromptWindow(props: { prompt: PolkitPrompt }) {
     setIsLayerSurface(true);
   }, []);
 
-  const focusEntry = useCallback((entry: Gtk.PasswordEntry | null) => {
-    if (entry !== null) {
-      entry.grabFocus();
-    }
-  }, []);
-
-  const handleSubmit = () => {
-    if (selectedIdentity === undefined || props.prompt.authenticating || password.length === 0) {
-      return;
-    }
-
-    submit({ cookie: props.prompt.cookie, uid: selectedIdentity.uid, password });
-    setPassword("");
-  };
-
   const handleCancel = () => {
     cancel(props.prompt.cookie);
   };
@@ -165,7 +179,10 @@ function PolkitPromptWindow(props: { prompt: PolkitPrompt }) {
       ref={makeOverlaySurface}
       visible={isLayerSurface}
       decorated={false}
-      cssClasses={["hydatos-polkit-backdrop", backdrop]}
+      // Ignores clicks while it fades out. Its surface still covers the screen until it's gone, so
+      // they don't reach the windows under it for that moment, unlike the keyboard.
+      canTarget={props.visible}
+      cssClasses={[transparentWindow]}
       onCloseRequest={() => {
         handleCancel();
         return true;
@@ -183,80 +200,134 @@ function PolkitPromptWindow(props: { prompt: PolkitPrompt }) {
         />
       }
     >
-      <GtkBox
-        orientation={Gtk.Orientation.VERTICAL}
-        halign={Gtk.Align.CENTER}
-        valign={Gtk.Align.CENTER}
-        widthRequest={340}
-        spacing={12}
-        cssClasses={["hydatos-polkit-dialog", card]}
+      <GtkRevealer
+        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
+        transitionDuration={100}
+        revealChild={reveal}
+        onMap={() => setIsMapped(true)}
+        // Only a finished fade-out hides the dialog. A new prompt mid-fade turns it back around.
+        onNotifyChildRevealed={(revealed, revealer) => {
+          if (!revealed && !revealer.getRevealChild()) {
+            props.onHidden();
+          }
+        }}
       >
-        <GtkLabel label="Authentication Required" cssClasses={[heading]} />
+        <GtkBox cssClasses={["hydatos-polkit-backdrop", backdrop]}>
+          {/* Each prompt starts with an empty password and its first identity. */}
+          <PolkitPromptCard
+            key={props.prompt.cookie}
+            prompt={props.prompt}
+            onCancel={handleCancel}
+          />
+        </GtkBox>
+      </GtkRevealer>
+    </GtkWindow>
+  );
+}
+
+function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void }) {
+  const submit = useAtomSet(submitPolkitAuth);
+  const [password, setPassword] = useState("");
+  const [selectedIndex, setSelectedIndex] = useState(0);
+
+  const selectedIdentity = props.prompt.identities[selectedIndex] ?? props.prompt.identities[0];
+
+  const identityModel = useMemo(
+    () => Gtk.StringList.new(props.prompt.identities.map((identity) => identity.name)),
+    [props.prompt.identities],
+  );
+
+  const focusEntry = useCallback((entry: Gtk.PasswordEntry | null) => {
+    if (entry !== null) {
+      entry.grabFocus();
+    }
+  }, []);
+
+  const handleSubmit = () => {
+    if (selectedIdentity === undefined || props.prompt.authenticating || password.length === 0) {
+      return;
+    }
+
+    submit({ cookie: props.prompt.cookie, uid: selectedIdentity.uid, password });
+    setPassword("");
+  };
+
+  return (
+    <GtkBox
+      orientation={Gtk.Orientation.VERTICAL}
+      halign={Gtk.Align.CENTER}
+      valign={Gtk.Align.CENTER}
+      hexpand
+      vexpand
+      widthRequest={340}
+      spacing={12}
+      cssClasses={["hydatos-polkit-dialog", card]}
+    >
+      <GtkLabel label="Authentication Required" cssClasses={[heading]} />
+      <GtkLabel
+        label={props.prompt.message}
+        wrap
+        maxWidthChars={34}
+        justify={Gtk.Justification.CENTER}
+        cssClasses={[messageLabel]}
+      />
+
+      {selectedIdentity !== undefined && (
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8} marginTop={4} marginBottom={4}>
+          <UserAvatar username={selectedIdentity.name} size="md" />
+          {props.prompt.identities.length > 1 ? (
+            <GtkDropDown
+              model={identityModel}
+              selected={selectedIndex}
+              onNotifySelected={setSelectedIndex}
+              sensitive={!props.prompt.authenticating}
+              halign={Gtk.Align.CENTER}
+              cssClasses={[identityDropdown]}
+            />
+          ) : (
+            <GtkLabel
+              label={userDisplayName(selectedIdentity.name)}
+              halign={Gtk.Align.CENTER}
+              cssClasses={[usernameLabel]}
+            />
+          )}
+        </GtkBox>
+      )}
+
+      <GtkPasswordEntry
+        ref={focusEntry}
+        text={password}
+        placeholderText="Password"
+        showPeekIcon
+        sensitive={!props.prompt.authenticating}
+        cssClasses={[passwordEntry]}
+        onChanged={(entry) => setPassword(entry.getText())}
+        onActivate={handleSubmit}
+      />
+
+      {props.prompt.error !== null && (
         <GtkLabel
-          label={props.prompt.message}
+          label={props.prompt.error}
           wrap
           maxWidthChars={34}
           justify={Gtk.Justification.CENTER}
-          cssClasses={[messageLabel]}
+          cssClasses={[errorLabel]}
         />
+      )}
 
-        {selectedIdentity !== undefined && (
-          <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8} marginTop={4} marginBottom={4}>
-            <UserAvatar username={selectedIdentity.name} size="md" />
-            {props.prompt.identities.length > 1 ? (
-              <GtkDropDown
-                model={identityModel}
-                selected={selectedIndex}
-                onNotifySelected={setSelectedIndex}
-                sensitive={!props.prompt.authenticating}
-                halign={Gtk.Align.CENTER}
-                cssClasses={[identityDropdown]}
-              />
-            ) : (
-              <GtkLabel
-                label={userDisplayName(selectedIdentity.name)}
-                halign={Gtk.Align.CENTER}
-                cssClasses={[usernameLabel]}
-              />
-            )}
-          </GtkBox>
-        )}
-
-        <GtkPasswordEntry
-          ref={focusEntry}
-          text={password}
-          placeholderText="Password"
-          showPeekIcon
-          sensitive={!props.prompt.authenticating}
-          cssClasses={[passwordEntry]}
-          onChanged={(entry) => setPassword(entry.getText())}
-          onActivate={handleSubmit}
+      <GtkBox spacing={10} homogeneous marginTop={4}>
+        <GtkButton
+          label="Cancel"
+          cssClasses={[dialogButton, cancelButton]}
+          onClicked={props.onCancel}
         />
-
-        {props.prompt.error !== null && (
-          <GtkLabel
-            label={props.prompt.error}
-            wrap
-            maxWidthChars={34}
-            justify={Gtk.Justification.CENTER}
-            cssClasses={[errorLabel]}
-          />
-        )}
-
-        <GtkBox spacing={10} homogeneous marginTop={4}>
-          <GtkButton
-            label="Cancel"
-            cssClasses={[dialogButton, cancelButton]}
-            onClicked={handleCancel}
-          />
-          <GtkButton
-            label="Authenticate"
-            cssClasses={["suggested-action", dialogButton]}
-            sensitive={!props.prompt.authenticating && password.length > 0}
-            onClicked={handleSubmit}
-          />
-        </GtkBox>
+        <GtkButton
+          label="Authenticate"
+          cssClasses={["suggested-action", dialogButton]}
+          sensitive={!props.prompt.authenticating && password.length > 0}
+          onClicked={handleSubmit}
+        />
       </GtkBox>
-    </GtkWindow>
+    </GtkBox>
   );
 }

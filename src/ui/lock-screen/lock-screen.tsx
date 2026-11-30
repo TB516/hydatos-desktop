@@ -5,12 +5,13 @@ import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import {
   GtkBox,
-  GtkButton,
   GtkCenterBox,
   GtkEventControllerKey,
   GtkGestureClick,
   GtkLabel,
   GtkPasswordEntry,
+  GtkStack,
+  GtkStackPage,
   GtkWindow,
 } from "@gtkx/jsx/gtk";
 import { DateTime } from "effect";
@@ -72,19 +73,6 @@ const unlockEntry = css`
   &:focus-within {
     border-color: var(--accent-bg-color);
     outline-color: alpha(var(--accent-bg-color), 0.35);
-  }
-`;
-
-const submitButton = css`
-  min-width: 40px;
-  min-height: 40px;
-  padding: 0;
-  border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.12);
-  color: ${theme.cardFg};
-
-  &:hover {
-    background-color: ${theme.rowHoverBg};
   }
 `;
 
@@ -162,13 +150,41 @@ export function LockScreenContent() {
   const setPassword = useAtomSet(lockPassword);
   const username = GLib.getUserName();
   const surfaceRef = useRef<Gtk.Box | null>(null);
+  const stackRef = useRef<Gtk.Stack | null>(null);
   const entryRef = useRef<Gtk.PasswordEntry | null>(null);
 
+  // The prompt stays mounted under the shield, so it's emptied between unlock attempts, including
+  // its peek toggle. Escape leaves it as it was while it slides away, and empties it once it's gone.
+  const clearPrompt = () => {
+    setError(null);
+    setPassword("");
+
+    const delegate = entryRef.current?.getDelegate();
+
+    if (delegate instanceof Gtk.Text) {
+      delegate.setVisibility(false);
+    }
+  };
+
   // Key presses only reach a widget that has focus or holds it, and the shield shows only labels,
-  // so the surface takes focus itself whenever the shield shows, including after Escape.
+  // so the surface takes focus itself whenever the shield shows, including after Escape. Opening the
+  // prompt focuses the entry here, with the cursor at the end.
   useEffect(() => {
     if (mode === "shield") {
+      // With animations off, the stack switches pages without a transition to wait for.
+      if (stackRef.current?.getTransitionRunning() !== true) {
+        clearPrompt();
+      }
+
       surfaceRef.current?.grabFocus();
+      return;
+    }
+
+    const entry = entryRef.current;
+
+    if (entry !== null) {
+      entry.grabFocus();
+      entry.setPosition(-1);
     }
   }, [mode]);
 
@@ -183,29 +199,15 @@ export function LockScreenContent() {
     }
   }, [password]);
 
-  const focusPassword = useCallback((entry: Gtk.PasswordEntry | null) => {
-    entryRef.current = entry;
-
-    if (entry !== null) {
-      entry.grabFocus();
-      entry.setPosition(-1);
-    }
-  }, []);
-
   const revealUnlock = () => {
-    setError(null);
-    setPassword("");
+    clearPrompt();
     setMode("unlock");
   };
 
   const returnToShield = () => {
-    if (pending) {
-      return;
+    if (!pending) {
+      setMode("shield");
     }
-
-    setError(null);
-    setPassword("");
-    setMode("shield");
   };
 
   const handleSubmit = () => {
@@ -266,55 +268,72 @@ export function LockScreenContent() {
         />,
       ]}
     >
-      {mode === "shield" ? (
-        <GtkBox
-          orientation={Gtk.Orientation.VERTICAL}
-          halign={Gtk.Align.CENTER}
-          valign={Gtk.Align.CENTER}
-          vexpand
-          spacing={12}
-        >
-          <GtkLabel label={clockLabel} cssClasses={[shieldClock]} />
-          <GtkLabel label={dateLabel} cssClasses={[shieldDate]} />
-          <GtkLabel
-            label="Press any key or click to unlock"
-            marginTop={32}
-            cssClasses={[shieldHint]}
-          />
-        </GtkBox>
-      ) : (
-        <GtkCenterBox
-          orientation={Gtk.Orientation.VERTICAL}
-          hexpand
-          vexpand
-          startWidget={
-            topBarClockLabel.length > 0 ? (
-              <GtkLabel
-                label={topBarClockLabel}
-                halign={Gtk.Align.CENTER}
-                marginTop={16}
-                cssClasses={[topClock]}
-              />
-            ) : undefined
+      {/* Both pages stay mounted, so the prompt slides up over the shield and back down. */}
+      <GtkStack
+        ref={stackRef}
+        visibleChildName={mode}
+        transitionType={Gtk.StackTransitionType.SLIDE_UP_DOWN}
+        transitionDuration={300}
+        hexpand
+        vexpand
+        onNotifyTransitionRunning={(running, stack) => {
+          if (!running && stack.getVisibleChildName() === "shield") {
+            clearPrompt();
           }
-          centerWidget={
-            <GtkBox
-              orientation={Gtk.Orientation.VERTICAL}
-              halign={Gtk.Align.CENTER}
-              valign={Gtk.Align.CENTER}
-              widthRequest={300}
-              spacing={14}
-            >
-              <UserAvatar username={username} size="lg" />
-              <GtkLabel
-                label={userDisplayName(username)}
+        }}
+      >
+        <GtkStackPage name="shield">
+          <GtkBox
+            orientation={Gtk.Orientation.VERTICAL}
+            halign={Gtk.Align.CENTER}
+            valign={Gtk.Align.CENTER}
+            vexpand
+            spacing={12}
+          >
+            <GtkLabel label={clockLabel} cssClasses={[shieldClock]} />
+            <GtkLabel label={dateLabel} cssClasses={[shieldDate]} />
+            <GtkLabel
+              label="Press any key or click to unlock"
+              marginTop={32}
+              cssClasses={[shieldHint]}
+            />
+          </GtkBox>
+        </GtkStackPage>
+        <GtkStackPage name="unlock">
+          <GtkCenterBox
+            orientation={Gtk.Orientation.VERTICAL}
+            hexpand
+            vexpand
+            // The hidden page is unmapped, but both show while sliding, so Tab can't reach the
+            // prompt from the shield.
+            canFocus={mode === "unlock"}
+            startWidget={
+              topBarClockLabel.length > 0 ? (
+                <GtkLabel
+                  label={topBarClockLabel}
+                  halign={Gtk.Align.CENTER}
+                  marginTop={16}
+                  cssClasses={[topClock]}
+                />
+              ) : undefined
+            }
+            centerWidget={
+              <GtkBox
+                orientation={Gtk.Orientation.VERTICAL}
                 halign={Gtk.Align.CENTER}
-                cssClasses={[usernameLabel]}
-              />
-              <GtkBox spacing={8} valign={Gtk.Align.CENTER}>
+                valign={Gtk.Align.CENTER}
+                widthRequest={280}
+                spacing={14}
+              >
+                <UserAvatar username={username} size="lg" />
+                <GtkLabel
+                  label={userDisplayName(username)}
+                  halign={Gtk.Align.CENTER}
+                  cssClasses={[usernameLabel]}
+                />
+                {/* Enter submits, like GNOME's. */}
                 <GtkPasswordEntry
-                  ref={focusPassword}
-                  hexpand
+                  ref={entryRef}
                   text={password}
                   placeholderText="Password"
                   showPeekIcon
@@ -323,27 +342,19 @@ export function LockScreenContent() {
                   onChanged={(entry) => setPassword(entry.getText())}
                   onActivate={handleSubmit}
                 />
-                {/* No tooltip: gtk4-session-lock never shows popups on a lock surface. */}
-                <GtkButton
-                  iconName="go-next-symbolic"
-                  accessibleLabel="Unlock"
-                  cssClasses={[submitButton]}
-                  sensitive={!pending && password.length > 0}
-                  onClicked={handleSubmit}
-                />
+                {error !== null && (
+                  <GtkLabel
+                    label={error}
+                    wrap
+                    justify={Gtk.Justification.CENTER}
+                    cssClasses={[errorLabel]}
+                  />
+                )}
               </GtkBox>
-              {error !== null && (
-                <GtkLabel
-                  label={error}
-                  wrap
-                  justify={Gtk.Justification.CENTER}
-                  cssClasses={[errorLabel]}
-                />
-              )}
-            </GtkBox>
-          }
-        />
-      )}
+            }
+          />
+        </GtkStackPage>
+      </GtkStack>
     </GtkBox>
   );
 }

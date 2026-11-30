@@ -1,6 +1,6 @@
 import { RegistryProvider } from "@effect/atom-react";
 import * as Gtk from "@gtkx/gi/gtk";
-import { render, screen, userEvent } from "@gtkx/testing";
+import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Queue, Stream } from "effect";
 import { expect, test, vi } from "vitest";
 import { Polkit, type PolkitPrompt } from "../../services/polkit.ts";
@@ -81,4 +81,21 @@ test("cancels the active prompt when Cancel is clicked", async () => {
   await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Cancel" }));
 
   expect(cancel).toHaveBeenCalledExactlyOnceWith("cookie-1");
+});
+
+test("a queued prompt replaces the current one in place, and the dialog closes after the last", async () => {
+  const { push } = await renderPolkit({ initialPrompt: samplePrompt });
+
+  await screen.findByText(samplePrompt.message);
+  await userEvent.type(screen.getByPlaceholderText("Password"), "half-typed");
+
+  push({ ...samplePrompt, cookie: "cookie-2", message: "Authentication is required to mount" });
+  expect(await screen.findByText("Authentication is required to mount")).toBeVisible();
+  expect(screen.queryByText(samplePrompt.message)).toBeNull();
+  expect(screen.getByPlaceholderText("Password")).toHaveFocus();
+  // The new prompt starts with an empty password, so there's nothing to submit yet.
+  expect(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Authenticate" })).toBeDisabled();
+
+  push(null);
+  await waitFor(() => expect(screen.queryByText("Authentication Required")).toBeNull());
 });

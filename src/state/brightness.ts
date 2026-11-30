@@ -42,7 +42,7 @@ export const stepBrightness = shellRuntime.fn(
       return;
     }
 
-    get.set(showOsd, { iconName: "display-brightness-symbolic", level });
+    get.set(showOsd, { kind: "brightness", iconName: "display-brightness-symbolic", level });
   }),
 );
 

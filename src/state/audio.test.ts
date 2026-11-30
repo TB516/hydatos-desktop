@@ -18,13 +18,13 @@ test("shows GNOME's speaker icon for the volume, and an empty bar while muted", 
       device(1.2),
     ].map(speakerOsd),
   ).toEqual([
-    { iconName: "audio-volume-muted-symbolic", level: 0 },
-    { iconName: "audio-volume-muted-symbolic", level: 0 },
-    { iconName: "audio-volume-low-symbolic", level: 0.2 },
-    { iconName: "audio-volume-low-symbolic", level: 1 / 3 },
-    { iconName: "audio-volume-medium-symbolic", level: 0.5 },
-    { iconName: "audio-volume-high-symbolic", level: 1 },
-    { iconName: "audio-volume-overamplified-symbolic", level: 1.2 },
+    { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 },
+    { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 },
+    { kind: "volume", iconName: "audio-volume-low-symbolic", level: 0.2 },
+    { kind: "volume", iconName: "audio-volume-low-symbolic", level: 1 / 3 },
+    { kind: "volume", iconName: "audio-volume-medium-symbolic", level: 0.5 },
+    { kind: "volume", iconName: "audio-volume-high-symbolic", level: 1 },
+    { kind: "volume", iconName: "audio-volume-overamplified-symbolic", level: 1.2 },
   ]);
 });
 

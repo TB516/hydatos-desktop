@@ -19,10 +19,11 @@ export const audioState = shellRuntime.atom(Stream.unwrap(Audio.useSync((audio) 
 /** The OSD for the speaker: GNOME's volume icons, with an empty bar while muted. */
 export function speakerOsd(speaker: AudioDevice): OsdState {
   if (speaker.muted || speaker.volume <= 0) {
-    return { iconName: "audio-volume-muted-symbolic", level: 0 };
+    return { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 };
   }
 
   return {
+    kind: "volume",
     iconName: `audio-volume-${speakerIconLevel(speaker.volume)}-symbolic`,
     level: speaker.volume,
   };

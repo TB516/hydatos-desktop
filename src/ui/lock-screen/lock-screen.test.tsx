@@ -149,7 +149,7 @@ test("opens on the shield, reveals unlock on click, shows error on wrong passwor
   expect(unlock).toHaveBeenCalledOnce();
 });
 
-test("wakes on the first key without a click, typing it, and wakes again after Escape", async () => {
+test("wakes on the first key without a click, leaving the password empty, and again after Escape", async () => {
   await renderLockScreen(<LockScreenContent />, { authenticate: () => Effect.succeed(false) });
   await screen.findByText(shieldHint);
 
@@ -158,22 +158,27 @@ test("wakes on the first key without a click, typing it, and wakes again after E
 
   const entry = await screen.findByPlaceholderText("Password");
   expect(entry).toHaveFocus();
-  expect(entry).toHaveValue("h");
+  expect(entry).toHaveValue("");
 
   await userEvent.keyboard("{Escape}");
   await screen.findByText(shieldHint);
 
-  await userEvent.keyboard("j");
+  await userEvent.keyboard("{Enter}");
 
-  expect(await screen.findByPlaceholderText("Password")).toHaveValue("j");
+  expect(await screen.findByPlaceholderText("Password")).toHaveValue("");
 });
 
-test("a shortcut wakes the shield without typing its key", async () => {
+test("a shortcut leaves the shield up", async () => {
   await renderLockScreen(<LockScreenContent />, { authenticate: () => Effect.succeed(false) });
   await screen.findByText(shieldHint);
 
   await userEvent.keyboard("{Control>}c{/Control}");
 
+  expect(screen.getByText(shieldHint)).toBeVisible();
+  expect(screen.queryByPlaceholderText("Password")).toBeNull();
+
+  // Proves the shield actually had keyboard focus while ignoring the shortcut above.
+  await userEvent.keyboard("a");
   expect(await screen.findByPlaceholderText("Password")).toHaveValue("");
 });
 
@@ -195,16 +200,15 @@ test("every monitor can wake the lock screen, and they share the prompt", async 
   await waitFor(() => swaymsg('[title="second-lock"]', "focus"));
   await waitFor(() => expect(secondWindow.isActive()).toBe(true));
 
-  // A key on the second monitor wakes both, and it lands in that monitor's prompt.
+  // A key on the second monitor wakes both.
   await userEvent.keyboard(secondHint, "p");
 
   const entries = await screen.findAllByPlaceholderText("Password");
   expect(entries).toHaveLength(monitors.length);
   const [firstEntry, secondEntry] = entries;
   assert(firstEntry && secondEntry);
-  expect(secondEntry).toHaveValue("p");
 
-  await userEvent.type(secondEntry, "w");
+  await userEvent.type(secondEntry, "pw");
   expect(firstEntry).toHaveValue("pw");
 
   // Focus moving to the first monitor mid-password carries on after what's there. `type` would

@@ -5,6 +5,7 @@ import { Effect, Layer, Queue, Stream } from "effect";
 import { expect, test, vi } from "vitest";
 import { Polkit, type PolkitPrompt } from "../../services/polkit.ts";
 import { shellRuntime } from "../../state/runtime.ts";
+import { userDisplayName } from "../components/user-avatar.tsx";
 import { PolkitDialog } from "./polkit-dialog.tsx";
 
 const samplePrompt: PolkitPrompt = {
@@ -60,7 +61,7 @@ test("displays the polkit prompt, submits the password, and shows retry errors",
 
   expect(await screen.findByText("Authentication Required")).toBeVisible();
   expect(screen.getByText(samplePrompt.message)).toBeVisible();
-  expect(screen.getByText("thomas")).toBeVisible();
+  expect(screen.getByText(userDisplayName("thomas"))).toBeVisible();
 
   const passwordInput = screen.getByPlaceholderText("Password");
   await userEvent.type(passwordInput, "secret123");

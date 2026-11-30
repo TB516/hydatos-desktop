@@ -42,32 +42,6 @@ function wifiSignalIconName(strength: number): string {
   return "network-wireless-signal-none-symbolic";
 }
 
-/** The bar's network icon for the connection traffic goes through, or null without NetworkManager. */
-export function networkIconName(network: NetworkState): string | null {
-  if (!network.available) {
-    return null;
-  }
-
-  switch (network.primary.type) {
-    case "wifi":
-      return wifiSignalIconName(network.primary.strength);
-    case "ethernet":
-      return "network-wired-symbolic";
-    case "other":
-      return "network-transmit-receive-symbolic";
-    case "none":
-      break;
-  }
-
-  if (!network.wifiAvailable) {
-    return "network-wired-disconnected-symbolic";
-  }
-
-  return network.wifiEnabled
-    ? "network-wireless-offline-symbolic"
-    : "network-wireless-disabled-symbolic";
-}
-
 /** The Wi-Fi quick toggle, with networks in range in its drawer. Hidden without a Wi-Fi device. */
 export function useWifiToggle(): QuickToggleTile | null {
   const result = useAtomValue(networkState);

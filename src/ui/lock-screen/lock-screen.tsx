@@ -27,7 +27,7 @@ import {
   sessionLockState,
   submitLockPassword,
 } from "../../state/lock-screen.ts";
-import { UserAvatar } from "../components/user-avatar.tsx";
+import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
 
 const lockSurface = css`
@@ -92,8 +92,8 @@ const errorLabel = css`
   color: ${theme.errorFg};
 `;
 
-// Held with a key, these make it a shortcut rather than typing, so the shield wakes without taking
-// the key as the password's first character.
+// Held with a key, these make it a shortcut rather than typing, like a compositor binding, which
+// leaves the shield up.
 const shortcutModifiers =
   Gdk.ModifierType.CONTROL_MASK |
   Gdk.ModifierType.ALT_MASK |
@@ -192,9 +192,9 @@ export function LockScreenContent() {
     }
   }, []);
 
-  const revealUnlock = (initialChar = "") => {
+  const revealUnlock = () => {
     setError(null);
-    setPassword(initialChar);
+    setPassword("");
     setMode("unlock");
   };
 
@@ -243,18 +243,12 @@ export function LockScreenContent() {
               return false;
             }
 
-            const typed = printableKey(keyval);
-
-            if (typed !== null) {
-              revealUnlock((state & shortcutModifiers) === 0 ? typed : "");
-              return true;
+            if ((state & shortcutModifiers) !== 0) {
+              return false;
             }
 
-            if (
-              keyval === Gdk.KEY_Return ||
-              keyval === Gdk.KEY_KP_Enter ||
-              keyval === Gdk.KEY_space
-            ) {
+            // The key only wakes the shield, so the prompt opens empty. Space is printable.
+            if (isPrintable(keyval) || keyval === Gdk.KEY_Return || keyval === Gdk.KEY_KP_Enter) {
               revealUnlock();
               return true;
             }
@@ -312,7 +306,11 @@ export function LockScreenContent() {
               spacing={14}
             >
               <UserAvatar username={username} size="lg" />
-              <GtkLabel label={username} halign={Gtk.Align.CENTER} cssClasses={[usernameLabel]} />
+              <GtkLabel
+                label={userDisplayName(username)}
+                halign={Gtk.Align.CENTER}
+                cssClasses={[usernameLabel]}
+              />
               <GtkBox spacing={8} valign={Gtk.Align.CENTER}>
                 <GtkPasswordEntry
                   ref={focusPassword}
@@ -394,13 +392,9 @@ function formatLockClock(timeResult: AsyncResult.AsyncResult<DateTime.Zoned, unk
   };
 }
 
-function printableKey(keyval: number): string | null {
+function isPrintable(keyval: number): boolean {
   const codePoint = Gdk.keyvalToUnicode(keyval);
 
   // Exclude control characters (0x00–0x1F, 0x7F) and non-printable keys (0).
-  if (codePoint < 0x20 || codePoint === 0x7f) {
-    return null;
-  }
-
-  return String.fromCodePoint(codePoint);
+  return codePoint >= 0x20 && codePoint !== 0x7f;
 }

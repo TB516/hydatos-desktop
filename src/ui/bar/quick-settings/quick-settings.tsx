@@ -6,10 +6,8 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Fragment, useEffect, useState } from "react";
 import { type AudioState, audioState, speakerOsd } from "../../../state/audio.ts";
 import { type BatteryState, batteryState } from "../../../state/battery.ts";
-import { bluetoothState } from "../../../state/bluetooth.ts";
 import { brightnessLevel } from "../../../state/brightness.ts";
 import { lockSession } from "../../../state/lock-screen.ts";
-import { networkState } from "../../../state/network.ts";
 import { openQuickSettingsPanels } from "../../../state/osd.ts";
 import {
   type ConfirmablePowerAction,
@@ -24,7 +22,7 @@ import { useDarkStyleToggle } from "./dark-style.tsx";
 import { Drawer, DrawerRow, dimmed } from "./drawer.tsx";
 import { useKeepAwakeToggle } from "./keep-awake.tsx";
 import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
-import { networkIconName, useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
+import { useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
 import { usePowerModeToggle } from "./power-mode.tsx";
 import { QuickToggle, type QuickToggleTile } from "./quick-toggle.tsx";
 import { BrightnessSlider, MicrophoneSlider, VolumeSlider } from "./sliders.tsx";
@@ -37,7 +35,7 @@ const panel = css`
 `;
 
 const pillShape = css`
-  min-height: 40px;
+  min-height: 36px;
   border-radius: 999px;
   background-color: alpha(${theme.cardFg}, 0.1);
 
@@ -47,7 +45,7 @@ const pillShape = css`
 `;
 
 const circleButton = css`
-  min-width: 40px;
+  min-width: 36px;
   padding: 0;
 `;
 
@@ -62,8 +60,14 @@ const separator = css`
 `;
 
 /**
- * The bar's Quick Settings: a button with network, Bluetooth, volume and battery status that
- * opens GNOME's system panel, with the batteries, sliders, quick toggles and the power menu.
+ * The class on Quick Settings' bar button, for the bar to style it apart from the others. It's
+ * internal, so it leaves out the `hydatos-` prefix of the classes `style.css` can rely on.
+ */
+export const quickSettingsButtonClass = "quick-settings-button";
+
+/**
+ * The bar's Quick Settings: a button with volume, battery and power status that opens GNOME's
+ * system panel, with the batteries, sliders, quick toggles and the power menu.
  */
 export function QuickSettings() {
   const [isOpen, setIsOpen] = useState(false);
@@ -98,6 +102,7 @@ export function QuickSettings() {
   return (
     <GtkMenuButton
       hasFrame={false}
+      cssClasses={[quickSettingsButtonClass]}
       tooltipText="Quick Settings"
       accessibleLabel="Quick Settings"
       active={isOpen}
@@ -118,28 +123,23 @@ export function QuickSettings() {
   );
 }
 
-/** The bar button's icons. Each one hides when its hardware or service is missing. */
+/**
+ * The bar button's icons, kept to the volume and the machine's own battery, each while it's there,
+ * then a power icon that always shows, so there's something to click on any machine.
+ */
 function StatusIcons() {
-  const network = AsyncResult.getOrElse(useAtomValue(networkState), () => null);
-  const bluetooth = AsyncResult.getOrElse(useAtomValue(bluetoothState), () => null);
   const audio = AsyncResult.getOrElse(useAtomValue(audioState), () => null);
   const battery = AsyncResult.getOrElse(useAtomValue(batteryState), () => null);
 
-  const networkIcon = network === null ? null : networkIconName(network);
-  const bluetoothOn = bluetooth !== null && bluetooth.available && bluetooth.powered;
   const speaker = audio?.speaker ?? null;
   const batteryPresent = battery !== null && battery.present;
 
+  // As far apart as the tray's icons.
   return (
-    <GtkBox spacing={8}>
-      {networkIcon !== null && <GtkImage iconName={networkIcon} />}
-      {bluetoothOn && <GtkImage iconName="bluetooth-active-symbolic" />}
+    <GtkBox spacing={10}>
       {speaker !== null && <GtkImage iconName={speakerOsd(speaker).iconName} />}
       {batteryPresent && <BatteryStatus battery={battery} />}
-      {/* Something to click on a machine with none of the above. */}
-      {networkIcon === null && !bluetoothOn && speaker === null && !batteryPresent && (
-        <GtkImage iconName="system-shutdown-symbolic" />
-      )}
+      <GtkImage iconName="system-shutdown-symbolic" />
     </GtkBox>
   );
 }
@@ -201,7 +201,7 @@ function QuickSettingsPanel(props: {
 
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={PANEL_WIDTH} cssClasses={[panel]}>
-      <GtkBox spacing={12}>
+      <GtkBox spacing={8}>
         {batteries.length > 0 ? (
           <BatteryCapsule
             devices={batteries}

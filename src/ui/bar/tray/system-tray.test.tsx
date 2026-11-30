@@ -153,7 +153,7 @@ test("shows each visible item's icon and leaves out passive ones", async () => {
 
   const themed = buttonImage(await trayButton("Chat"));
   expect(themed?.getIconName()).toBe("mail-unread-symbolic");
-  expect(themed?.getPixelSize()).toBe(16);
+  expect(themed?.getPixelSize()).toBe(14);
   expect((await trayButton("Chat")).getTooltipText()).toBe("Chat\n2 unread messages");
 
   // Its icon name isn't in the theme, so the smallest pixmap that's sharp at 2× shows instead.

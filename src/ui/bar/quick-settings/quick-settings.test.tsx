@@ -403,6 +403,51 @@ async function expectGone(name: string) {
   await waitFor(() => expect(screen.queryByRole(Gtk.AccessibleRole.BUTTON, { name })).toBeNull());
 }
 
+/** The icon names in the bar button, leaving out the panel. */
+function barIcons(): ReadonlyArray<string> {
+  const names: Array<string> = [];
+  const visit = (widget: Gtk.Widget) => {
+    if (widget instanceof Gtk.Popover) {
+      return;
+    }
+    if (widget instanceof Gtk.Image) {
+      names.push(widget.getIconName() ?? "");
+    }
+    for (let child = widget.getFirstChild(); child !== null; child = child.getNextSibling()) {
+      visit(child);
+    }
+  };
+
+  visit(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Quick Settings" }));
+  return names;
+}
+
+test("keeps the bar button to the volume, the machine's own battery and power", async () => {
+  await renderQuickSettings({
+    ...laptop,
+    network: { ...laptop.network, vpns: [{ ...homeVpn, status: "connected" }] },
+    bluetooth: {
+      ...laptop.bluetooth,
+      devices: laptop.bluetooth.devices.map((device) => ({ ...device, connected: true })),
+    },
+    powerProfiles: { ...laptop.powerProfiles, activeProfile: "power-saver" },
+  });
+
+  await waitFor(() =>
+    expect(barIcons()).toEqual([
+      "audio-volume-medium-symbolic",
+      "battery-good-symbolic",
+      "system-shutdown-symbolic",
+    ]),
+  );
+});
+
+test("always shows power in the bar, even with nothing else to show", async () => {
+  await renderQuickSettings({ ...desktop, audio: { ...desktop.audio, speaker: null } });
+
+  await waitFor(() => expect(barIcons()).toEqual(["system-shutdown-symbolic"]));
+});
+
 test("hides the controls for hardware and services the machine doesn't have", async () => {
   await renderQuickSettings(desktop);
   await openPanel();

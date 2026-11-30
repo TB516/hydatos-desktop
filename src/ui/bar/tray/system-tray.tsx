@@ -11,32 +11,15 @@ import {
   trayItems,
 } from "../../../state/tray.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
-import { theme } from "../../theme.ts";
 import { TrayIcon } from "./tray-icon.tsx";
 import { TrayMenu } from "./tray-menu.tsx";
 
-// The bar's round buttons, a little narrower around the small icons. A button lights up while
-// its menu is open, as the bar's menu buttons do.
+// The bar styles tray buttons like its own, lit while their menu is open. They're narrower around
+// the small icons, so each is a 24px circle and icons sit 10px apart. The extra class outranks the
+// bar's rule.
 const tray = css`
-  & > button {
-    min-height: 26px;
-    margin: 3px;
-    padding: 0 7px;
-    border-radius: 999px;
-    background-color: transparent;
-    transition: background-color 150ms;
-  }
-
-  & > button:hover {
-    background-color: alpha(${theme.barFg}, 0.17);
-  }
-
-  & > button.open {
-    background-color: alpha(${theme.barFg}, 0.28);
-  }
-
-  & > button.open:hover {
-    background-color: alpha(${theme.barFg}, 0.32);
+  &.hydatos-tray > button {
+    padding: 0 5px;
   }
 `;
 
@@ -50,7 +33,7 @@ export function SystemTray() {
   }
 
   return (
-    <GtkBox cssClasses={["hydatos-tray", tray]}>
+    <GtkBox spacing={0} cssClasses={["hydatos-tray", tray]}>
       {visible.map((item) => (
         <TrayButton key={item.key} item={item} />
       ))}

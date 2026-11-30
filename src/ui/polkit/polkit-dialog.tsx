@@ -21,7 +21,7 @@ import {
   polkitPrompt,
   submitPolkitAuth,
 } from "../../state/polkit.ts";
-import { UserAvatar } from "../components/user-avatar.tsx";
+import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
 
 const backdrop = css`
@@ -214,7 +214,7 @@ function PolkitPromptWindow(props: { prompt: PolkitPrompt }) {
               />
             ) : (
               <GtkLabel
-                label={selectedIdentity.name}
+                label={userDisplayName(selectedIdentity.name)}
                 halign={Gtk.Align.CENTER}
                 cssClasses={[usernameLabel]}
               />

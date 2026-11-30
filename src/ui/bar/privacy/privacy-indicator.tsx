@@ -14,9 +14,14 @@ const privacyKinds = {
 } satisfies Record<PrivacyKind, { iconName: string; label: string }>;
 
 // GNOME's orange privacy pill with icons in the bar's color, a little lighter while hovered or
-// open. The extra class outranks the bar's pill rules, including while hovered and open.
+// open, and a little shorter than the bar's other buttons, so it reads as a badge. Its margin
+// keeps it clear of the buttons beside it, which sit without a gap. The extra class outranks the
+// bar's pill rules, including while hovered and open.
 const pill = css`
   &.hydatos-privacy-indicator > button {
+    min-height: 22px;
+    margin: 4px;
+    padding: 0 8px;
     background-color: ${theme.privacyBg};
     color: ${theme.barFg};
   }

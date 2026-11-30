@@ -5,7 +5,7 @@ import { GtkImage } from "@gtkx/jsx/gtk";
 import type { TrayItem, TrayPixmap } from "../../../state/tray.ts";
 
 /** The icon size in the bar, in logical pixels. */
-const ICON_SIZE = 16;
+const ICON_SIZE = 14;
 /** Shown for an item whose icon can't be found or drawn. */
 const FALLBACK_ICON = "application-x-executable-symbolic";
 /** The scale app icons are looked up at, which stays sharp on 1× and 2× screens alike. */
@@ -15,8 +15,9 @@ const LOOKUP_SCALE = 2;
 const pixmapTextures = new WeakMap<Uint8Array, Gdk.Texture>();
 
 /**
- * A tray item's icon at 16px and in full color: its icon name from the app's own icon folder or
- * the icon theme, else the pixmap that stays sharp at `LOOKUP_SCALE`, else a generic app icon.
+ * A tray item's icon at `ICON_SIZE` and in full color: its icon name from the app's own icon
+ * folder or the icon theme, else the pixmap that stays sharp at `LOOKUP_SCALE`, else a generic
+ * app icon.
  */
 export function TrayIcon(props: { item: TrayItem }) {
   const { iconName, iconThemePath, iconPixmaps } = props.item;
@@ -68,7 +69,7 @@ export function isThemedIcon(iconName: string): boolean {
   return display !== null && Gtk.IconTheme.getForDisplay(display).hasIcon(iconName);
 }
 
-/** The smallest pixmap at least 32px wide, so it stays sharp on 2× screens, else the largest. */
+/** The smallest pixmap at least `LOOKUP_SCALE` times the icon size, else the largest. */
 function closestPixmap(pixmaps: ReadonlyArray<TrayPixmap>): TrayPixmap | null {
   const bySize = pixmaps.toSorted((a, b) => a.width - b.width);
 

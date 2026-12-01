@@ -14,7 +14,10 @@ export type ShellActionName =
   | "volume-up"
   | "volume-down"
   | "volume-mute"
-  | "mic-mute";
+  | "mic-mute"
+  | "media-play-pause"
+  | "media-next"
+  | "media-previous";
 
 /** Exhaustive handlers registered on the running shell's `GApplication`. */
 export type ShellActionHandlers = Readonly<Record<ShellActionName, () => void>>;

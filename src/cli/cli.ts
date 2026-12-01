@@ -2,6 +2,7 @@ import type { Effect } from "effect";
 import { Command } from "effect/cli";
 import { brightnessCommand } from "./commands/brightness.ts";
 import { lockCommand } from "./commands/lock.ts";
+import { mediaCommand } from "./commands/media.ts";
 import { micCommand } from "./commands/mic.ts";
 import { volumeCommand } from "./commands/volume.ts";
 
@@ -12,6 +13,12 @@ import { volumeCommand } from "./commands/volume.ts";
 export function makeShellCli(startShell: Effect.Effect<void>) {
   return Command.make("hydatos-shell", {}, () => startShell).pipe(
     Command.withDescription("Hydatos desktop shell"),
-    Command.withSubcommands([lockCommand, brightnessCommand, volumeCommand, micCommand]),
+    Command.withSubcommands([
+      lockCommand,
+      brightnessCommand,
+      volumeCommand,
+      micCommand,
+      mediaCommand,
+    ]),
   );
 }

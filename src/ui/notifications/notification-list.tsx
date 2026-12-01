@@ -2,7 +2,7 @@ import { useAtomSet } from "@effect/atom-react";
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkScrolledWindow, GtkSwitch } from "@gtkx/jsx/gtk";
-import { useRef } from "react";
+import { type ReactNode, useCallback, useRef } from "react";
 import {
   clearNotifications,
   type NotificationCenterState,
@@ -11,8 +11,8 @@ import {
 import { theme } from "../theme.ts";
 import { NotificationCard } from "./notification-card.tsx";
 
-/** Tall enough for a few notifications, and short enough to sit beside the calendar. */
-const LIST_HEIGHT = 320;
+/** Tall enough for a few cards, and short enough to keep the panel inside small screens. */
+const LIST_HEIGHT = 360;
 
 const emptyState = css`
   color: ${theme.dimFg};
@@ -43,58 +43,72 @@ const clearDisabled = css`
 `;
 
 /**
- * The clock panel's notifications, newest first, with the Do Not Disturb switch and a Clear
- * button below them. Without notifications, it says so. Ages count up to `now`.
+ * The clock panel's notifications, newest first, with optional media cards above them in the same
+ * scroll area and the Do Not Disturb switch and Clear button pinned below. Without notifications,
+ * it says so. Ages count up to `now`.
  */
-export function NotificationList(props: { state: NotificationCenterState; now: number }) {
+export function NotificationList(props: {
+  state: NotificationCenterState;
+  now: number;
+  header?: (keepFocusInside: () => void) => ReactNode;
+}) {
   const setDnd = useAtomSet(setDoNotDisturb);
   const clear = useAtomSet(clearNotifications);
   const dndSwitchRef = useRef<Gtk.Switch | null>(null);
   const { notifications, doNotDisturb } = props.state;
   const hasNotifications = notifications.length > 0;
 
-  // Keeps keyboard focus inside the popover when the last card is dismissed, so Escape still closes
-  // it instead of letting focus fall back to the bar's menu button.
-  const keepFocusInside = () => {
+  // Moves focus to the stable DND switch when a focused card is about to unmount, so Escape still
+  // closes the popover instead of letting focus fall back to the bar's menu button.
+  const focusDndSwitch = useCallback(() => {
+    dndSwitchRef.current?.grabFocus();
+  }, []);
+
+  const keepFocusOnLastDismiss = () => {
     if (notifications.length <= 1) {
-      dndSwitchRef.current?.grabFocus();
+      focusDndSwitch();
     }
   };
 
+  const header = props.header?.(focusDndSwitch);
+
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} vexpand>
-      {!hasNotifications ? (
-        <GtkBox
-          orientation={Gtk.Orientation.VERTICAL}
-          spacing={12}
-          vexpand
-          valign={Gtk.Align.CENTER}
-          cssClasses={[emptyState]}
-        >
-          <GtkImage iconName="preferences-system-notifications-symbolic" pixelSize={64} />
-          <GtkLabel label="No Notifications" />
+      <GtkScrolledWindow
+        hscrollbarPolicy={Gtk.PolicyType.NEVER}
+        minContentHeight={LIST_HEIGHT}
+        maxContentHeight={LIST_HEIGHT}
+        vexpand
+        cssClasses={["hydatos-notification-list"]}
+      >
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} vexpand>
+          {header}
+          {!hasNotifications ? (
+            <GtkBox
+              orientation={Gtk.Orientation.VERTICAL}
+              spacing={12}
+              vexpand
+              valign={Gtk.Align.CENTER}
+              cssClasses={[emptyState]}
+            >
+              <GtkImage iconName="preferences-system-notifications-symbolic" pixelSize={64} />
+              <GtkLabel label="No Notifications" />
+            </GtkBox>
+          ) : (
+            <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
+              {notifications.map((notification) => (
+                <NotificationCard
+                  key={notification.id}
+                  notification={notification}
+                  variant="listed"
+                  now={props.now}
+                  onBeforeRemove={keepFocusOnLastDismiss}
+                />
+              ))}
+            </GtkBox>
+          )}
         </GtkBox>
-      ) : (
-        <GtkScrolledWindow
-          hscrollbarPolicy={Gtk.PolicyType.NEVER}
-          minContentHeight={LIST_HEIGHT}
-          maxContentHeight={LIST_HEIGHT}
-          vexpand
-          cssClasses={["hydatos-notification-list"]}
-        >
-          <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6}>
-            {notifications.map((notification) => (
-              <NotificationCard
-                key={notification.id}
-                notification={notification}
-                variant="listed"
-                now={props.now}
-                onBeforeRemove={keepFocusInside}
-              />
-            ))}
-          </GtkBox>
-        </GtkScrolledWindow>
-      )}
+      </GtkScrolledWindow>
       <GtkBox spacing={12} cssClasses={[footer]}>
         <GtkLabel label="Do Not Disturb" />
         <GtkSwitch

@@ -78,6 +78,22 @@ it.effect("routes volume and microphone keys to the running shell", () =>
   }),
 );
 
+it.effect("routes media keys to the running shell", () =>
+  Effect.gen(function* () {
+    const playPause = yield* runCli(["media", "play-pause"]);
+    const next = yield* runCli(["media", "next"]);
+    const previous = yield* runCli(["media", "previous"]);
+    const unknown = yield* runCli(["media", "stop"]).pipe(Effect.flip);
+
+    expect([playPause.invoked, next.invoked, previous.invoked]).toEqual([
+      ["media-play-pause"],
+      ["media-next"],
+      ["media-previous"],
+    ]);
+    expect(unknown).toMatchObject({ _tag: "ShowHelp" });
+  }),
+);
+
 it.effect("rejects unknown subcommands", () =>
   Effect.gen(function* () {
     const error = yield* runCli(["does-not-exist"]).pipe(Effect.flip);

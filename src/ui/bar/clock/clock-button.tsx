@@ -12,6 +12,7 @@ import {
   setNotificationsPanelOpen,
 } from "../../../state/notifications.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
+import { MediaControls } from "../../media/media-controls.tsx";
 import { NotificationList } from "../../notifications/notification-list.tsx";
 import { theme } from "../../theme.ts";
 import { type CalendarView, localDay } from "./calendar.ts";
@@ -104,6 +105,7 @@ export function ClockButton() {
             time={time.value}
             date={date}
             notifications={notifications}
+            onClose={() => setIsOpen(false)}
           />
         </BarDropdown>
       }
@@ -138,6 +140,7 @@ function ClockPanel(props: {
   time: DateTime.Zoned;
   date: string;
   notifications: NotificationCenterState;
+  onClose: () => void;
 }) {
   const today = localDay(props.time);
   const thisMonth = DateTime.startOf(today, "month");
@@ -159,8 +162,13 @@ function ClockPanel(props: {
   return (
     <GtkBox>
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} widthRequest={400} marginEnd={12}>
-        {/* Media controls go above the notifications. */}
-        <NotificationList state={props.notifications} now={DateTime.toEpochMillis(props.time)} />
+        <NotificationList
+          state={props.notifications}
+          now={DateTime.toEpochMillis(props.time)}
+          header={(keepFocusInside) => (
+            <MediaControls onRaise={props.onClose} onFocusLeaving={keepFocusInside} />
+          )}
+        />
       </GtkBox>
       <GtkSeparator orientation={Gtk.Orientation.VERTICAL} marginTop={6} marginBottom={6} />
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12}>

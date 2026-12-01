@@ -75,7 +75,7 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 
 ### On-screen display and shell actions
 
-- **Shell actions.** Compositor keybinds invoke the running shell via standard `GApplication` actions over D-Bus (`io.github.TB516.HydatosShell`), such as `hydatos-shell volume up` or `hydatos-shell lock`, with no custom IPC socket.
+- **Shell actions.** Compositor keybinds invoke the running shell via standard `GApplication` actions over D-Bus (`io.github.TB516.HydatosShell`), such as `hydatos-shell volume up`, `hydatos-shell media play-pause` or `hydatos-shell lock`, with no custom IPC socket.
 - **OSD.** A compact GNOME-dark pill near the bottom center of the focused monitor (`OVERLAY` layer, click-through, no keyboard focus) that fades out after about 1.5 seconds. Shows for GNOME's standard hardware set: speaker volume/mute, microphone mute, screen brightness and keyboard backlight (when present). Suppressed while Quick Settings is open.
 
 ### Notifications
@@ -86,6 +86,15 @@ The shell is the session's notification daemon, serving the standard `org.freede
 - **Cards.** The app's name and how long ago it arrived ("now", "5m", "2h"), a dismiss ×, the picture (the app's image, an image file, or its icon, falling back to its desktop entry's), the summary in bold, the body with bold, italic and underline kept, and up to three action pills. Clicking the card runs the app's default action, when it has one. Critical notifications are edged in the system's warning color.
 - **The list.** The clock panel's left column lists notifications newest first, up to 50, with a Do Not Disturb switch and a Clear button below. Banners that time out stay in the list until dismissed or cleared. Transient notifications only ever show as banners. Opening the panel or clearing the list clears the dot on the clock.
 - **Do Not Disturb** holds back every banner except critical ones, and notifications still land in the list. It's GNOME's own `show-banners` setting, so GNOME's settings and apps that read it agree, and without GNOME's settings installed it still works for the session. While the clock panel is open, banners other than critical ones are held back too.
+
+### Media controls
+
+The shell follows media players through the standard MPRIS2 interface (`org.mpris.MediaPlayer2.*` on the session bus) that music players, video players and browsers serve.
+
+- **Cards.** GNOME-style cards above the notifications in the clock panel's left column, one per player, with no seek bar: the track's album art in a rounded square (or the player's icon, or a generic music icon), the title in bold, and the artist and player's name below it, each on one line that ellipsizes. Round previous, play or pause, and next buttons sit on the right, dimmed and unclickable when the player doesn't offer that action. Clicking the art or title brings the player's window up and closes the panel, when the player allows it. Without players, the cards take no room at all.
+- **Which players.** Players that say they can't be controlled are left out, like GNOME Shell, and so are stopped ones with no track loaded. Playing players come first, then the most recently played.
+- **Album art** comes from the track's `mpris:artUrl`: a local file, an image inside the URL (`data:`), or a web address, downloaded within 5 seconds and up to 2 MB. The last few are kept in memory, so the same art isn't fetched twice. Art that can't be loaded falls back to the player's icon, and won't be retried for that address for a minute.
+- **Media keys** (`hydatos-shell media play-pause`, `next`, `previous`) control the first player in that order: the playing one, or else the most recently played. They do nothing without players. The shell follows players from startup, so the keys work before the clock panel has ever opened.
 
 ### Lock screen, idle and polkit
 

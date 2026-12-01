@@ -14,6 +14,7 @@ import { IdleMonitor } from "../services/idle-monitor.ts";
 import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
+import { Media } from "../services/media/media.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Network } from "../services/network/network.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
@@ -59,6 +60,7 @@ const shellLayer = Layer.mergeAll(
   IdleMonitor.layer,
   KeyboardBacklight.layer,
   Launcher.layer,
+  Media.layer,
   Monitors.layer,
   Network.layer,
   Notifications.layer,

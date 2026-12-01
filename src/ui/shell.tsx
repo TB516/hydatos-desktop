@@ -7,6 +7,7 @@ import { stepVolume, toggleMicMute, toggleSpeakerMute } from "../state/audio.ts"
 import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
 import { lockSession } from "../state/lock-screen.ts";
+import { mediaNext, mediaPlayers, mediaPlayPause, mediaPrevious } from "../state/media.ts";
 import { monitors } from "../state/monitors.ts";
 import { notificationState } from "../state/notifications.ts";
 import { trayItems } from "../state/tray.ts";
@@ -31,12 +32,17 @@ export function Shell() {
   const volume = useAtomSet(stepVolume);
   const speakerMute = useAtomSet(toggleSpeakerMute);
   const micMute = useAtomSet(toggleMicMute);
+  const playPause = useAtomSet(mediaPlayPause);
+  const next = useAtomSet(mediaNext);
+  const previous = useAtomSet(mediaPrevious);
   useAtomMount(userStylesheet);
   useAtomMount(idleWatcher);
   // Keeps the tray's watcher and host on the bus with no bar, so apps' icons are there when one comes.
   useAtomMount(trayItems);
   // Serves the notification daemon from the start, so no app's notification goes missing.
   useAtomMount(notificationState);
+  // Follows media players from the start, so the media keys work before the clock panel opens.
+  useAtomMount(mediaPlayers);
 
   return (
     <AdwApplication
@@ -53,6 +59,9 @@ export function Shell() {
           "volume-down": () => volume("down"),
           "volume-mute": () => speakerMute(),
           "mic-mute": () => micMute(),
+          "media-play-pause": () => playPause(),
+          "media-next": () => next(),
+          "media-previous": () => previous(),
         });
       }}
     >

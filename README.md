@@ -1,6 +1,6 @@
 # Hydatos Desktop
 
-The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
+The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, media controls, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
 
 ## Customize the look
 
@@ -47,6 +47,7 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-notification`          | One notification, in a banner or the clock panel, with `.critical` when urgent  |
 | `.hydatos-notification-list`     | The scrolling list of notifications in the clock panel                          |
 | `.hydatos-notification-banner`   | The window a notification banner pops up in                                     |
+| `.hydatos-media-player`          | One media player's card in the clock panel                                      |
 | `.hydatos-tray`                  | The tray icons in the bar                                                       |
 | `.hydatos-tray-item`             | One app's tray icon, with `.open` while its menu is open                        |
 | `.hydatos-tray-menu`             | The menu that opens from a tray icon                                            |

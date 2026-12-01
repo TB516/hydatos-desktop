@@ -1,11 +1,14 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
-import { css } from "@gtkx/css";
-import * as Gtk from "@gtkx/gi/gtk";
+import { css, cx } from "@gtkx/css";
+import * as Adw from "@gtkx/gi/adw";
+import type * as Gdk from "@gtkx/gi/gdk";
+import type * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
-import { GtkBox, GtkEventControllerMotion, GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkEventControllerMotion, GtkWindow } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
+  bannerDuration,
   notificationState,
   setNotificationBannerHovered,
   type ShellNotification,
@@ -13,28 +16,51 @@ import {
 import { NotificationCard } from "./notification-card.tsx";
 
 const BANNER_WIDTH = 400;
+const FADE_OUT_MS = 150;
 
 const bannerWindow = css`
   background-color: transparent;
 `;
 
-// Room for the card's shadow inside the transparent window.
-const bannerMargin = css`
-  margin: 0 12px 18px;
+// Room inside the transparent window for the card's shadow, and above it for the card to drop in
+// from. Starts invisible, so the first frame after the window maps never flashes.
+const bannerFrame = css`
+  @keyframes hydatos-banner-in {
+    from {
+      opacity: 0;
+      transform: translateY(-8px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  margin: 8px 12px 18px;
+  opacity: 0;
+`;
+
+// The bar's menus' 160ms glide: a fast start, so it feels immediate, and a soft settle.
+const enteredFrame = css`
+  opacity: 1;
+  animation: hydatos-banner-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
 `;
 
 /**
- * The GNOME-style notification banner, top center on the focused monitor, one at a time. It
- * fades in and out, keeps showing the last notification while it fades out, and holds its
- * timer while the pointer is over it.
+ * The GNOME-style notification banner, top center on `monitor`, or on the focused monitor
+ * without one, one at a time. It drops in and fades out, keeps showing the last notification
+ * while it fades out, and holds its timer while the pointer is over it. The next notification
+ * waits for the last one to fade out, then drops in on its own; an app replacing the shown one
+ * updates it in place.
  */
-export function NotificationBanner() {
+export function NotificationBanner(props: { monitor: Gdk.Monitor | null }) {
   const result = useAtomValue(notificationState);
   const banner = AsyncResult.isSuccess(result) ? result.value.banner : null;
   const [shown, setShown] = useState(banner);
   const hide = useCallback(() => setShown(null), []);
 
-  if (banner !== null && banner !== shown) {
+  if (banner !== null && banner !== shown && (shown === null || banner.id === shown.id)) {
     setShown(banner);
   }
 
@@ -42,45 +68,110 @@ export function NotificationBanner() {
     return null;
   }
 
-  return <BannerWindow notification={shown} visible={banner !== null} onHidden={hide} />;
+  return (
+    // A new window for each notification, so each one drops in from the top.
+    <BannerWindow
+      key={shown.id}
+      notification={shown}
+      visible={banner?.id === shown.id}
+      monitor={props.monitor}
+      onHidden={hide}
+    />
+  );
 }
 
 function BannerWindow(props: {
   notification: ShellNotification;
   visible: boolean;
+  monitor: Gdk.Monitor | null;
   onHidden: () => void;
 }) {
   const setHovered = useAtomSet(setNotificationBannerHovered);
+  const [isHovered, setIsHovered] = useState(false);
   const [isLayerSurface, setIsLayerSurface] = useState(false);
-  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
+  // The drop-in waits for the window to map, so it never runs before anything is on screen.
   const [isMapped, setIsMapped] = useState(false);
-  const reveal = props.visible && isMapped;
-  const { onHidden } = props;
+  const frameRef = useRef<Gtk.Box | null>(null);
+  const fadeRef = useRef<Adw.TimedAnimation | null>(null);
+  const { visible, monitor, onHidden } = props;
 
-  // If the banner goes before the window maps, the revealer never runs a fade-out to call onHidden.
+  // The banner's timer forgets the pointer once the banner goes, so its expiry bar does too.
+  if (!visible && isHovered) {
+    setIsHovered(false);
+  }
+
+  // A going banner's window may go before the pointer leaves it, so this tells the timer, which
+  // may already be the next banner's waiting to drop in.
   useEffect(() => {
-    if (!props.visible && !isMapped) {
-      onHidden();
+    if (!visible) {
+      setHovered(false);
     }
-  }, [props.visible, isMapped, onHidden]);
+  }, [visible, setHovered]);
 
-  const makeBannerSurface = useCallback((window: Gtk.Window | null) => {
-    if (window === null) {
+  // Fades out once the banner goes, and back in if a new one comes mid-fade. Only a finished
+  // fade-out hides it. Adwaita finishes straight away when the system turns animations off.
+  useEffect(() => {
+    const frame = frameRef.current;
+
+    if (!isMapped || frame === null) {
+      // Gone before the window mapped, so there's nothing to fade.
+      if (!visible) {
+        onHidden();
+      }
+
       return;
     }
 
-    // No output, so the compositor puts it on the focused monitor.
-    if (!LayerShell.isLayerWindow(window)) {
-      LayerShell.initForWindow(window);
-      LayerShell.setNamespace(window, "hydatos-notification");
-      LayerShell.setLayer(window, LayerShell.Layer.OVERLAY);
-      LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.NONE);
-      LayerShell.setAnchor(window, LayerShell.Edge.TOP, true);
-      LayerShell.setMargin(window, LayerShell.Edge.TOP, 6);
+    let fade = fadeRef.current;
+
+    if (fade === null) {
+      if (visible) {
+        return;
+      }
+
+      const animation = Adw.TimedAnimation.new(
+        frame,
+        1,
+        0,
+        FADE_OUT_MS,
+        Adw.PropertyAnimationTarget.new(frame, "opacity"),
+      );
+      animation.connect("done", () => {
+        if (animation.getValueTo() === 0) {
+          onHidden();
+        }
+      });
+      fadeRef.current = animation;
+      fade = animation;
     }
 
-    setIsLayerSurface(true);
-  }, []);
+    fade.setValueFrom(frame.getOpacity());
+    fade.setValueTo(visible ? 1 : 0);
+    fade.play();
+  }, [visible, isMapped, onHidden]);
+
+  useEffect(() => () => fadeRef.current?.pause(), []);
+
+  const makeBannerSurface = useCallback(
+    (window: Gtk.Window | null) => {
+      if (window === null) {
+        return;
+      }
+
+      if (!LayerShell.isLayerWindow(window)) {
+        LayerShell.initForWindow(window);
+        LayerShell.setNamespace(window, "hydatos-notification");
+        LayerShell.setLayer(window, LayerShell.Layer.OVERLAY);
+        LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.NONE);
+        LayerShell.setAnchor(window, LayerShell.Edge.TOP, true);
+      }
+
+      // Without a monitor, the compositor puts it on the focused one.
+      LayerShell.setMonitor(window, monitor);
+      setIsLayerSurface(true);
+    },
+    [monitor],
+  );
 
   return (
     <GtkWindow
@@ -89,36 +180,36 @@ function BannerWindow(props: {
       decorated={false}
       canFocus={false}
       // Ignores pointer enter and clicks while fading out, so hover pause can't get stuck.
-      canTarget={props.visible}
+      canTarget={visible}
       cssClasses={["hydatos-notification-banner", bannerWindow]}
     >
-      <GtkRevealer
-        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={150}
-        revealChild={reveal}
+      <GtkBox
+        ref={frameRef}
+        widthRequest={BANNER_WIDTH}
         onMap={() => setIsMapped(true)}
-        // Only a finished fade-out hides the banner. A new one mid-fade turns it back around.
-        onNotifyChildRevealed={(revealed, revealer) => {
-          if (!revealed && !revealer.getRevealChild()) {
-            props.onHidden();
-          }
-        }}
+        cssClasses={cx(bannerFrame, isMapped && enteredFrame)}
         controllers={
           <GtkEventControllerMotion
-            onEnter={() => setHovered(true)}
-            onLeave={() => setHovered(false)}
+            onEnter={() => {
+              setIsHovered(true);
+              setHovered(true);
+            }}
+            onLeave={() => {
+              setIsHovered(false);
+              setHovered(false);
+            }}
           />
         }
       >
-        <GtkBox widthRequest={BANNER_WIDTH} cssClasses={[bannerMargin]}>
-          {/* A banner is always new. */}
-          <NotificationCard
-            notification={props.notification}
-            variant="banner"
-            now={props.notification.receivedAt}
-          />
-        </GtkBox>
-      </GtkRevealer>
+        {/* A banner is always new. */}
+        <NotificationCard
+          notification={props.notification}
+          variant="banner"
+          now={props.notification.receivedAt}
+          durationMs={bannerDuration(props.notification)}
+          paused={isHovered}
+        />
+      </GtkBox>
     </GtkWindow>
   );
 }

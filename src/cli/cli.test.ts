@@ -52,6 +52,15 @@ it.effect("routes subcommands to the running shell without starting a second ins
   }),
 );
 
+it.effect("routes launcher toggle to the running shell", () =>
+  Effect.gen(function* () {
+    const result = yield* runCli(["launcher", "toggle"]);
+
+    expect(result.startedShell).toBe(false);
+    expect(result.invoked).toEqual(["launcher-toggle"]);
+  }),
+);
+
 it.effect("routes brightness up and down to the running shell", () =>
   Effect.gen(function* () {
     const up = yield* runCli(["brightness", "up"]);

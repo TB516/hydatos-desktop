@@ -72,7 +72,12 @@ function TrayButton(props: { item: TrayItem }) {
         <GtkGestureClick
           key="menu"
           button={Gdk.BUTTON_SECONDARY}
-          onPressed={() => setIsMenuOpen(hasMenu)}
+          // On release, like a left click, so the bar has taken the keyboard by the time it opens.
+          onReleased={(_nPress, x, y, gesture) => {
+            if (hasMenu && gesture.getWidget()?.contains(x, y)) {
+              setIsMenuOpen(true);
+            }
+          }}
         />,
         <GtkGestureClick
           key="secondary"

@@ -219,12 +219,14 @@ test("lists notifications in the panel, dismisses and clears them, and dots the 
 
   send(1, { appName: "Backups", summary: "Backup failed", body: "exit code <b>1</b>" });
   send(2, { summary: "Ada", body: "Lunch?", actions: [{ key: "reply", label: "Reply" }] });
-  expect(
-    await screen.findByRole(Gtk.AccessibleRole.IMG, { name: "Unseen notifications" }),
-  ).toBeVisible();
+  const dot = await screen.findByRole(Gtk.AccessibleRole.IMG, { name: "Unseen notifications" });
+  expect(dot).toBeVisible();
+  expect([dot.getWidth(), dot.getHeight()]).toEqual([5, 5]);
 
   await openClock();
   expect(await screen.findByText("Backup failed")).toBeVisible();
+  // Only a live banner counts down to hiding.
+  expect(screen.queryByRole(Gtk.AccessibleRole.PROGRESS_BAR, { name: "Time left" })).toBeNull();
   expect(screen.getByText("exit code 1")).toBeVisible();
   expect(screen.getByText("Backups · now")).toBeVisible();
   expect(screen.getByText("Ada")).toBeVisible();

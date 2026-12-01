@@ -40,7 +40,7 @@ The app IDs double as the D-Bus names.
 - **Center.** A 12-hour clock that follows time zone changes without a restart. Beside it, a crossed-out bell while Do Not Disturb is on, or else a small dot while there are notifications you haven't seen. Clicking it opens a panel with notifications, media controls and Do Not Disturb on the left and the calendar on the right. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the battery and connected devices' batteries, the volume, microphone and brightness sliders, network, Bluetooth, power profiles, keyboard backlight, dark style, Keep Awake and the power menu.
 
-By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
+By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. It only takes the keyboard while one of its menus or panels is open, so keyboard shortcuts like Alt+Tab keep working once it closes. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
 
 The styling follows GNOME Shell's dark theme: a black bar, and menus and panels as rounded cards that slide down out of it, with GNOME's own colors and spacing. GNOME Shell draws with its own toolkit, which only runs inside its compositor, so the shell rebuilds the look in GTK on top of Adwaita's widgets. The shell is always dark, like GNOME Shell. The accent color follows the system's.
 
@@ -82,7 +82,7 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 
 The shell is the session's notification daemon, serving the standard `org.freedesktop.Notifications` interface (version 1.2) that apps and `notify-send` use. It asks for the name without replacing anyone, so while another daemon like Noctalia's holds it, the request waits and the shell takes over when that daemon exits.
 
-- **Banners.** GNOME-style: a card at the top center of the focused monitor (`OVERLAY` layer, no keyboard focus) that fades in and out, one at a time. A burst keeps the three newest waiting (shown in arrival order), and critical notifications go ahead of the rest. A banner hides after 4 seconds, or the app's own timeout kept between 2 and 15 seconds, and the pointer over it pauses that. Critical notifications, and ones that ask to stay, show until dismissed.
+- **Banners.** GNOME-style: a card at the top center of the bar's monitor (`OVERLAY` layer, no keyboard focus), or of the focused monitor while there's no bar, one at a time. It drops in with the bar's menus' short glide and fade, and fades out. The next one waits for the last to fade out, then drops in on its own, while an app updating the shown notification changes it in place. A burst keeps the three newest waiting (shown in arrival order), and critical notifications go ahead of the rest. A banner hides after 4 seconds, or the app's own timeout kept between 2 and 15 seconds, and a thin accent-colored bar along its bottom edge shrinks from both ends toward the middle as that runs out, with no track behind it. The pointer over it pauses both, and an update starts the bar over. Critical notifications, and ones that ask to stay, show until dismissed, with no bar.
 - **Cards.** The app's name and how long ago it arrived ("now", "5m", "2h"), a dismiss ×, the picture (the app's image, an image file, or its icon, falling back to its desktop entry's), the summary in bold, the body with bold, italic and underline kept, and up to three action pills. Clicking the card runs the app's default action, when it has one. Critical notifications are edged in the system's warning color.
 - **The list.** The clock panel's left column lists notifications newest first, up to 50, with a Do Not Disturb switch and a Clear button below. Banners that time out stay in the list until dismissed or cleared. Transient notifications only ever show as banners. Opening the panel or clearing the list clears the dot on the clock.
 - **Do Not Disturb** holds back every banner except critical ones, and notifications still land in the list. It's GNOME's own `show-banners` setting, so GNOME's settings and apps that read it agree, and without GNOME's settings installed it still works for the session. While the clock panel is open, banners other than critical ones are held back too.
@@ -104,23 +104,24 @@ The shell follows media players through the standard MPRIS2 interface (`org.mpri
 
 ## Launcher
 
-The launcher is a centered search popup in the same GNOME dark card style as the menus, opened by a compositor keybind calling a shell action (such as `hydatos-shell launcher toggle`). Leaving its layer-shell output unset lets the compositor open it on the focused monitor; it takes exclusive keyboard focus while open and closes on Escape or a click outside.
+The launcher is a search card in the same GNOME dark card style as the menus, opened by a compositor keybind calling a shell action (`hydatos-shell launcher toggle`). It floats on a transparent full-screen `OVERLAY` layer surface with no dimming, centered across and hanging 20% down from the top, so the search entry stays put while the results below it grow and shrink as you type. Leaving its layer-shell output unset lets the compositor open it on the focused monitor; it takes exclusive keyboard focus while open and closes on Escape or a click outside the card.
 
 The command menu stays on the left of the bar for curated shortcuts and commands. The launcher has no command runner, neither by default nor as a built-in provider.
 
-- **Empty state.** Before you type, it shows a short list of your pinned apps first, then your most-used/recent apps (with pins omitted so nothing repeats). This covers pins while the dock is parked.
-- **App search.** Installed apps are searched with fuzzy matching, and launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
+- **Empty state.** Before you type, it lists every app by frecency (how often and how lately you launched it), then by name. There are no manual pins: launches are counted automatically in `$XDG_STATE_HOME/hydatos-shell/app-usage.json`, and each count halves every 14 days, so apps you use now rise and ones you stopped using sink.
+- **App search.** Installed apps are re-read each time it opens, so new and removed apps show up without restarting the shell. They're searched with fuzzy matching (`fuzzysort`) over the name, generic name, keywords, desktop ID and description, with the name counting most and frecency breaking near-ties. The matched letters of each name are highlighted in the accent color. Apps are launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
+- **Keyboard.** The search entry keeps focus throughout: ↓/↑, Tab/Shift+Tab and Ctrl+N/Ctrl+P move the selection, typing selects the best match again, and Enter launches the selected app.
 - **Result layout.** A flat list, with apps always at the top. If slower results from external providers arrive later, they append below without stealing selection.
 - **Providers (later).** External app providers are parked for now, with the planned direction being `org.gnome.Shell.SearchProvider2` over D-Bus (opt-in per provider in settings, matching Flatpak's `DefaultDisabled=true`) plus a standalone provider API for non-app providers like timers. One known limit of `SearchProvider2` on Wayland: `ActivateResult` and `LaunchSearch` pass a timestamp rather than an `xdg-activation` token, so raising an already-open window may mark it urgent instead of focusing it.
 
 ## Settings
 
-The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, launcher pins, bar placement, module toggles, idle timeouts, and how far each volume key press goes (5% by default) and how loud it may go (100% by default, or higher to overamplify). Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
+The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, bar placement, module toggles, idle timeouts, and how far each volume key press goes (5% by default) and how loud it may go (100% by default, or higher to overamplify). Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
 
 - **One file,** next to `style.css`. It gets split only if it grows too big.
-- **OS defaults** go in `/etc/xdg/hydatos-shell/settings.jsonc`. The user's file overrides it per top-level key, so setting `commands` or `pins` replaces the OS's whole list instead of merging into it.
+- **OS defaults** go in `/etc/xdg/hydatos-shell/settings.jsonc`. The user's file overrides it per top-level key, so setting `commands` replaces the OS's whole list instead of merging into it.
 - **Built-in defaults** apply when neither file exists, and pick no products.
-- **The settings app writes the file in place** with `jsonc-parser`, so your comments and layout survive. The shell otherwise only reads the file, except for explicit in-place user actions such as pinning or unpinning an app from the launcher, which reuse that same writer.
+- **The settings app writes the file in place** with `jsonc-parser`, so your comments and layout survive. The shell itself only reads the file.
 - **Changes apply on save.** A broken file shows a notification with the line and column, and the shell keeps the last working settings.
 - **A JSON Schema ships with the shell,** so an editor can autocomplete and check the file.
 
@@ -182,8 +183,8 @@ These modules mark where an extension system would go, if one is ever needed.
 ### Later
 
 - The settings file
-- Launcher (apps + pins first; `SearchProvider2` and standalone providers later)
-- Dock (parked while pins live in the launcher)
+- Launcher providers (`SearchProvider2` and standalone providers)
+- Dock (parked; the launcher's frecency order covers favorite apps meanwhile)
 - The settings app
 - Optional modules: system stats, bootc update indicator, calendar events
 - An extension system, only if the optional modules outgrow on/off settings

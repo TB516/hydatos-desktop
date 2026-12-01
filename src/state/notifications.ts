@@ -374,8 +374,12 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
   } satisfies NotificationCenter;
 });
 
-/** How long a banner shows, or null when it stays until dismissed. */
-function bannerDuration(notification: Notification): number | null {
+/**
+ * How long a banner shows before it hides, in milliseconds, or null when it stays until
+ * dismissed: critical notifications and ones with a timeout of 0. Otherwise the app's own
+ * timeout, kept between 2 and 15 seconds, or 4 seconds by default.
+ */
+export function bannerDuration(notification: Notification): number | null {
   if (notification.urgency === "critical" || notification.expireTimeout === 0) {
     return null;
   }

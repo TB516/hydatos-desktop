@@ -3,7 +3,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Stream } from "effect";
 import { expect, test, vi } from "vitest";
-import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher.ts";
+import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher/launcher.ts";
 import {
   type DesktopNotification,
   Notifications,

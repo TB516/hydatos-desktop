@@ -9,6 +9,7 @@ const GTK_ACTIONS_INTERFACE = "org.gtk.Actions";
 /** Action names exposed by the running shell over `org.gtk.Actions`. */
 export type ShellActionName =
   | "lock"
+  | "launcher-toggle"
   | "brightness-up"
   | "brightness-down"
   | "volume-up"

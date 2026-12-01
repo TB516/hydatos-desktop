@@ -2,6 +2,18 @@
 
 The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, media controls, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
 
+## Launch apps
+
+The app launcher opens from a keyboard shortcut. Bind a key in your compositor to `hydatos-shell launcher toggle`, for example in niri:
+
+```kdl
+binds {
+    Mod+Space { spawn "hydatos-shell" "launcher" "toggle"; }
+}
+```
+
+Start typing to find an app by its name, what kind of app it is or its keywords. ↑ and ↓ (or Tab) pick a different app and Enter starts it. Escape, or a click outside the launcher, closes it. Before you type, it lists the apps you've used most, and most lately, first. It learns this from what you start, with nothing to set up.
+
 ## Customize the look
 
 The shell reads your own stylesheet from `~/.config/hydatos-shell/style.css`. Create the file and the shell picks it up right away, and again every time you save it. Delete the file to go back to the default look.
@@ -12,7 +24,7 @@ The simplest change is a color. Set any of these on `:root`:
 | ------------------------ | -------------------------------------------------------------------------- |
 | `--hydatos-bar-bg`       | The bar's background                                                       |
 | `--hydatos-bar-fg`       | The bar's text and icons                                                   |
-| `--hydatos-card-bg`      | Menus, panels, notification banners, OSD and dialogs                       |
+| `--hydatos-card-bg`      | Menus, panels, the launcher, notification banners, OSD and dialogs         |
 | `--hydatos-card-fg`      | Text in menus, panels, OSD and dialogs                                     |
 | `--hydatos-card-border`  | The edge around menus, panels and inputs                                   |
 | `--hydatos-row-hover-bg` | A hovered menu row or button                                               |
@@ -42,6 +54,9 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-dropdown`              | Any menu or panel that opens from the bar                                       |
 | `.hydatos-command-menu`          | The command menu                                                                |
 | `.hydatos-command`               | One command in the command menu                                                 |
+| `.hydatos-launcher`              | The app launcher's card                                                         |
+| `.hydatos-launcher-entry`        | The launcher's search box                                                       |
+| `.hydatos-launcher-row`          | One app in the launcher, with `.selected` on the one Enter starts               |
 | `.hydatos-clock-panel`           | The panel that opens from the clock                                             |
 | `.hydatos-calendar`              | The calendar, with `.day`, `.today`, `.weekend` and `.other-month` on its days  |
 | `.hydatos-notification`          | One notification, in a banner or the clock panel, with `.critical` when urgent  |

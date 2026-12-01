@@ -1,9 +1,10 @@
-import type * as Gdk from "@gtkx/gi/gdk";
-import type * as Gtk from "@gtkx/gi/gtk";
+import * as Gdk from "@gtkx/gi/gdk";
+import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { css } from "@gtkx/css";
-import { GtkBox, GtkCenterBox, GtkWindow } from "@gtkx/jsx/gtk";
-import { useCallback, useState } from "react";
+import { GtkBox, GtkCenterBox, GtkEventControllerLegacy, GtkWindow } from "@gtkx/jsx/gtk";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { BarDropdownTracker } from "../components/bar-dropdown.tsx";
 import { theme } from "../theme.ts";
 import { ClockButton } from "./clock/clock-button.tsx";
 import { CommandMenu } from "./command-menu/command-menu.tsx";
@@ -72,14 +73,84 @@ const bar = css`
 /** The screen edge a bar sits on. Becomes a setting later. */
 export type BarEdge = "top" | "bottom";
 
-/** One monitor's bar: a layer-shell window along the edge that reserves its own space. */
+// How long after a press ends the bar keeps taking the keyboard, for a dropdown it opens to count.
+const pressGraceMs = 300;
+
+/**
+ * One monitor's bar: a layer-shell window along the edge that reserves its own space.
+ *
+ * The bar takes the keyboard only while one of its dropdowns is open. Left on, niri keeps the
+ * keyboard on the bar after a dropdown closes, so Alt+Tab stops working until a window is clicked.
+ * A dropdown's popup only gets the keyboard, for Escape and arrow keys, if the bar already
+ * allowed it when the popup opened, and gtk4-layer-shell only applies a change on the bar's next
+ * frame. So a press on the bar allows it ahead of the release that opens a dropdown, and keeps it
+ * a moment after.
+ */
 export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
   const [isLayerSurface, setIsLayerSurface] = useState(false);
+  const windowRef = useRef<Gtk.Window | null>(null);
+  const openDropdowns = useRef(0);
+  const isPressed = useRef(false);
+  const pressGrace = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+
+  const updateKeyboardMode = useCallback(() => {
+    const window = windowRef.current;
+
+    if (window === null || !LayerShell.isLayerWindow(window)) {
+      return;
+    }
+
+    const takesKeyboard = openDropdowns.current > 0 || isPressed.current;
+    LayerShell.setKeyboardMode(
+      window,
+      takesKeyboard ? LayerShell.KeyboardMode.ON_DEMAND : LayerShell.KeyboardMode.NONE,
+    );
+  }, []);
+
+  const trackDropdown = useCallback(() => {
+    openDropdowns.current += 1;
+    updateKeyboardMode();
+
+    return () => {
+      openDropdowns.current -= 1;
+      updateKeyboardMode();
+    };
+  }, [updateKeyboardMode]);
+
+  useEffect(() => () => clearTimeout(pressGrace.current), []);
+
+  // Raw events, since the buttons' own gestures claim presses before a gesture here would end.
+  const followPresses = (event: Gdk.Event) => {
+    const type = event.getEventType();
+
+    if (type === Gdk.EventType.BUTTON_PRESS || type === Gdk.EventType.TOUCH_BEGIN) {
+      clearTimeout(pressGrace.current);
+      isPressed.current = true;
+      updateKeyboardMode();
+    }
+
+    if (
+      type === Gdk.EventType.BUTTON_RELEASE ||
+      type === Gdk.EventType.TOUCH_END ||
+      type === Gdk.EventType.TOUCH_CANCEL ||
+      type === Gdk.EventType.GRAB_BROKEN
+    ) {
+      clearTimeout(pressGrace.current);
+      pressGrace.current = setTimeout(() => {
+        isPressed.current = false;
+        updateKeyboardMode();
+      }, pressGraceMs);
+    }
+
+    return false;
+  };
 
   // Runs before GTK first shows the window, which layer-shell requires. The window stays
   // hidden until then.
   const makeLayerSurface = useCallback(
     (window: Gtk.Window | null) => {
+      windowRef.current = window;
+
       if (window === null) {
         return;
       }
@@ -89,8 +160,7 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
         LayerShell.setNamespace(window, "hydatos-bar");
         LayerShell.setLayer(window, LayerShell.Layer.TOP);
         LayerShell.autoExclusiveZoneEnable(window);
-        // Lets the menus take keyboard focus when they open.
-        LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.ON_DEMAND);
+        LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.NONE);
         LayerShell.setAnchor(window, LayerShell.Edge.LEFT, true);
         LayerShell.setAnchor(window, LayerShell.Edge.RIGHT, true);
       }
@@ -104,19 +174,31 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
   );
 
   return (
-    <GtkWindow ref={makeLayerSurface} visible={isLayerSurface} cssClasses={["hydatos-bar", bar]}>
-      <GtkCenterBox
-        startWidget={<CommandMenu />}
-        centerWidget={<ClockButton />}
-        endWidget={
-          // No gap: the buttons' own padding (and the privacy pill's margin) spaces them.
-          <GtkBox spacing={0}>
-            <SystemTray />
-            <PrivacyIndicator />
-            <QuickSettings />
-          </GtkBox>
-        }
-      />
+    <GtkWindow
+      ref={makeLayerSurface}
+      visible={isLayerSurface}
+      cssClasses={["hydatos-bar", bar]}
+      controllers={
+        <GtkEventControllerLegacy
+          propagationPhase={Gtk.PropagationPhase.CAPTURE}
+          onEvent={followPresses}
+        />
+      }
+    >
+      <BarDropdownTracker value={trackDropdown}>
+        <GtkCenterBox
+          startWidget={<CommandMenu />}
+          centerWidget={<ClockButton />}
+          endWidget={
+            // No gap: the buttons' own padding (and the privacy pill's margin) spaces them.
+            <GtkBox spacing={0}>
+              <SystemTray />
+              <PrivacyIndicator />
+              <QuickSettings />
+            </GtkBox>
+          }
+        />
+      </BarDropdownTracker>
     </GtkWindow>
   );
 }

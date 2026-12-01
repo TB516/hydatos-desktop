@@ -1,6 +1,7 @@
 import type { Effect } from "effect";
 import { Command } from "effect/cli";
 import { brightnessCommand } from "./commands/brightness.ts";
+import { launcherCommand } from "./commands/launcher.ts";
 import { lockCommand } from "./commands/lock.ts";
 import { mediaCommand } from "./commands/media.ts";
 import { micCommand } from "./commands/mic.ts";
@@ -15,6 +16,7 @@ export function makeShellCli(startShell: Effect.Effect<void>) {
     Command.withDescription("Hydatos desktop shell"),
     Command.withSubcommands([
       lockCommand,
+      launcherCommand,
       brightnessCommand,
       volumeCommand,
       micCommand,

@@ -48,12 +48,13 @@ const dateLabel = css`
   font-weight: 800;
 `;
 
-// GNOME's unseen-notifications dot beside the clock.
+// GNOME's unseen-notifications dot beside the clock. A box rather than an image, since an image
+// sizes itself to an icon and blurs the dot's edge.
 const unseenDot = css`
-  min-width: 6px;
-  min-height: 6px;
+  min-width: 5px;
+  min-height: 5px;
   border-radius: 999px;
-  background-color: alpha(${theme.barFg}, 0.7);
+  background-color: alpha(${theme.barFg}, 0.75);
 `;
 
 const noNotifications: NotificationCenterState = {
@@ -124,9 +125,11 @@ export function ClockButton() {
         ) : (
           notifications.unseen &&
           notifications.notifications.length > 0 && (
-            <GtkImage
+            <GtkBox
+              accessibleRole={Gtk.AccessibleRole.IMG}
               accessibleLabel="Unseen notifications"
               valign={Gtk.Align.CENTER}
+              halign={Gtk.Align.CENTER}
               cssClasses={[unseenDot]}
             />
           )

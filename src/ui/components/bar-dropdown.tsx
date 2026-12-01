@@ -1,6 +1,6 @@
 import { css, cx } from "@gtkx/css";
 import { GtkPopover } from "@gtkx/jsx/gtk";
-import { type ReactNode, useState } from "react";
+import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
 import { theme } from "../theme.ts";
 
 // A GNOME menu card. Starts invisible while closed so the first frame after map never flashes.
@@ -47,6 +47,12 @@ const panel = css`
 `;
 
 /**
+ * Counts the bar's open dropdowns, so the bar only takes the keyboard while one is open. A
+ * dropdown calls it when it opens, and the function it returns when it closes or goes away.
+ */
+export const BarDropdownTracker = createContext<(() => () => void) | null>(null);
+
+/**
  * A menu or panel that drops down from the bar, styled like GNOME Shell's. A panel is a
  * larger dropdown with room for several sections, like the clock panel. `name` is a stable
  * class for user stylesheets, such as `hydatos-command-menu`.
@@ -64,6 +70,16 @@ export function BarDropdown(props: {
   children: ReactNode;
 }) {
   const [isMapped, setIsMapped] = useState(false);
+  const trackOpen = useContext(BarDropdownTracker);
+
+  // Paired, so the bar's count stays right however the dropdown goes away.
+  useLayoutEffect(() => {
+    if (!isMapped || trackOpen === null) {
+      return;
+    }
+
+    return trackOpen();
+  }, [isMapped, trackOpen]);
 
   return (
     <GtkPopover

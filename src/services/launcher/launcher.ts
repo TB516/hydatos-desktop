@@ -5,6 +5,7 @@ import * as GLib from "@gtkx/gi/glib";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { randomBytes } from "node:crypto";
+import { closeSync, openSync } from "node:fs";
 import { basename } from "node:path";
 
 const SYSTEMD_BUS_NAME = "org.freedesktop.systemd1";
@@ -103,11 +104,17 @@ export class Launcher extends Context.Service<
         }
 
         const launchContext = createLaunchContext();
+        // GIO leaves stdin, stdout and stderr closed in the app when the shell's own are
+        // close-on-exec, so the app's first opened file or socket becomes its stdout. Give it
+        // /dev/null instead, so stray prints can't land in its D-Bus connection.
+        const stdinFd = yield* openDevNull("r");
+        const stdoutFd = yield* openDevNull("w");
+        const stderrFd = yield* openDevNull("w");
         let spawnedPid = 0;
 
         yield* Effect.try({
           try: () => {
-            appInfo.launchUrisAsManager(
+            appInfo.launchUrisAsManagerWithFds(
               [],
               launchContext,
               GLib.SpawnFlags.SEARCH_PATH,
@@ -115,6 +122,9 @@ export class Launcher extends Context.Service<
               (_info, pid) => {
                 spawnedPid = pid;
               },
+              stdinFd,
+              stdoutFd,
+              stderrFd,
             );
           },
           catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
@@ -124,7 +134,7 @@ export class Launcher extends Context.Service<
           const scopeName = scopeUnitName(desktopId);
           yield* movePidToSystemdScope(spawnedPid, scopeName, appInfo.getName());
         }
-      });
+      }, Effect.scoped);
 
       const runCommand = Effect.fn("Launcher.runCommand")(
         function* (argv: ReadonlyArray<string>) {
@@ -248,6 +258,17 @@ function activationEnv(token: string | null) {
       DESKTOP_STARTUP_ID: token,
     },
   };
+}
+
+/** Opens `/dev/null` for the scope's lifetime and returns its file descriptor. */
+function openDevNull(flags: "r" | "w") {
+  return Effect.acquireRelease(
+    Effect.try({
+      try: () => openSync("/dev/null", flags),
+      catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
+    }),
+    (fd) => Effect.sync(() => closeSync(fd)),
+  );
 }
 
 function createLaunchContext(): Gdk.AppLaunchContext | null {

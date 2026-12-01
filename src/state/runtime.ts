@@ -12,7 +12,9 @@ import { DarkStyle } from "../services/dark-style.ts";
 import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
-import { Launcher } from "../services/launcher.ts";
+import { InstalledApps } from "../services/launcher/apps.ts";
+import { Launcher } from "../services/launcher/launcher.ts";
+import { AppUsage } from "../services/launcher/usage.ts";
 import { Logind } from "../services/logind.ts";
 import { Media } from "../services/media/media.ts";
 import { Monitors } from "../services/monitors.ts";
@@ -50,6 +52,7 @@ const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
 );
 
 const shellLayer = Layer.mergeAll(
+  AppUsage.layer,
   Audio.layer,
   Authenticator.layer,
   Battery.layer,
@@ -58,6 +61,7 @@ const shellLayer = Layer.mergeAll(
   DarkStyle.layer,
   DoNotDisturb.layer,
   IdleMonitor.layer,
+  InstalledApps.layer,
   KeyboardBacklight.layer,
   Launcher.layer,
   Media.layer,

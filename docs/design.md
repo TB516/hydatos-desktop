@@ -37,7 +37,7 @@ The app IDs double as the D-Bus names.
 ```
 
 - **Left.** A command menu of your own shortcuts, like the custom-command-menu GNOME extension.
-- **Center.** A 12-hour clock that follows time zone changes without a restart. Clicking it opens a panel with the calendar, notifications, media controls and Do Not Disturb. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
+- **Center.** A 12-hour clock that follows time zone changes without a restart. Beside it, a crossed-out bell while Do Not Disturb is on, or else a small dot while there are notifications you haven't seen. Clicking it opens a panel with notifications, media controls and Do Not Disturb on the left and the calendar on the right. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the battery and connected devices' batteries, the volume, microphone and brightness sliders, network, Bluetooth, power profiles, keyboard backlight, dark style, Keep Awake and the power menu.
 
 By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
@@ -77,6 +77,15 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 
 - **Shell actions.** Compositor keybinds invoke the running shell via standard `GApplication` actions over D-Bus (`io.github.TB516.HydatosShell`), such as `hydatos-shell volume up` or `hydatos-shell lock`, with no custom IPC socket.
 - **OSD.** A compact GNOME-dark pill near the bottom center of the focused monitor (`OVERLAY` layer, click-through, no keyboard focus) that fades out after about 1.5 seconds. Shows for GNOME's standard hardware set: speaker volume/mute, microphone mute, screen brightness and keyboard backlight (when present). Suppressed while Quick Settings is open.
+
+### Notifications
+
+The shell is the session's notification daemon, serving the standard `org.freedesktop.Notifications` interface (version 1.2) that apps and `notify-send` use. It asks for the name without replacing anyone, so while another daemon like Noctalia's holds it, the request waits and the shell takes over when that daemon exits.
+
+- **Banners.** GNOME-style: a card at the top center of the focused monitor (`OVERLAY` layer, no keyboard focus) that fades in and out, one at a time. A burst keeps the three newest waiting (shown in arrival order), and critical notifications go ahead of the rest. A banner hides after 4 seconds, or the app's own timeout kept between 2 and 15 seconds, and the pointer over it pauses that. Critical notifications, and ones that ask to stay, show until dismissed.
+- **Cards.** The app's name and how long ago it arrived ("now", "5m", "2h"), a dismiss ×, the picture (the app's image, an image file, or its icon, falling back to its desktop entry's), the summary in bold, the body with bold, italic and underline kept, and up to three action pills. Clicking the card runs the app's default action, when it has one. Critical notifications are edged in the system's warning color.
+- **The list.** The clock panel's left column lists notifications newest first, up to 50, with a Do Not Disturb switch and a Clear button below. Banners that time out stay in the list until dismissed or cleared. Transient notifications only ever show as banners. Opening the panel or clearing the list clears the dot on the clock.
+- **Do Not Disturb** holds back every banner except critical ones, and notifications still land in the list. It's GNOME's own `show-banners` setting, so GNOME's settings and apps that read it agree, and without GNOME's settings installed it still works for the session. While the clock panel is open, banners other than critical ones are held back too.
 
 ### Lock screen, idle and polkit
 

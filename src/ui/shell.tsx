@@ -8,15 +8,20 @@ import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
 import { lockSession } from "../state/lock-screen.ts";
 import { monitors } from "../state/monitors.ts";
+import { notificationState } from "../state/notifications.ts";
 import { trayItems } from "../state/tray.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
 import { Bar } from "./bar/bar.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
+import { NotificationBanner } from "./notifications/notification-banner.tsx";
 import { Osd } from "./osd/osd.tsx";
 import { PolkitDialog } from "./polkit/polkit-dialog.tsx";
 import { PowerDialog } from "./power/power-dialog.tsx";
 
-/** The whole shell: the bar, plus OSD, lock screen, polkit and power dialogs, and idle handling. */
+/**
+ * The whole shell: the bar, plus notification banners, OSD, lock screen, polkit and power dialogs,
+ * and idle handling.
+ */
 export function Shell() {
   const monitorList = AsyncResult.getOrElse(useAtomValue(monitors), () => []);
   // Wayland has no primary monitor, so default to the first one GDK lists until settings land.
@@ -30,6 +35,8 @@ export function Shell() {
   useAtomMount(idleWatcher);
   // Keeps the tray's watcher and host on the bus with no bar, so apps' icons are there when one comes.
   useAtomMount(trayItems);
+  // Serves the notification daemon from the start, so no app's notification goes missing.
+  useAtomMount(notificationState);
 
   return (
     <AdwApplication
@@ -52,6 +59,7 @@ export function Shell() {
       {barMonitors.map((monitor, index) => (
         <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge="top" />
       ))}
+      <NotificationBanner />
       <Osd />
       <LockScreen />
       <PolkitDialog />

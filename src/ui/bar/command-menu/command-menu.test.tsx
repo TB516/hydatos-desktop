@@ -1,10 +1,13 @@
 import { RegistryProvider } from "@effect/atom-react";
 import * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Stream } from "effect";
 import { expect, test, vi } from "vitest";
 import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher.ts";
-import { type DesktopNotification, Notifications } from "../../../services/notifications.ts";
+import {
+  type DesktopNotification,
+  Notifications,
+} from "../../../services/notifications/notifications.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { CommandMenu } from "./command-menu.tsx";
 
@@ -43,6 +46,9 @@ async function renderMenu(overrides: {
   const notificationsLayer = Layer.succeed(
     Notifications,
     Notifications.of({
+      events: Stream.never,
+      close: () => Effect.void,
+      invokeAction: () => Effect.void,
       send: overrides.sendNotification ?? (() => Effect.void),
     }),
   );

@@ -1,6 +1,6 @@
 import { Cause, Effect, Predicate } from "effect";
 import { Launcher, type MenuEntry } from "../services/launcher.ts";
-import { Notifications } from "../services/notifications.ts";
+import { Notifications } from "../services/notifications/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { MenuEntry };

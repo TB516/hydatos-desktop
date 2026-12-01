@@ -1,12 +1,18 @@
-import { useAtomValue } from "@effect/atom-react";
+import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton, GtkSeparator } from "@gtkx/jsx/gtk";
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../../state/clock.ts";
+import {
+  type NotificationCenterState,
+  notificationState,
+  setNotificationsPanelOpen,
+} from "../../../state/notifications.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
+import { NotificationList } from "../../notifications/notification-list.tsx";
 import { theme } from "../../theme.ts";
 import { type CalendarView, localDay } from "./calendar.ts";
 import { MonthCalendar } from "./month-calendar.tsx";
@@ -41,16 +47,43 @@ const dateLabel = css`
   font-weight: 800;
 `;
 
-const placeholder = css`
-  color: ${theme.dimFg};
-  font-size: 1.364em;
-  font-weight: bold;
+// GNOME's unseen-notifications dot beside the clock.
+const unseenDot = css`
+  min-width: 6px;
+  min-height: 6px;
+  border-radius: 999px;
+  background-color: alpha(${theme.barFg}, 0.7);
 `;
 
-/** The bar's clock. Clicking it opens the clock panel, like GNOME's date menu. */
+const noNotifications: NotificationCenterState = {
+  notifications: [],
+  banner: null,
+  unseen: false,
+  doNotDisturb: false,
+};
+
+/**
+ * The bar's clock. Clicking it opens the clock panel, like GNOME's date menu. Beside the time, a
+ * bell crossed out shows Do Not Disturb is on, or else a dot that there are unseen notifications.
+ */
 export function ClockButton() {
   const time = useAtomValue(currentTime);
+  const notifications = AsyncResult.getOrElse(
+    useAtomValue(notificationState),
+    () => noNotifications,
+  );
+  const setPanelOpen = useAtomSet(setNotificationsPanelOpen);
   const [isOpen, setIsOpen] = useState(false);
+
+  // Paired, so the count of open panels stays right however the panel goes away.
+  useEffect(() => {
+    if (!isOpen) {
+      return;
+    }
+
+    setPanelOpen(true);
+    return () => setPanelOpen(false);
+  }, [isOpen, setPanelOpen]);
 
   if (!AsyncResult.isSuccess(time)) {
     return <GtkMenuButton hasFrame={false} />;
@@ -66,20 +99,46 @@ export function ClockButton() {
       popover={
         <BarDropdown size="panel" name="hydatos-clock-panel">
           {/* A fresh panel on each opening and each new day, so it always opens on today. */}
-          <ClockPanel key={isOpen ? date : "closed"} time={time.value} date={date} />
+          <ClockPanel
+            key={isOpen ? date : "closed"}
+            time={time.value}
+            date={date}
+            notifications={notifications}
+          />
         </BarDropdown>
       }
     >
-      {/* An em space between date and time, like GNOME's clock. */}
-      <GtkLabel
-        label={`${formatClockDate(time.value)}\u2003${formatClockTime(time.value)}`}
-        cssClasses={[clockLabel]}
-      />
+      <GtkBox spacing={6}>
+        {/* An em space between date and time, like GNOME's clock. */}
+        <GtkLabel
+          label={`${formatClockDate(time.value)}\u2003${formatClockTime(time.value)}`}
+          cssClasses={[clockLabel]}
+        />
+        {notifications.doNotDisturb ? (
+          <GtkImage
+            iconName="notifications-disabled-symbolic"
+            accessibleLabel="Do Not Disturb is on"
+          />
+        ) : (
+          notifications.unseen &&
+          notifications.notifications.length > 0 && (
+            <GtkImage
+              accessibleLabel="Unseen notifications"
+              valign={Gtk.Align.CENTER}
+              cssClasses={[unseenDot]}
+            />
+          )
+        )}
+      </GtkBox>
     </GtkMenuButton>
   );
 }
 
-function ClockPanel(props: { time: DateTime.Zoned; date: string }) {
+function ClockPanel(props: {
+  time: DateTime.Zoned;
+  date: string;
+  notifications: NotificationCenterState;
+}) {
   const today = localDay(props.time);
   const thisMonth = DateTime.startOf(today, "month");
   const [view, setView] = useState<CalendarView>("days");
@@ -99,16 +158,9 @@ function ClockPanel(props: { time: DateTime.Zoned; date: string }) {
 
   return (
     <GtkBox>
-      {/* Notifications and media controls replace the placeholder in milestone 3. */}
-      <GtkBox
-        orientation={Gtk.Orientation.VERTICAL}
-        spacing={12}
-        widthRequest={400}
-        valign={Gtk.Align.CENTER}
-        cssClasses={[placeholder]}
-      >
-        <GtkImage iconName="preferences-system-notifications-symbolic" pixelSize={64} />
-        <GtkLabel label="No Notifications" />
+      <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} widthRequest={400} marginEnd={12}>
+        {/* Media controls go above the notifications. */}
+        <NotificationList state={props.notifications} now={DateTime.toEpochMillis(props.time)} />
       </GtkBox>
       <GtkSeparator orientation={Gtk.Orientation.VERTICAL} marginTop={6} marginBottom={6} />
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12}>

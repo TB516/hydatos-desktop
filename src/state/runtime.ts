@@ -9,13 +9,14 @@ import { Battery } from "../services/battery.ts";
 import { Bluetooth } from "../services/bluetooth.ts";
 import { Brightness } from "../services/brightness.ts";
 import { DarkStyle } from "../services/dark-style.ts";
+import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Network } from "../services/network.ts";
-import { Notifications } from "../services/notifications.ts";
+import { Notifications } from "../services/notifications/notifications.ts";
 import { Polkit } from "../services/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
@@ -54,6 +55,7 @@ const shellLayer = Layer.mergeAll(
   Bluetooth.layer,
   Brightness.layer,
   DarkStyle.layer,
+  DoNotDisturb.layer,
   IdleMonitor.layer,
   KeyboardBacklight.layer,
   Launcher.layer,

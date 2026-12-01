@@ -1,6 +1,6 @@
 # Hydatos Desktop
 
-The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
+The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
 
 ## Customize the look
 
@@ -12,7 +12,7 @@ The simplest change is a color. Set any of these on `:root`:
 | ------------------------ | -------------------------------------------------------------------------- |
 | `--hydatos-bar-bg`       | The bar's background                                                       |
 | `--hydatos-bar-fg`       | The bar's text and icons                                                   |
-| `--hydatos-card-bg`      | Menus, panels, OSD and dialogs                                             |
+| `--hydatos-card-bg`      | Menus, panels, notification banners, OSD and dialogs                       |
 | `--hydatos-card-fg`      | Text in menus, panels, OSD and dialogs                                     |
 | `--hydatos-card-border`  | The edge around menus, panels and inputs                                   |
 | `--hydatos-row-hover-bg` | A hovered menu row or button                                               |
@@ -44,6 +44,9 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-command`               | One command in the command menu                                                 |
 | `.hydatos-clock-panel`           | The panel that opens from the clock                                             |
 | `.hydatos-calendar`              | The calendar, with `.day`, `.today`, `.weekend` and `.other-month` on its days  |
+| `.hydatos-notification`          | One notification, in a banner or the clock panel, with `.critical` when urgent  |
+| `.hydatos-notification-list`     | The scrolling list of notifications in the clock panel                          |
+| `.hydatos-notification-banner`   | The window a notification banner pops up in                                     |
 | `.hydatos-tray`                  | The tray icons in the bar                                                       |
 | `.hydatos-tray-item`             | One app's tray icon, with `.open` while its menu is open                        |
 | `.hydatos-tray-menu`             | The menu that opens from a tray icon                                            |

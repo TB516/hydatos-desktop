@@ -14,7 +14,7 @@ import {
   nameOwnerChanged,
   subscribeDBusSignal,
 } from "../../src/services/dbus.ts";
-import { watcherInterface } from "../../src/services/tray.ts";
+import { watcherInterface } from "../../src/services/tray/watcher.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 
 const WATCHER_BUS_NAME = watcherInterface.name;

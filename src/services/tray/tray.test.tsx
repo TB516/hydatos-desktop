@@ -2,15 +2,15 @@ import { expect, it } from "@effect/vitest";
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect, Exit, Schedule, Scope } from "effect";
-import { privateBus } from "../../tests/fixtures/dbus.ts";
-import { watchStates } from "../../tests/fixtures/streams.ts";
+import { privateBus } from "../../../tests/fixtures/dbus.ts";
+import { watchStates } from "../../../tests/fixtures/streams.ts";
 import {
   type FakeMenuNode,
   type FakeTrayItemProperties,
   fakeExternalWatcher,
   fakeTrayApp,
-} from "../../tests/fixtures/tray.ts";
-import { callDBus } from "./dbus.ts";
+} from "../../../tests/fixtures/tray.ts";
+import { callDBus } from "../dbus.ts";
 import { Tray, type TrayItem, type TrayMenuItem } from "./tray.ts";
 
 const pixmap = { width: 2, height: 1, bytes: new Uint8Array([255, 0, 0, 255, 255, 255, 0, 0]) };

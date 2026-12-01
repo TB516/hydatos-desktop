@@ -8,7 +8,7 @@ import {
   type VpnConnection,
   type WifiNetwork,
   type WiredNetwork,
-} from "../services/network.ts";
+} from "../services/network/network.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type {

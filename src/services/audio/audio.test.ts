@@ -2,7 +2,7 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, type Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import { privatePipewire, recordMicrophone } from "../../tests/fixtures/pipewire.ts";
+import { privatePipewire, recordMicrophone } from "../../../tests/fixtures/pipewire.ts";
 import { Audio, type AudioState } from "./audio.ts";
 
 /**

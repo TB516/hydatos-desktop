@@ -6,7 +6,7 @@ import {
   type TrayItemStatus,
   type TrayMenuItem,
   type TrayPixmap,
-} from "../services/tray.ts";
+} from "../services/tray/tray.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };

@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { wifiNetworks } from "./network.ts";
+import { wifiNetworks } from "./state.ts";
 
 const accessPoint = (ssid: string, strength: number, extra: { connected?: boolean } = {}) => ({
   ssid,

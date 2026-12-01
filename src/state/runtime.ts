@@ -3,7 +3,7 @@ import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
 import { Layer, Logger, type LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import { Audio } from "../services/audio.ts";
+import { Audio } from "../services/audio/audio.ts";
 import { Authenticator } from "../services/authenticator.ts";
 import { Battery } from "../services/battery.ts";
 import { Bluetooth } from "../services/bluetooth.ts";
@@ -15,13 +15,13 @@ import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
 import { Launcher } from "../services/launcher.ts";
 import { Logind } from "../services/logind.ts";
 import { Monitors } from "../services/monitors.ts";
-import { Network } from "../services/network.ts";
+import { Network } from "../services/network/network.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
 import { Polkit } from "../services/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { TimeZone } from "../services/timezone.ts";
-import { Tray } from "../services/tray.ts";
+import { Tray } from "../services/tray/tray.ts";
 
 const syslogPriority = {
   Fatal: 2,

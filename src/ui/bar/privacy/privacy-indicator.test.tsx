@@ -3,8 +3,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, SubscriptionRef } from "effect";
 import { expect, test } from "vitest";
-import { Audio, type AudioState } from "../../../services/audio.ts";
-import type { PrivacyUse } from "../../../services/audio-privacy.ts";
+import { Audio, type AudioState } from "../../../services/audio/audio.ts";
+import type { PrivacyUse } from "../../../services/audio/privacy.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { PrivacyIndicator } from "./privacy-indicator.tsx";
 

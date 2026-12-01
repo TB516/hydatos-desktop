@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { type PipewireLink, type PipewireNode, privacyUses } from "./audio-privacy.ts";
+import { type PipewireLink, type PipewireNode, privacyUses } from "./privacy.ts";
 
 // Built by hand because neither test tier can run a camera or a compositor's screencast. The
 // microphone path is also covered for real, against a private PipeWire, in audio.test.ts.

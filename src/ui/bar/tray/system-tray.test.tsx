@@ -7,7 +7,12 @@ import { mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, expect, test, vi } from "vitest";
-import { Tray, TrayCallFailed, type TrayItem, type TrayMenuItem } from "../../../services/tray.ts";
+import {
+  Tray,
+  TrayCallFailed,
+  type TrayItem,
+  type TrayMenuItem,
+} from "../../../services/tray/tray.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { SystemTray } from "./system-tray.tsx";
 

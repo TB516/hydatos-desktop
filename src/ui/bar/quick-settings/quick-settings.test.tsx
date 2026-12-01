@@ -4,7 +4,7 @@ import { GtkBox, GtkButton } from "@gtkx/jsx/gtk";
 import { getWidgetText, render, screen, userEvent, waitFor, within } from "@gtkx/testing";
 import { Effect, Latch, Layer, Stream, SubscriptionRef } from "effect";
 import { expect, test, vi } from "vitest";
-import { Audio, type AudioDevice, type AudioState } from "../../../services/audio.ts";
+import { Audio, type AudioDevice, type AudioState } from "../../../services/audio/audio.ts";
 import { Battery, type BatteryState, type PeripheralBattery } from "../../../services/battery.ts";
 import { Bluetooth, type BluetoothState } from "../../../services/bluetooth.ts";
 import { Brightness } from "../../../services/brightness.ts";
@@ -14,7 +14,11 @@ import {
   type KeyboardBacklightState,
 } from "../../../services/keyboard-backlight.ts";
 import { Logind } from "../../../services/logind.ts";
-import { Network, type NetworkState, type VpnConnection } from "../../../services/network.ts";
+import {
+  Network,
+  type NetworkState,
+  type VpnConnection,
+} from "../../../services/network/network.ts";
 import { PowerProfiles, type PowerProfilesState } from "../../../services/power-profiles.ts";
 import { SessionLock } from "../../../services/session-lock.ts";
 import { toggleSpeakerMute } from "../../../state/audio.ts";

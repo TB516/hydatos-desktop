@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import type { AudioDevice } from "../services/audio.ts";
+import type { AudioDevice } from "../services/audio/audio.ts";
 import { microphoneOsd, speakerOsd } from "./audio.ts";
 
 function device(volume: number, muted = false): AudioDevice {

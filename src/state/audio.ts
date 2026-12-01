@@ -6,8 +6,8 @@ import {
   type AudioDevice,
   type AudioState,
   type VolumeDirection,
-} from "../services/audio.ts";
-import type { PrivacyKind, PrivacyUse } from "../services/audio-privacy.ts";
+} from "../services/audio/audio.ts";
+import type { PrivacyKind, PrivacyUse } from "../services/audio/privacy.ts";
 import { type OsdState, showOsd } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
 

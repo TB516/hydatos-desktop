@@ -8,33 +8,14 @@ import {
   TYPE_VARIANT,
   typeFromName,
 } from "@gtkx/runtime";
-import {
-  Cause,
-  Context,
-  Deferred,
-  Effect,
-  Exit,
-  Layer,
-  Queue,
-  Schema,
-  Scope,
-  Semaphore,
-  Stream,
-} from "effect";
-import {
-  type PipewireLink,
-  type PipewireNode,
-  type PrivacyUse,
-  privacyUses,
-} from "./audio-privacy.ts";
-import { connectScoped } from "./gobject.ts";
+import { Deferred, Effect, Queue, Schema, Stream } from "effect";
+import { connectScoped } from "../gobject.ts";
+import { type PipewireLink, type PipewireNode, type PrivacyUse, privacyUses } from "./privacy.ts";
 
-const SPEAKER_CLASS = "Audio/Sink";
-const MICROPHONE_CLASS = "Audio/Source";
+export const SPEAKER_CLASS = "Audio/Sink";
+export const MICROPHONE_CLASS = "Audio/Source";
 // Filters such as noise suppression offer their own microphone, which can be the default too.
 const INPUT_CLASSES = new Set([MICROPHONE_CLASS, "Audio/Source/Virtual"]);
-const DEFAULT_VOLUME_STEP = 0.05;
-const DEFAULT_MAX_VOLUME = 1;
 
 /** One audio device, such as a speaker or microphone. */
 export type AudioDevice = {
@@ -65,17 +46,6 @@ export type AudioState = {
   readonly privacy: ReadonlyArray<PrivacyUse>;
 };
 
-/** Which way a volume key moves the volume. */
-export type VolumeDirection = "up" | "down";
-
-/** How far one volume step goes, and how loud it may get. */
-export type VolumeStepOptions = {
-  /** The change per step. Defaults to 5% (0.05). */
-  readonly step?: number;
-  /** The loudest a step goes. Defaults to 100% (1); above 1 overamplifies. */
-  readonly maxVolume?: number;
-};
-
 /** WirePlumber refused a volume, mute or default device change. */
 export class AudioCallFailed extends Schema.TaggedError<
   AudioCallFailed,
@@ -91,7 +61,7 @@ class PipewireUnavailable extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-const unavailableState: AudioState = {
+export const unavailableState: AudioState = {
   available: false,
   speaker: null,
   outputs: [],
@@ -109,265 +79,8 @@ type Connection = {
   readonly defaultNodes: Wp.Plugin;
 };
 
-/**
- * Speaker and microphone volume, the default output, and which apps capture the microphone,
- * camera or screen, from PipeWire through WirePlumber. Without PipeWire the state reports
- * `available: false` and the controls do nothing, so the service never fails to start.
- */
-export class Audio extends Context.Service<
-  Audio,
-  {
-    /** The current audio state, then the new state after every change. */
-    readonly changes: Stream.Stream<AudioState>;
-    /**
-     * Sets the speaker's volume, kept between 0 and `maxVolume` (default 1). Any volume above 0
-     * unmutes. Returns the speaker as changed, or null without one.
-     */
-    readonly setVolume: (
-      volume: number,
-      maxVolume?: number,
-    ) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
-    /**
-     * Moves the speaker's volume one step up or down, never past `maxVolume`. Returns the
-     * speaker as changed, or null without one.
-     */
-    readonly stepVolume: (
-      direction: VolumeDirection,
-      options?: VolumeStepOptions,
-    ) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
-    /** Mutes or unmutes the speaker. Returns it as changed, or null without one. */
-    readonly toggleMute: Effect.Effect<AudioDevice | null, AudioCallFailed>;
-    /** Mutes or unmutes the microphone. Returns it as changed, or null without one. */
-    readonly toggleMicMute: Effect.Effect<AudioDevice | null, AudioCallFailed>;
-    /**
-     * Sets the microphone's volume, kept between 0 and 1. Any volume above 0 unmutes. Returns
-     * the microphone as changed, or null without one.
-     */
-    readonly setMicVolume: (volume: number) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
-    /** Makes the output with PipeWire id `id` the default. */
-    readonly setDefaultOutput: (id: number) => Effect.Effect<void, AudioCallFailed>;
-    /** Makes the input with PipeWire id `id` the default. */
-    readonly setDefaultInput: (id: number) => Effect.Effect<void, AudioCallFailed>;
-  }
->()("hydatos-shell/Audio") {
-  /**
-   * Connects to the PipeWire socket at `remote`, which tests point at a private PipeWire, or
-   * the session's own when null.
-   */
-  static layerAt(remote: string | null) {
-    return Layer.effect(
-      Audio,
-      Effect.gen(function* () {
-        const scope = yield* Effect.scope;
-
-        // Connects on first use and only once, like Battery, so waiting for PipeWire never
-        // holds up the shared runtime. PipeWire is socket-activated, so it's there at login.
-        // The attempt gets its own scope, so one that fails or times out closes what it opened.
-        const getConnection = yield* Effect.cached(
-          Effect.gen(function* () {
-            const attempt = yield* Scope.fork(scope);
-
-            return yield* connect(remote).pipe(
-              Effect.timeout("5 seconds"),
-              Scope.provide(attempt),
-              Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
-            );
-          }).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("PipeWire is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
-            ),
-            // A GTKX binding that throws is a defect, which would otherwise stay cached.
-            Effect.catchDefect((defect) =>
-              Effect.logWarning("PipeWire is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
-            ),
-          ),
-        );
-
-        /** The current state with the connection behind it, or null while PipeWire is away. */
-        const current = Effect.map(getConnection, (connection) => {
-          if (connection === null || !connection.core.isConnected()) {
-            return null;
-          }
-
-          return { connection, state: readState(connection) };
-        });
-
-        // WirePlumber reports a volume only once PipeWire has applied it, so changes run one at
-        // a time and each waits for that, or a quick second key press would step from the old
-        // volume. Interrupting a change, like an action that starts again, still lets it finish.
-        const controls = yield* Semaphore.make(1);
-
-        /** Changes the volume or mute of the `pick`ed device, or returns null without one. */
-        const changeDevice = (
-          pick: (state: AudioState) => AudioDevice | null,
-          change: (device: AudioDevice) => { readonly volume?: number; readonly muted: boolean },
-        ) =>
-          Effect.gen(function* () {
-            const now = yield* current;
-            const device = now === null ? null : pick(now.state);
-
-            if (now === null || device === null) {
-              return null;
-            }
-
-            const changed = { ...device, ...change(device) };
-
-            if (changed.volume !== device.volume || changed.muted !== device.muted) {
-              yield* setMixerVolume(now.connection.mixer, device.id, changed);
-            }
-
-            return changed;
-          }).pipe(Effect.uninterruptible, Semaphore.withPermit(controls));
-
-        // Any volume above silent unmutes, like GNOME's volume keys and sliders.
-        const deviceVolume = (device: AudioDevice, volume: number) => ({
-          volume,
-          muted: volume > 0 ? false : device.muted,
-        });
-
-        /** Makes the device with PipeWire id `id` the default for `mediaClass`. */
-        const setDefaultDevice = Effect.fn("Audio.setDefaultDevice")(
-          function* (mediaClass: typeof SPEAKER_CLASS | typeof MICROPHONE_CLASS, id: number) {
-            const now = yield* current;
-
-            if (now === null) {
-              return;
-            }
-
-            const isOutput = mediaClass === SPEAKER_CLASS;
-            const currentDefault = isOutput ? now.state.speaker : now.state.microphone;
-
-            // WirePlumber sends no change for a device that's already the default.
-            if (currentDefault?.id === id) {
-              return;
-            }
-
-            const kind = isOutput ? "output" : "input";
-            const device = (isOutput ? now.state.outputs : now.state.inputs).find(
-              (candidate) => candidate.id === id,
-            );
-
-            if (device === undefined) {
-              return yield* new AudioCallFailed({ message: `No audio ${kind} has id ${id}` });
-            }
-
-            const { defaultNodes } = now.connection;
-
-            yield* requestPluginChange(
-              defaultNodes,
-              Effect.gen(function* () {
-                const changed = emitPluginAction(
-                  defaultNodes,
-                  "set-default-configured-node-name",
-                  [mediaClass, device.name],
-                  TYPE_BOOLEAN,
-                ).getBoolean();
-
-                if (!changed) {
-                  return yield* new AudioCallFailed({
-                    message: `WirePlumber didn't make ${device.name} the default ${kind}`,
-                  });
-                }
-              }),
-              () => defaultNodeId(defaultNodes, mediaClass) === id,
-            );
-          },
-          Effect.uninterruptible,
-          Semaphore.withPermit(controls),
-        );
-
-        return Audio.of({
-          changes: Stream.unwrap(
-            Effect.map(getConnection, (connection) => {
-              if (connection === null) {
-                return Stream.succeed(unavailableState);
-              }
-
-              return watchState(connection).pipe(Stream.changes);
-            }),
-          ),
-
-          setVolume: (volume, maxVolume = DEFAULT_MAX_VOLUME) => {
-            if (!Number.isFinite(volume)) {
-              return Effect.fail(new AudioCallFailed({ message: `${volume} isn't a volume` }));
-            }
-
-            return changeDevice(
-              (state) => state.speaker,
-              (speaker) => deviceVolume(speaker, clampVolume(volume, maxVolume)),
-            ).pipe(Effect.withSpan("Audio.setVolume"));
-          },
-
-          stepVolume: (direction, options) =>
-            changeDevice(
-              (state) => state.speaker,
-              (speaker) =>
-                deviceVolume(
-                  speaker,
-                  steppedVolume(
-                    speaker.volume,
-                    direction,
-                    options?.step ?? DEFAULT_VOLUME_STEP,
-                    options?.maxVolume ?? DEFAULT_MAX_VOLUME,
-                  ),
-                ),
-            ).pipe(Effect.withSpan("Audio.stepVolume")),
-
-          toggleMute: changeDevice(
-            (state) => state.speaker,
-            (speaker) => ({ muted: !speaker.muted }),
-          ).pipe(Effect.withSpan("Audio.toggleMute")),
-
-          toggleMicMute: changeDevice(
-            (state) => state.microphone,
-            (microphone) => ({ muted: !microphone.muted }),
-          ).pipe(Effect.withSpan("Audio.toggleMicMute")),
-
-          setMicVolume: (volume) => {
-            if (!Number.isFinite(volume)) {
-              return Effect.fail(new AudioCallFailed({ message: `${volume} isn't a volume` }));
-            }
-
-            return changeDevice(
-              (state) => state.microphone,
-              (microphone) => deviceVolume(microphone, clampVolume(volume, DEFAULT_MAX_VOLUME)),
-            ).pipe(Effect.withSpan("Audio.setMicVolume"));
-          },
-
-          setDefaultOutput: (id) => setDefaultDevice(SPEAKER_CLASS, id),
-
-          setDefaultInput: (id) => setDefaultDevice(MICROPHONE_CLASS, id),
-        });
-      }),
-    );
-  }
-
-  static readonly layer = Audio.layerAt(null);
-}
-
-/**
- * Moves `volume` one step, never past `maxVolume` going up. A volume that's already above
- * `maxVolume`, set by another app, stays put on the way up rather than dropping.
- */
-function steppedVolume(
-  volume: number,
-  direction: VolumeDirection,
-  step: number,
-  maxVolume: number,
-): number {
-  if (direction === "up") {
-    return roundVolume(Math.min(Math.max(volume, maxVolume), volume + step));
-  }
-
-  return roundVolume(Math.max(0, volume - step));
-}
-
-function clampVolume(volume: number, maxVolume: number): number {
-  return roundVolume(Math.min(maxVolume, Math.max(0, volume)));
-}
-
 /** Drops the floating-point noise of the cubic scale, so 0.49999999 reads as 50%. */
-function roundVolume(volume: number): number {
+export function roundVolume(volume: number): number {
   return Math.round(volume * 10_000) / 10_000;
 }
 
@@ -378,7 +91,7 @@ const WP_INIT_FLAGS = Wp.InitFlags.PIPEWIRE | Wp.InitFlags.SPA_TYPES;
 /** The cubic value of `mixer-api`'s `scale` property, the scale `wpctl` and pavucontrol use. */
 const CUBIC_VOLUME_SCALE = 1;
 
-const connect = Effect.fnUntraced(function* (remote: string | null) {
+export const connect = Effect.fnUntraced(function* (remote: string | null) {
   Wp.init(WP_INIT_FLAGS);
 
   const properties = Wp.Properties.newEmpty();
@@ -445,7 +158,7 @@ const loadPlugin = Effect.fnUntraced(function* (core: Wp.Core, module: string, n
  * Emits the state now and after every change in PipeWire's graph, volumes or defaults. Signals
  * only tick, and a burst of them reads the state once.
  */
-function watchState(connection: Connection): Stream.Stream<AudioState> {
+export function watchState(connection: Connection): Stream.Stream<AudioState> {
   const { core, objects, mixer, defaultNodes } = connection;
 
   const ticks = Stream.callback<void>(
@@ -516,7 +229,7 @@ function watchState(connection: Connection): Stream.Stream<AudioState> {
   );
 }
 
-function readState(connection: Connection): AudioState {
+export function readState(connection: Connection): AudioState {
   const nodes: Array<PipewireNode> = [];
   const links: Array<PipewireLink> = [];
 
@@ -603,12 +316,12 @@ function audioDevice(mixer: Wp.Plugin, node: PipewireNode): AudioDevice | null {
   };
 }
 
-function defaultNodeId(defaultNodes: Wp.Plugin, mediaClass: string): number {
+export function defaultNodeId(defaultNodes: Wp.Plugin, mediaClass: string): number {
   return emitPluginAction(defaultNodes, "get-default-node", [mediaClass], TYPE_UINT).getUint();
 }
 
 /** Sets a node's volume and mute through `mixer-api`, and waits until PipeWire has applied them. */
-function setMixerVolume(
+export function setMixerVolume(
   mixer: Wp.Plugin,
   id: number,
   change: { readonly volume: number; readonly muted: boolean },
@@ -645,7 +358,7 @@ function setMixerVolume(
  * `default-nodes-api` passes nothing. PipeWire normally takes milliseconds; if it never reports
  * back, the wait ends after a second.
  */
-function requestPluginChange<E>(
+export function requestPluginChange<E>(
   plugin: Wp.Plugin,
   request: Effect.Effect<void, E>,
   applied: (changedId: number | undefined) => boolean,
@@ -678,7 +391,7 @@ function requestPluginChange<E>(
  * Emits one of a WirePlumber plugin's action signals, which is how its API is called. Each
  * plugin's module adds the signals at runtime, so GIR has no bindings for them.
  */
-function emitPluginAction(
+export function emitPluginAction(
   plugin: Wp.Plugin,
   signal: string,
   args: ReadonlyArray<GObject.Value | string>,

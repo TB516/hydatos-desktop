@@ -40,7 +40,7 @@ The app IDs double as the D-Bus names.
 - **Center.** A 12-hour clock that follows time zone changes without a restart. Beside it, a crossed-out bell while Do Not Disturb is on, or else a small dot while there are notifications you haven't seen. Clicking it opens a panel with notifications, media controls and Do Not Disturb on the left and the calendar on the right. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the battery and connected devices' batteries, the volume, microphone and brightness sliders, network, Bluetooth, power profiles, keyboard backlight, dark style, Keep Awake and the power menu.
 
-By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. A bar on every monitor is an option, which becomes a setting along with the settings file. The bar sits at the top, and can sit at the bottom instead once that's a setting. It only takes the keyboard while one of its menus or panels is open, so keyboard shortcuts like Alt+Tab keep working once it closes. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
+By default there's one bar, at the top of the first monitor. Wayland has no primary monitor, so the first one the shell sees counts as primary, and the bar moves to the next monitor when that one is unplugged. Settings can put a bar on every monitor, or on monitors named by their connector, like `DP-1`, falling back to the first monitor when none of those is plugged in. The bar sits at the top, or at the bottom when the settings say so, and its menus and panels then open upward. It only takes the keyboard while one of its menus or panels is open, so keyboard shortcuts like Alt+Tab keep working once it closes. No vertical bars, and no workspace indicator or overview button: the compositor's own keybinds cover those.
 
 The styling follows GNOME Shell's dark theme: a black bar, and menus and panels as rounded cards that slide down out of it, with GNOME's own colors and spacing. GNOME Shell draws with its own toolkit, which only runs inside its compositor, so the shell rebuilds the look in GTK on top of Adwaita's widgets. The shell is always dark, like GNOME Shell. The accent color follows the system's.
 
@@ -116,14 +116,30 @@ The command menu stays on the left of the bar for curated shortcuts and commands
 
 ## Settings
 
-The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. That covers the command menu entries, bar placement, module toggles, idle timeouts, and how far each volume key press goes (5% by default) and how loud it may go (100% by default, or higher to overamplify). Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
+The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
 
 - **One file,** next to `style.css`. It gets split only if it grows too big.
-- **OS defaults** go in `/etc/xdg/hydatos-shell/settings.jsonc`. The user's file overrides it per top-level key, so setting `commands` replaces the OS's whole list instead of merging into it.
-- **Built-in defaults** apply when neither file exists, and pick no products.
+- **Three layers.** Built-in defaults, then the OS's defaults in `/etc/xdg/hydatos-shell/settings.jsonc` (the first found in XDG's config folders), then the user's file. Objects merge key by key at every level, while lists and other values, `null` included, replace what's below. So setting `idle.ac.lockAfterSeconds` keeps the OS's battery timeouts and screen off command, `"screenOffCommand": null` turns the OS's command off, and `commands` replaces the OS's whole list, even with `[]`.
+- **Built-in defaults** pick no products.
+- **Every field is optional,** and a key the shell doesn't know is a mistake, so a typo never goes unnoticed. `$schema` is allowed, for editors.
+- **Changes apply on save,** including creating and deleting the file. Deleting it goes back to the OS's and built-in defaults. A broken file shows a notification with the line and column, or each wrong field and why, logs it to the journal, and the shell keeps the last working settings. A broken OS file is skipped, leaving the built-in defaults under the user's file. The OS's file is read once, at startup.
 - **The settings app writes the file in place** with `jsonc-parser`, so your comments and layout survive. The shell itself only reads the file.
-- **Changes apply on save.** A broken file shows a notification with the line and column, and the shell keeps the last working settings.
-- **A JSON Schema ships with the shell,** so an editor can autocomplete and check the file.
+- **A JSON Schema ships with the shell,** as `/usr/lib/hydatos-shell/settings.schema.json`, so an editor can autocomplete and check the file.
+
+Version 1 has five sections:
+
+| Key                                                                 | Values                                                                                                                 | Default                                    |
+| ------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- | ------------------------------------------ |
+| `bar.edge`                                                          | `"top"` or `"bottom"`                                                                                                  | `"top"`                                    |
+| `bar.monitors`                                                      | `"first"`, `"all"`, or connector names like `["DP-1"]`, in order                                                       | `"first"`                                  |
+| `commands`                                                          | Command menu entries: a `label`, an optional `icon`, and an `app` ID or a `command` list                               | The system's default Terminal and Files    |
+| `audio.volumeStep`                                                  | Percent per volume key press, 1 to 25                                                                                  | `5`                                        |
+| `audio.maxVolume`                                                   | The loudest the keys and slider go, in percent, 100 to 150                                                             | `100`                                      |
+| `idle.battery`, `idle.ac`                                           | `dimAfterSeconds`, `lockAfterSeconds` and `suspendAfterSeconds`: whole seconds of no input, or `null` to skip the step | Battery 180, 300, 900; AC 240, 300, `null` |
+| `idle.screenOffCommand`                                             | A command list that turns the screens off after locking, or `null`                                                     | `null`                                     |
+| `modules.lockScreen`, `idle`, `polkit`, `notifications`, `launcher` | Whether each module runs                                                                                               | All `true`                                 |
+
+Times are whole seconds, since that's what people set. Each idle step that's on has to come no earlier than the one before it that's on, checked after merging, so a user's lock step can't land before the OS's dim step. With dimming off, the first step on starts the idle timer. With the lock screen module off, the lock step only turns the screens off. Turning a module off stops it right away: its windows close, its keybind action does nothing, and its controls leave the bar. The clock panel keeps the media controls and calendar without the notifications module, and the shell still sends its own notifications to whichever daemon is running.
 
 ## Session jobs
 
@@ -151,6 +167,9 @@ Some features are built-in modules that a setting turns on or off:
 
 - lock screen
 - idle
+- polkit prompts
+- notifications
+- launcher
 - bootc update indicator
 - calendar events from Evolution Data Server
 - system stats
@@ -182,7 +201,6 @@ These modules mark where an extension system would go, if one is ever needed.
 
 ### Later
 
-- The settings file
 - Launcher providers (`SearchProvider2` and standalone providers)
 - Dock (parked; the launcher's frecency order covers favorite apps meanwhile)
 - The settings app

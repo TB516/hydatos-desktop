@@ -8,6 +8,7 @@ import { Authenticator } from "../services/authenticator.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { shellRuntime } from "./runtime.ts";
+import { moduleEnabled } from "./settings.ts";
 
 /** Current lock screen state (whether locked and which monitors need lock surfaces). */
 export const sessionLockState = shellRuntime.atom(
@@ -29,9 +30,13 @@ export const lockScreenMode = Atom.make<"shield" | "unlock">("shield");
 /** The password typed so far, shared by every monitor's unlock prompt. */
 export const lockPassword = Atom.make("");
 
-/** Locks the session across all monitors. */
+/** Locks the session across all monitors, unless the lock screen module is off. */
 export const lockSession = shellRuntime.fn(
   Effect.fn("lockSession")(function* (_: void, get: Atom.FnContext) {
+    if (!get(moduleEnabled("lockScreen"))) {
+      return yield* Effect.logInfo("Not locking, as the lock screen is off in the settings");
+    }
+
     if (!isLocked(get(sessionLockState))) {
       get.set(lockAuthError, null);
       get.set(lockAuthPending, false);

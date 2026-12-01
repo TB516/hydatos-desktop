@@ -10,10 +10,12 @@ import { Launcher } from "../../services/launcher/launcher.ts";
 import { Notifications } from "../../services/notifications/notifications.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { Bar } from "./bar.tsx";
+import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 
 // Stand-ins for Launcher and Notifications, as in the command menu's test, until the system tier
 // provides a real systemd user manager and notification store.
 const standIns = Layer.mergeAll(
+  defaultSettingsLayer,
   Layer.succeed(
     Launcher,
     Launcher.of({

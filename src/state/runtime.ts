@@ -23,6 +23,7 @@ import { Notifications } from "../services/notifications/notifications.ts";
 import { Polkit } from "../services/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
+import { Settings } from "../services/settings/settings.ts";
 import { TimeZone } from "../services/timezone.ts";
 import { Tray } from "../services/tray/tray.ts";
 
@@ -71,6 +72,7 @@ const shellLayer = Layer.mergeAll(
   Polkit.layer,
   PowerProfiles.layer,
   SessionLock.layer,
+  Settings.layer,
   TimeZone.layer,
   Tray.layer,
 ).pipe(Layer.provideMerge(Logind.layer), Layer.provideMerge(nodePlatformLayer));

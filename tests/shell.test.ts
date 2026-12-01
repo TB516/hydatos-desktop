@@ -2,6 +2,8 @@
 // and removed through sway's IPC socket.
 
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { afterAll, beforeAll, expect, test } from "vitest";
@@ -52,6 +54,8 @@ function addOutput(): string {
 
 let shell: ChildProcess;
 let shellLog = "";
+// An empty config folder, so the shell has the built-in settings, never the session's own.
+let configHome: string;
 
 beforeAll(() => {
   execFileSync(join(projectRoot, "node_modules", ".bin", "gtkx"), ["build", "--out", buildDir], {
@@ -59,8 +63,10 @@ beforeAll(() => {
     stdio: "ignore",
   });
 
+  configHome = mkdtempSync(join(tmpdir(), "hydatos-shell-config-"));
   shell = spawn(process.execPath, [join(buildDir, "bundle.mjs")], {
     stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, XDG_CONFIG_HOME: configHome, XDG_CONFIG_DIRS: configHome },
   });
   shell.stdout?.on("data", (chunk: Buffer) => (shellLog += chunk.toString()));
   shell.stderr?.on("data", (chunk: Buffer) => (shellLog += chunk.toString()));
@@ -68,6 +74,7 @@ beforeAll(() => {
 
 afterAll(() => {
   shell.kill();
+  rmSync(configHome, { recursive: true, force: true });
 });
 
 /** Waits until the active outputs are exactly `expected`, each with or without a bar. */

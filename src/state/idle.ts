@@ -1,58 +1,31 @@
-import { Cause, Duration, Effect, Stream } from "effect";
+import { Cause, Duration, Effect, Equal, Stream } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Battery } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
+import type { IdleProfile, IdleSettings } from "../services/settings/schema.ts";
 import { shellRuntime } from "./runtime.ts";
+import { moduleEnabled, shellSettings } from "./settings.ts";
 
 const DIM_FRACTION = 0.2;
 /** How long suspending waits after the last `sleep` inhibitor goes, for its app to settle. */
 const SLEEP_INHIBITOR_GRACE = Duration.minutes(1);
 
-/** When each idle step happens, counted from the user's last input. */
-export type IdleProfile = {
-  readonly dimAfter: Duration.Duration;
-  readonly lockAfter: Duration.Duration;
-  /** Null to never suspend. */
-  readonly suspendAfter: Duration.Duration | null;
-};
-
-/** How the shell behaves while the user is idle. */
-export type IdleSettings = {
-  readonly battery: IdleProfile;
-  readonly ac: IdleProfile;
-  /**
-   * Turns the screens off right after locking, like niri's `power-off-monitors` action, since
-   * Wayland has no common way to do it. Null skips the step.
-   */
-  readonly screenOffCommand: readonly [command: string, ...args: Array<string>] | null;
-};
-
-/** The built-in idle behavior, until the settings file lands. */
-export const defaultIdleSettings: IdleSettings = {
-  battery: {
-    dimAfter: Duration.minutes(3),
-    lockAfter: Duration.minutes(5),
-    suspendAfter: Duration.minutes(15),
-  },
-  ac: {
-    dimAfter: Duration.minutes(4),
-    lockAfter: Duration.minutes(5),
-    suspendAfter: null,
-  },
-  screenOffCommand: null,
-};
+export type { IdleProfile };
 
 /**
  * Dims, locks, turns the screens off and suspends as the user stays idle, with the profile for
- * the current power source. Input puts the brightness back, and so does switching between AC
- * and battery, which also starts the idle time over. Suspending waits for logind's `sleep`
- * inhibitors to go, then for a grace period. Runs until interrupted.
+ * the current power source, skipping steps set to null. The lock step only locks while `locks`
+ * is on, as the lock screen is a module of its own, but still turns the screens off. Input puts
+ * the brightness back, and so does switching between AC and battery, which also starts the idle
+ * time over. Suspending waits for logind's `sleep` inhibitors to go, then for a grace period.
+ * Runs until interrupted.
  */
-export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
+export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings, locks: boolean) {
   const idleMonitor = yield* IdleMonitor;
   const battery = yield* Battery;
   const brightness = yield* Brightness;
@@ -96,43 +69,52 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
     Stream.runHead,
   );
 
-  // Starts once the compositor reports the user idle for `dimAfter`, and runs until the user is
-  // back. Pairing dim and restore with acquireRelease guarantees restore runs even if input
-  // arrives while the dim call is still in flight.
-  const idleSteps = (profile: IdleProfile) =>
-    Effect.gen(function* () {
-      yield* Effect.acquireRelease(
-        brightness
-          .dim(DIM_FRACTION)
-          .pipe(
-            Effect.catchTag("LogindCallFailed", (error) =>
-              Effect.logWarning("Dimming the screen failed", Cause.fail(error)).pipe(
-                Effect.as(null),
-              ),
-            ),
+  const dim = Effect.acquireRelease(
+    brightness
+      .dim(DIM_FRACTION)
+      .pipe(
+        Effect.catchTag("LogindCallFailed", (error) =>
+          Effect.logWarning("Dimming the screen failed", Cause.fail(error)).pipe(Effect.as(null)),
+        ),
+      ),
+    (dimmed) => {
+      if (dimmed === null) {
+        return Effect.void;
+      }
+
+      return brightness
+        .restore(dimmed)
+        .pipe(
+          Effect.catchTag("LogindCallFailed", (error) =>
+            Effect.logWarning("Restoring the brightness failed", Cause.fail(error)),
           ),
-        (dimmed) => {
-          if (dimmed === null) {
-            return Effect.void;
-          }
+        );
+    },
+  );
 
-          return brightness
-            .restore(dimmed)
-            .pipe(
-              Effect.catchTag("LogindCallFailed", (error) =>
-                Effect.logWarning("Restoring the brightness failed", Cause.fail(error)),
-              ),
-            );
-        },
-      );
+  // Starts once the compositor reports the user idle for the first step's time, `idleFor`, so
+  // each later step waits only for the rest of its time, and runs until the user is back. Pairing
+  // dim and restore with acquireRelease guarantees restore runs even if input arrives while the
+  // dim call is still in flight.
+  const idleSteps = (profile: IdleProfile, idleFor: Duration.Duration) =>
+    Effect.gen(function* () {
+      if (profile.dimAfter !== null) {
+        yield* dim;
+      }
 
-      yield* Effect.sleep(Duration.subtract(profile.lockAfter, profile.dimAfter));
-      yield* sessionLock.lock;
-      // Forked so a slow command never delays suspending.
-      yield* Effect.forkScoped(turnScreensOff);
+      if (profile.lockAfter !== null) {
+        yield* Effect.sleep(Duration.subtract(profile.lockAfter, idleFor));
+
+        if (locks) {
+          yield* sessionLock.lock;
+        }
+
+        // Forked so a slow command never delays suspending.
+        yield* Effect.forkScoped(turnScreensOff);
+      }
 
       if (profile.suspendAfter !== null) {
-        yield* Effect.sleep(Duration.subtract(profile.suspendAfter, profile.lockAfter));
+        yield* Effect.sleep(Duration.subtract(profile.suspendAfter, profile.lockAfter ?? idleFor));
         yield* sleepAllowed;
         yield* logind.suspend.pipe(
           Effect.catchTag("LogindCallFailed", (error) =>
@@ -149,12 +131,20 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
     Stream.changes,
     Stream.switchMap((onBattery) => {
       const profile = onBattery ? settings.battery : settings.ac;
+      const firstStep = profile.dimAfter ?? profile.lockAfter ?? profile.suspendAfter;
+
+      // With every step off, there's nothing to wait for.
+      if (firstStep === null) {
+        return Stream.never;
+      }
 
       return idleMonitor
-        .watch(profile.dimAfter)
+        .watch(firstStep)
         .pipe(
           Stream.switchMap((event) =>
-            event === "idled" ? Stream.fromEffectDrain(idleSteps(profile)) : Stream.empty,
+            event === "idled"
+              ? Stream.fromEffectDrain(idleSteps(profile, firstStep))
+              : Stream.empty,
           ),
         );
     }),
@@ -165,11 +155,27 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings) {
 /** While on, the screen never dims, locks or suspends on its own. Off at each start. */
 export const keepAwake = Atom.make(false).pipe(Atom.keepAlive);
 
+// What idle runs with, so other settings changing never starts the idle time over.
+const idleConfig = Atom.make((get) => ({
+  enabled: get(moduleEnabled("idle")),
+  locks: get(moduleEnabled("lockScreen")),
+  settings: AsyncResult.getOrElse(
+    AsyncResult.map(get(shellSettings), (settings) => settings.idle),
+    () => null,
+  ),
+})).pipe(Atom.withEquality(Equal.equals));
+
 /**
- * Runs the idle steps with the built-in settings while mounted, unless `keepAwake` is on. Turning
- * it on stops them and puts the brightness back, and turning it off starts the idle time over.
- * The shell mounts it for good.
+ * Runs the idle steps with the settings' timeouts while mounted and the idle module is on, unless
+ * `keepAwake` is on. Turning either off stops them and puts the brightness back, and turning it
+ * back on, or changing the idle settings, starts the idle time over. The shell mounts it for good.
  */
-export const idleWatcher = shellRuntime.atom((get) =>
-  get(keepAwake) ? Effect.never : runIdle(defaultIdleSettings),
-);
+export const idleWatcher = shellRuntime.atom((get) => {
+  const config = get(idleConfig);
+
+  if (get(keepAwake) || !config.enabled || config.settings === null) {
+    return Effect.never;
+  }
+
+  return runIdle(config.settings, config.locks);
+});

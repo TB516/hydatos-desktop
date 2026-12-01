@@ -1,5 +1,6 @@
 import { Cause, Effect, Stream } from "effect";
-import type * as Atom from "effect/reactivity/Atom";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import {
   Audio,
   type AudioCallFailed,
@@ -10,14 +11,26 @@ import {
 import type { PrivacyKind, PrivacyUse } from "../services/audio/privacy.ts";
 import { type OsdState, showOsd } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
+import { shellSettings } from "./settings.ts";
 
 export type { AudioDevice, AudioState, PrivacyKind, PrivacyUse };
 
 /** Speakers, microphones, outputs, inputs and apps capturing, updated as they change. */
 export const audioState = shellRuntime.atom(Stream.unwrap(Audio.useSync((audio) => audio.changes)));
 
-/** The OSD for the speaker: GNOME's volume icons, with an empty bar while muted. */
-export function speakerOsd(speaker: AudioDevice): OsdState {
+/** The loudest the speaker goes from the volume keys and slider, from the settings: 1 is 100%. */
+export const maxSpeakerVolume = Atom.make((get) =>
+  AsyncResult.getOrElse(
+    AsyncResult.map(get(shellSettings), (settings) => settings.audio.maxVolume / 100),
+    () => 1,
+  ),
+);
+
+/**
+ * The OSD for the speaker: GNOME's volume icons, with an empty bar while muted. Scales the bar
+ * across `0..maxVolume` (1 by default) and tints it as a warning above 100%.
+ */
+export function speakerOsd(speaker: AudioDevice, maxVolume = 1): OsdState {
   if (speaker.muted || speaker.volume <= 0) {
     return { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 };
   }
@@ -25,7 +38,8 @@ export function speakerOsd(speaker: AudioDevice): OsdState {
   return {
     kind: "volume",
     iconName: `audio-volume-${speakerIconLevel(speaker.volume)}-symbolic`,
-    level: speaker.volume,
+    level: speaker.volume / maxVolume,
+    ...(speaker.volume > 1 ? { warning: true } : {}),
   };
 }
 
@@ -80,13 +94,19 @@ const showChange = Effect.fnUntraced(function* (
 });
 
 /**
- * Moves the speaker volume 5% up or down, up to 100%, and shows it in the OSD. Does nothing
- * without a speaker.
+ * Moves the speaker volume one step up or down, never past the maximum volume, both from the
+ * settings, and shows it in the OSD. Does nothing without a speaker.
  */
 export const stepVolume = shellRuntime.fn(
   Effect.fn("stepVolume")(function* (direction: VolumeDirection, get: Atom.FnContext) {
     const audio = yield* Audio;
-    yield* showChange(audio.stepVolume(direction), speakerOsd, get);
+    const settings = yield* get.result(shellSettings);
+    const maxVolume = settings.audio.maxVolume / 100;
+    const step = audio.stepVolume(direction, {
+      step: settings.audio.volumeStep / 100,
+      maxVolume,
+    });
+    yield* showChange(step, (device) => speakerOsd(device, maxVolume), get);
   }),
 );
 
@@ -94,7 +114,8 @@ export const stepVolume = shellRuntime.fn(
 export const toggleSpeakerMute = shellRuntime.fn(
   Effect.fn("toggleSpeakerMute")(function* (_: void, get: Atom.FnContext) {
     const audio = yield* Audio;
-    yield* showChange(audio.toggleMute, speakerOsd, get);
+    const maxVolume = get(maxSpeakerVolume);
+    yield* showChange(audio.toggleMute, (device) => speakerOsd(device, maxVolume), get);
   }),
 );
 
@@ -107,13 +128,15 @@ export const toggleMicMute = shellRuntime.fn(
 );
 
 /**
- * Sets the speaker volume from 0 to 100%, without an OSD since the slider shows it. A new value
- * replaces one that hasn't started yet, so a quick drag skips the values in between.
+ * Sets the speaker volume from 0 to the maximum volume in the settings, without an OSD since the
+ * slider shows it. A new value replaces one that hasn't started yet, so a quick drag skips the
+ * values in between.
  */
 export const setSpeakerVolume = shellRuntime.fn(
-  Effect.fn("setSpeakerVolume")(function* (volume: number) {
+  Effect.fn("setSpeakerVolume")(function* (volume: number, get: Atom.FnContext) {
     const audio = yield* Audio;
-    yield* logFailure(audio.setVolume(volume));
+    const settings = yield* get.result(shellSettings);
+    yield* logFailure(audio.setVolume(volume, settings.audio.maxVolume / 100));
   }),
 );
 

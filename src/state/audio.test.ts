@@ -16,7 +16,7 @@ test("shows GNOME's speaker icon for the volume, and an empty bar while muted", 
       device(0.5),
       device(1),
       device(1.2),
-    ].map(speakerOsd),
+    ].map((item) => speakerOsd(item)),
   ).toEqual([
     { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 },
     { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 },
@@ -24,8 +24,15 @@ test("shows GNOME's speaker icon for the volume, and an empty bar while muted", 
     { kind: "volume", iconName: "audio-volume-low-symbolic", level: 1 / 3 },
     { kind: "volume", iconName: "audio-volume-medium-symbolic", level: 0.5 },
     { kind: "volume", iconName: "audio-volume-high-symbolic", level: 1 },
-    { kind: "volume", iconName: "audio-volume-overamplified-symbolic", level: 1.2 },
+    { kind: "volume", iconName: "audio-volume-overamplified-symbolic", level: 1.2, warning: true },
   ]);
+
+  expect(speakerOsd(device(1.2), 1.5)).toEqual({
+    kind: "volume",
+    iconName: "audio-volume-overamplified-symbolic",
+    level: expect.closeTo(0.8),
+    warning: true,
+  });
 });
 
 test("shows whether the microphone is muted, with no bar", () => {

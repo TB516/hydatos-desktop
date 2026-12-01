@@ -11,6 +11,7 @@ import {
   setDefaultInput,
   setDefaultOutput,
   setMicVolume,
+  maxSpeakerVolume,
   setSpeakerVolume,
   speakerOsd,
   toggleMicMute,
@@ -30,6 +31,12 @@ const sliderIcon = css`
   min-width: 34px;
 `;
 
+const warningSlider = css`
+  & trough > highlight {
+    background-color: var(--warning-color);
+  }
+`;
+
 /**
  * The speaker volume slider, with a mute button and, when there's more than one output, an arrow
  * that opens the output picker below it. Hidden without a speaker. Fades while another control's
@@ -44,6 +51,7 @@ export function VolumeSlider(props: {
   const [volumeChange, setVolume] = useAtom(setSpeakerVolume);
   const toggleMute = useAtomSet(toggleSpeakerMute);
   const setOutput = useAtomSet(setDefaultOutput);
+  const maxVolume = useAtomValue(maxSpeakerVolume);
 
   if (!AsyncResult.isSuccess(result) || result.value.speaker === null) {
     return null;
@@ -58,6 +66,7 @@ export function VolumeSlider(props: {
       device={result.value.speaker}
       devices={result.value.outputs}
       iconName={speakerOsd(result.value.speaker).iconName}
+      maxVolume={maxVolume}
       changing={volumeChange.waiting}
       pickerOpen={props.outputsOpen}
       dimmed={props.dimmed}
@@ -97,6 +106,7 @@ export function MicrophoneSlider(props: {
       device={result.value.microphone}
       devices={result.value.inputs}
       iconName={microphoneOsd(result.value.microphone).iconName}
+      maxVolume={1}
       changing={volumeChange.waiting}
       pickerOpen={props.inputsOpen}
       dimmed={props.dimmed}
@@ -120,6 +130,8 @@ function AudioDeviceSlider(props: {
   device: AudioDevice;
   devices: ReadonlyArray<AudioDevice>;
   iconName: string;
+  /** The slider's top, where 1 is 100%. */
+  maxVolume: number;
   changing: boolean;
   pickerOpen: boolean;
   dimmed: boolean;
@@ -142,8 +154,9 @@ function AudioDeviceSlider(props: {
           />
           <LevelSlider
             label={props.label}
-            // GNOME's slider drops to empty while muted, and stops at 100%.
-            value={device.muted ? 0 : Math.min(1, device.volume)}
+            // GNOME's slider drops to empty while muted, and stops at its top.
+            value={device.muted ? 0 : Math.min(props.maxVolume, device.volume)}
+            max={props.maxVolume}
             changing={props.changing}
             onChange={props.onChangeVolume}
           />
@@ -207,12 +220,13 @@ export function BrightnessSlider(props: { dimmed: boolean }) {
 }
 
 /**
- * A slider from 0 to 1. Only the user moving it calls `onChange`, never a new `value`, so updates
- * coming back from the system can't echo into another change. While a change is `changing`, the
- * slider stays where the user put it, so an older value arriving mid-drag doesn't pull it back.
- * Otherwise it follows `value`, so it never jumps back to an old drag when the next one starts.
- * With `steps`, it snaps to that many even steps above 0, and only calls `onChange` when the step
- * changes. The steps aren't marked, since GTK's marks turn Adwaita's round knob into a pointed one.
+ * A slider from 0 to `max`, 1 unless given. Only the user moving it calls `onChange`, never a new
+ * `value`, so updates coming back from the system can't echo into another change. While a change is
+ * `changing`, the slider stays where the user put it, so an older value arriving mid-drag doesn't
+ * pull it back. Otherwise it follows `value`, so it never jumps back to an old drag when the next
+ * one starts. With `steps`, it snaps to that many even steps above 0, and only calls `onChange`
+ * when the step changes. The steps aren't marked, since GTK's marks turn Adwaita's round knob into
+ * a pointed one.
  */
 export function LevelSlider(props: {
   label: string;
@@ -220,9 +234,10 @@ export function LevelSlider(props: {
   changing: boolean;
   onChange: (value: number) => void;
   steps?: number;
+  max?: number;
 }) {
   const [heldValue, setHeldValue] = useState(props.value);
-  const { steps } = props;
+  const { steps, max = 1 } = props;
 
   // Keeps up with changes from elsewhere, like the brightness keys, while nothing is changing.
   if (!props.changing && heldValue !== props.value) {
@@ -236,17 +251,18 @@ export function LevelSlider(props: {
       hexpand
       drawValue={false}
       accessibleLabel={props.label}
+      cssClasses={max > 1 && shownValue > 1 ? [warningSlider] : undefined}
       adjustment={
         <GtkAdjustment
           lower={0}
-          upper={1}
+          upper={max}
           stepIncrement={steps === undefined ? 0.05 : Math.max(1 / steps, 0.05)}
           pageIncrement={steps === undefined ? 0.1 : Math.max(1 / steps, 0.05)}
           value={shownValue}
         />
       }
       onChangeValue={(scroll, value) => {
-        const clamped = Math.min(1, Math.max(0, value));
+        const clamped = Math.min(max, Math.max(0, value));
 
         if (steps === undefined) {
           setHeldValue(clamped);

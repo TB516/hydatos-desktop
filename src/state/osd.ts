@@ -11,6 +11,8 @@ export type OsdState = {
   readonly iconName: string;
   /** Fraction from 0 to 1 (pass 0 for muted volume so the pill keeps its width), or omitted for non-level toggles. */
   readonly level?: number | undefined;
+  /** Tints the bar with the system warning color, such as overamplified volume above 100%. */
+  readonly warning?: boolean | undefined;
 };
 
 /** The currently visible OSD pill, or null when hidden. */

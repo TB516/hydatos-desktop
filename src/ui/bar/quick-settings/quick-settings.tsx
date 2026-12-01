@@ -17,6 +17,7 @@ import { type BatteryState, batteryState } from "../../../state/battery.ts";
 import { brightnessLevel } from "../../../state/brightness.ts";
 import { lockSession } from "../../../state/lock-screen.ts";
 import { openQuickSettingsPanels } from "../../../state/osd.ts";
+import { moduleEnabled } from "../../../state/settings.ts";
 import {
   type ConfirmablePowerAction,
   requestPowerAction,
@@ -191,6 +192,7 @@ function QuickSettingsPanel(props: {
   const audio = AsyncResult.getOrElse(useAtomValue(audioState), () => null);
   const battery = AsyncResult.getOrElse(useAtomValue(batteryState), () => null);
   const lock = useAtomSet(lockSession);
+  const lockScreen = useAtomValue(moduleEnabled("lockScreen"));
   const runPower = useAtomSet(runPowerAction);
   const requestPower = useAtomSet(requestPowerAction);
   const tiles = [
@@ -243,18 +245,20 @@ function QuickSettingsPanel(props: {
           // Keeps Lock and Power at the right.
           <GtkBox hexpand />
         )}
-        <DimmableControl dimmed={anyDrawerOpen}>
-          <GtkButton
-            iconName="system-lock-screen-symbolic"
-            tooltipText="Lock"
-            accessibleLabel="Lock"
-            cssClasses={cx(pillShape, circleButton)}
-            onClicked={() => {
-              props.onClose();
-              lock();
-            }}
-          />
-        </DimmableControl>
+        {lockScreen && (
+          <DimmableControl dimmed={anyDrawerOpen}>
+            <GtkButton
+              iconName="system-lock-screen-symbolic"
+              tooltipText="Lock"
+              accessibleLabel="Lock"
+              cssClasses={cx(pillShape, circleButton)}
+              onClicked={() => {
+                props.onClose();
+                lock();
+              }}
+            />
+          </DimmableControl>
+        )}
         <DimmableControl dimmed={dimmedUnlessOpen("power")}>
           <GtkButton
             iconName="system-shutdown-symbolic"

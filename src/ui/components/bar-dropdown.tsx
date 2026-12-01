@@ -1,6 +1,8 @@
 import { css, cx } from "@gtkx/css";
+import * as Gtk from "@gtkx/gi/gtk";
 import { GtkPopover } from "@gtkx/jsx/gtk";
 import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import type { BarEdge } from "../../state/settings.ts";
 import { theme } from "../theme.ts";
 
 // A GNOME menu card. Starts invisible while closed so the first frame after map never flashes.
@@ -38,6 +40,32 @@ const mappedCard = css`
   }
 `;
 
+// From a bar at the bottom, the card sits above the bar and glides up out of it.
+const bottomCard = css`
+  @keyframes hydatos-dropdown-up {
+    from {
+      opacity: 0;
+      transform: translateY(6px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+
+  & > contents {
+    margin-top: 0;
+    margin-bottom: 6px;
+  }
+`;
+
+const mappedBottomCard = css`
+  & > contents {
+    animation-name: hydatos-dropdown-up;
+  }
+`;
+
 // GNOME rounds its bigger panels, like the date menu, more than its menus.
 const panel = css`
   & > contents {
@@ -52,10 +80,15 @@ const panel = css`
  */
 export const BarDropdownTracker = createContext<(() => () => void) | null>(null);
 
+/** The edge of the screen the bar sits on, so its dropdowns open away from it. */
+export const BarDropdownEdge = createContext<BarEdge>("top");
+
 /**
  * A menu or panel that drops down from the bar, styled like GNOME Shell's. A panel is a
  * larger dropdown with room for several sections, like the clock panel. `name` is a stable
  * class for user stylesheets, such as `hydatos-command-menu`.
+ *
+ * From a bar at the bottom of the screen, it opens upward instead.
  *
  * Inside a menu button, the button opens and closes it. Anywhere else, `open` does, and
  * `onClosed` runs when it closes itself, on Escape or a click outside it. `controllers` are added to
@@ -71,6 +104,7 @@ export function BarDropdown(props: {
 }) {
   const [isMapped, setIsMapped] = useState(false);
   const trackOpen = useContext(BarDropdownTracker);
+  const edge = useContext(BarDropdownEdge);
 
   // Paired, so the bar's count stays right however the dropdown goes away.
   useLayoutEffect(() => {
@@ -84,6 +118,7 @@ export function BarDropdown(props: {
   return (
     <GtkPopover
       hasArrow={false}
+      position={edge === "bottom" ? Gtk.PositionType.TOP : Gtk.PositionType.BOTTOM}
       visible={props.open}
       onClosed={props.onClosed}
       controllers={props.controllers}
@@ -95,6 +130,8 @@ export function BarDropdown(props: {
         card,
         props.size === "panel" && panel,
         isMapped && mappedCard,
+        edge === "bottom" && bottomCard,
+        edge === "bottom" && isMapped && mappedBottomCard,
       )}
     >
       {props.children}

@@ -14,6 +14,48 @@ binds {
 
 Start typing to find an app by its name, what kind of app it is or its keywords. ↑ and ↓ (or Tab) pick a different app and Enter starts it. Escape, or a click outside the launcher, closes it. Before you type, it lists the apps you've used most, and most lately, first. It learns this from what you start, with nothing to set up.
 
+## Change settings
+
+The shell reads its settings from `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows `//` comments. Create the file and put in only what you want to change; everything you leave out keeps its default, or the one your OS ships. The shell applies the file every time you save it, and deleting it goes back to the defaults. If something in the file is wrong, the shell shows a notification saying where, like the line and column or the setting's name, and keeps your last working settings until you fix it.
+
+For example, a bar at the bottom of two monitors, your own command menu, bigger volume steps and a later suspend on battery:
+
+<!-- prettier-ignore -->
+```jsonc
+{
+  // Lets your editor suggest and check settings as you type.
+  "$schema": "file:///usr/lib/hydatos-shell/settings.schema.json",
+  "bar": { "edge": "bottom", "monitors": ["DP-1", "eDP-1"] },
+  "commands": [
+    { "label": "Files", "app": "org.gnome.Nautilus" },
+    {
+      "label": "Restart audio",
+      "icon": "audio-speakers-symbolic",
+      "command": ["systemctl", "--user", "restart", "pipewire"]
+    }
+  ],
+  "audio": { "volumeStep": 10, "maxVolume": 120 },
+  "idle": {
+    "battery": { "suspendAfterSeconds": 1800 },
+    "screenOffCommand": ["niri", "msg", "action", "power-off-monitors"]
+  }
+}
+```
+
+| Setting                 | What it does                                                                                                                                                                                            | Default                                          |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `bar.edge`              | Puts the bar at the `"top"` or `"bottom"` of the screen                                                                                                                                                 | `"top"`                                          |
+| `bar.monitors`          | `"first"` for one bar on the first monitor, `"all"` for a bar on every monitor, or a list of monitor names like `["DP-1"]`. If none of the named monitors is plugged in, the first monitor gets the bar | `"first"`                                        |
+| `commands`              | The command menu's entries, in order. Each has a `label`, an optional `icon` name, and either the `app` ID of an installed app or a `command` to run, as a list of words                                | Your system's default Terminal and Files         |
+| `audio.volumeStep`      | How far one press of a volume key goes, in percent (1 to 25)                                                                                                                                            | `5`                                              |
+| `audio.maxVolume`       | How loud the volume keys and slider go, in percent (100 to 150). Above 100 makes quiet sound louder, but can distort it                                                                                 | `100`                                            |
+| `idle.battery`          | How many seconds without input before the screen dims (`dimAfterSeconds`), locks and turns off (`lockAfterSeconds`) and the computer suspends (`suspendAfterSeconds`), on battery. `null` skips a step  | Dim after 180, lock after 300, suspend after 900 |
+| `idle.ac`               | The same, while plugged in                                                                                                                                                                              | Dim after 240, lock after 300, never suspend     |
+| `idle.screenOffCommand` | A command that turns the screens off after locking, like niri's `["niri", "msg", "action", "power-off-monitors"]`, or `null`                                                                            | Your OS's, or none                               |
+| `modules`               | Turns parts of the shell off, to use another tool instead: `lockScreen`, `idle`, `polkit` (password prompts), `notifications` and `launcher`, each `true` or `false`                                    | All on                                           |
+
+Each idle step has to come no earlier than the one before it, so a lock after 60 seconds needs dimming at 60 seconds or sooner, or turned off with `null`. Changing a list, like `commands`, replaces your OS's whole list, while changing one setting inside an object, like `idle.ac.suspendAfterSeconds`, keeps the rest. To find your monitors' names, run `niri msg outputs`, or your compositor's equivalent.
+
 ## Customize the look
 
 The shell reads your own stylesheet from `~/.config/hydatos-shell/style.css`. Create the file and the shell picks it up right away, and again every time you save it. Delete the file to go back to the default look.

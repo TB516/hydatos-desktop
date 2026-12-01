@@ -4,7 +4,8 @@ import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { css } from "@gtkx/css";
 import { GtkBox, GtkCenterBox, GtkEventControllerLegacy, GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { BarDropdownTracker } from "../components/bar-dropdown.tsx";
+import type { BarEdge } from "../../state/settings.ts";
+import { BarDropdownEdge, BarDropdownTracker } from "../components/bar-dropdown.tsx";
 import { theme } from "../theme.ts";
 import { ClockButton } from "./clock/clock-button.tsx";
 import { CommandMenu } from "./command-menu/command-menu.tsx";
@@ -69,9 +70,6 @@ const bar = css`
     background-color: alpha(${theme.barFg}, 0.32);
   }
 `;
-
-/** The screen edge a bar sits on. Becomes a setting later. */
-export type BarEdge = "top" | "bottom";
 
 // How long after a press ends the bar keeps taking the keyboard, for a dropdown it opens to count.
 const pressGraceMs = 300;
@@ -186,18 +184,20 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
       }
     >
       <BarDropdownTracker value={trackDropdown}>
-        <GtkCenterBox
-          startWidget={<CommandMenu />}
-          centerWidget={<ClockButton />}
-          endWidget={
-            // No gap: the buttons' own padding (and the privacy pill's margin) spaces them.
-            <GtkBox spacing={0}>
-              <SystemTray />
-              <PrivacyIndicator />
-              <QuickSettings />
-            </GtkBox>
-          }
-        />
+        <BarDropdownEdge value={props.edge}>
+          <GtkCenterBox
+            startWidget={<CommandMenu />}
+            centerWidget={<ClockButton />}
+            endWidget={
+              // No gap: the buttons' own padding (and the privacy pill's margin) spaces them.
+              <GtkBox spacing={0}>
+                <SystemTray />
+                <PrivacyIndicator />
+                <QuickSettings />
+              </GtkBox>
+            }
+          />
+        </BarDropdownEdge>
       </BarDropdownTracker>
     </GtkWindow>
   );

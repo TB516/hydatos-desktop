@@ -19,6 +19,7 @@ import {
 import { TimeZone } from "../../../services/timezone.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { ClockButton } from "./clock-button.tsx";
+import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 
 const playerScopes: Array<Scope.Closeable> = [];
 
@@ -165,6 +166,7 @@ async function renderWithNotifications() {
   const told: Array<string> = [];
 
   const services = Layer.mergeAll(
+    defaultSettingsLayer,
     TimeZone.layer,
     DoNotDisturb.layer,
     Layer.succeed(

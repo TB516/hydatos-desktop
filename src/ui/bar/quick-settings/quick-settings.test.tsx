@@ -26,6 +26,7 @@ import { shellRuntime } from "../../../state/runtime.ts";
 import { Osd } from "../../osd/osd.tsx";
 import { PowerDialog } from "../../power/power-dialog.tsx";
 import { QuickSettings } from "./quick-settings.tsx";
+import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 
 /** What the stand-in services report. */
 type Machine = {
@@ -280,6 +281,7 @@ async function renderQuickSettings(machine: Machine) {
   };
 
   const services = Layer.mergeAll(
+    defaultSettingsLayer,
     Layer.succeed(
       Audio,
       Audio.of({
@@ -584,7 +586,7 @@ test("keeps the control whose drawer is open in use", async () => {
   );
   await userEvent.click(await button("Mute"));
   await waitFor(() => {
-    expect(controls.setVolume).toHaveBeenCalledExactlyOnceWith(0.25);
+    expect(controls.setVolume).toHaveBeenCalledExactlyOnceWith(0.25, 1);
     expect(controls.toggleMute).toHaveBeenCalledOnce();
   });
   expect(await button("Headphones")).toBeVisible();
@@ -621,7 +623,7 @@ test("sends toggles, picks and slider moves to the services", async () => {
   await waitFor(() => {
     expect(controls.setWifiEnabled).toHaveBeenCalledExactlyOnceWith(false);
     expect(controls.setBluetoothPowered).toHaveBeenCalledExactlyOnceWith(false);
-    expect(controls.setVolume).toHaveBeenCalledExactlyOnceWith(0.25);
+    expect(controls.setVolume).toHaveBeenCalledExactlyOnceWith(0.25, 1);
     expect(controls.setBrightness).toHaveBeenCalledExactlyOnceWith(0.75);
     expect(controls.connectWifi).toHaveBeenCalledExactlyOnceWith("Cafe");
     expect(controls.setDeviceConnected).toHaveBeenCalledExactlyOnceWith(

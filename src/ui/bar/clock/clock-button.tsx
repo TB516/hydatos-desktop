@@ -6,10 +6,11 @@ import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useState } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../../state/clock.ts";
+import { mediaPlayers } from "../../../state/media.ts";
 import {
   type NotificationCenterState,
-  notificationState,
   setNotificationsPanelOpen,
+  shownNotifications,
 } from "../../../state/notifications.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { MediaControls } from "../../media/media-controls.tsx";
@@ -57,35 +58,27 @@ const unseenDot = css`
   background-color: alpha(${theme.barFg}, 0.75);
 `;
 
-const noNotifications: NotificationCenterState = {
-  notifications: [],
-  banner: null,
-  unseen: false,
-  doNotDisturb: false,
-};
-
 /**
  * The bar's clock. Clicking it opens the clock panel, like GNOME's date menu. Beside the time, a
  * bell crossed out shows Do Not Disturb is on, or else a dot that there are unseen notifications.
+ * With the notifications module off, it shows neither, and the panel has no notifications.
  */
 export function ClockButton() {
   const time = useAtomValue(currentTime);
-  const notifications = AsyncResult.getOrElse(
-    useAtomValue(notificationState),
-    () => noNotifications,
-  );
+  const notifications = useAtomValue(shownNotifications);
   const setPanelOpen = useAtomSet(setNotificationsPanelOpen);
   const [isOpen, setIsOpen] = useState(false);
+  const hasNotifications = notifications !== null;
 
   // Paired, so the count of open panels stays right however the panel goes away.
   useEffect(() => {
-    if (!isOpen) {
+    if (!isOpen || !hasNotifications) {
       return;
     }
 
     setPanelOpen(true);
     return () => setPanelOpen(false);
-  }, [isOpen, setPanelOpen]);
+  }, [isOpen, hasNotifications, setPanelOpen]);
 
   if (!AsyncResult.isSuccess(time)) {
     return <GtkMenuButton hasFrame={false} />;
@@ -117,13 +110,13 @@ export function ClockButton() {
           label={`${formatClockDate(time.value)}\u2003${formatClockTime(time.value)}`}
           cssClasses={[clockLabel]}
         />
-        {notifications.doNotDisturb ? (
+        {notifications?.doNotDisturb === true ? (
           <GtkImage
             iconName="notifications-disabled-symbolic"
             accessibleLabel="Do Not Disturb is on"
           />
         ) : (
-          notifications.unseen &&
+          notifications?.unseen === true &&
           notifications.notifications.length > 0 && (
             <GtkBox
               accessibleRole={Gtk.AccessibleRole.IMG}
@@ -142,9 +135,11 @@ export function ClockButton() {
 function ClockPanel(props: {
   time: DateTime.Zoned;
   date: string;
-  notifications: NotificationCenterState;
+  notifications: NotificationCenterState | null;
   onClose: () => void;
 }) {
+  const hasPlayers = AsyncResult.getOrElse(useAtomValue(mediaPlayers), () => []).length > 0;
+  const hasLeftColumn = props.notifications !== null || hasPlayers;
   const today = localDay(props.time);
   const thisMonth = DateTime.startOf(today, "month");
   const [view, setView] = useState<CalendarView>("days");
@@ -164,17 +159,36 @@ function ClockPanel(props: {
 
   return (
     <GtkBox>
-      <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} widthRequest={400} marginEnd={12}>
-        <NotificationList
-          state={props.notifications}
-          now={DateTime.toEpochMillis(props.time)}
-          header={(keepFocusInside) => (
-            <MediaControls onRaise={props.onClose} onFocusLeaving={keepFocusInside} />
-          )}
-        />
-      </GtkBox>
-      <GtkSeparator orientation={Gtk.Orientation.VERTICAL} marginTop={6} marginBottom={6} />
-      <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={6} marginStart={12}>
+      {props.notifications !== null && (
+        <GtkBox
+          orientation={Gtk.Orientation.VERTICAL}
+          spacing={12}
+          widthRequest={400}
+          marginEnd={12}
+        >
+          <NotificationList
+            state={props.notifications}
+            now={DateTime.toEpochMillis(props.time)}
+            header={(keepFocusInside) => (
+              <MediaControls onRaise={props.onClose} onFocusLeaving={keepFocusInside} />
+            )}
+          />
+        </GtkBox>
+      )}
+      {/* Without notifications, the media cards keep the left column while there are players. */}
+      {props.notifications === null && hasPlayers && (
+        <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={400} marginEnd={12}>
+          <MediaControls onRaise={props.onClose} />
+        </GtkBox>
+      )}
+      {hasLeftColumn && (
+        <GtkSeparator orientation={Gtk.Orientation.VERTICAL} marginTop={6} marginBottom={6} />
+      )}
+      <GtkBox
+        orientation={Gtk.Orientation.VERTICAL}
+        spacing={6}
+        marginStart={hasLeftColumn ? 12 : 0}
+      >
         {/* Like GNOME's TodayButton, the button stays mounted and only becomes interactive once the
             calendar leaves today's month, so clicking it doesn't boot keyboard focus out of the
             popover and break Escape. */}

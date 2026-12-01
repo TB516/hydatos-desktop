@@ -10,6 +10,7 @@ import {
 } from "../../../services/notifications/notifications.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { CommandMenu } from "./command-menu.tsx";
+import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 
 const sampleEntries: ReadonlyArray<MenuEntry> = [
   {
@@ -55,7 +56,12 @@ async function renderMenu(overrides: {
 
   await render(
     <RegistryProvider
-      initialValues={[[shellRuntime.layer, Layer.mergeAll(launcherLayer, notificationsLayer)]]}
+      initialValues={[
+        [
+          shellRuntime.layer,
+          Layer.mergeAll(launcherLayer, notificationsLayer, defaultSettingsLayer),
+        ],
+      ]}
     >
       <CommandMenu />
     </RegistryProvider>,

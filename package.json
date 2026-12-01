@@ -6,7 +6,7 @@
   "type": "module",
   "scripts": {
     "dev": "node scripts/build-pam-helper.ts && LD_PRELOAD=libgtk4-layer-shell.so.0 gtkx dev",
-    "build": "gtkx build && node scripts/build-pam-helper.ts dist",
+    "build": "gtkx build && node scripts/build-pam-helper.ts dist && node scripts/generate-schema.ts dist",
     "codegen": "gtkx codegen",
     "test": "node scripts/build-sway.ts && node scripts/build-pam-helper.ts && vitest run",
     "typecheck": "gtkx codegen && effect-tsgo tsc",

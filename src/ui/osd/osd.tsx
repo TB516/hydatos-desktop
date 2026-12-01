@@ -43,6 +43,12 @@ const levelBar = css`
   }
 `;
 
+const warningBar = css`
+  & progress {
+    background-color: var(--warning-color);
+  }
+`;
+
 /**
  * Bottom-center GNOME-style on-screen display pill for volume, mute and brightness changes. It fades
  * in and out, and keeps showing the last pill while it fades out.
@@ -130,7 +136,11 @@ function OsdWindow(props: { state: OsdState; visible: boolean; onHidden: () => v
           />
           {props.state.level !== undefined && (
             // A new kind of level starts a new bar, so it snaps to its level rather than gliding.
-            <OsdLevelBar key={props.state.kind ?? props.state.iconName} level={props.state.level} />
+            <OsdLevelBar
+              key={props.state.kind ?? props.state.iconName}
+              level={props.state.level}
+              warning={props.state.warning ?? false}
+            />
           )}
         </GtkBox>
       </GtkRevealer>
@@ -143,9 +153,11 @@ function OsdWindow(props: { state: OsdState; visible: boolean; onHidden: () => v
  * from wherever it is when the level changes mid-glide. Adwaita jumps straight to the end when the
  * system turns animations off.
  */
-function OsdLevelBar(props: { level: number }) {
+function OsdLevelBar(props: { level: number; warning: boolean }) {
+  // GtkProgressBar's fraction property only accepts 0..1; overamplified volume fills the bar.
+  const level = Math.min(1, Math.max(0, props.level));
   // Only the animation moves the bar after its first level.
-  const [initialLevel] = useState(props.level);
+  const [initialLevel] = useState(level);
   const barRef = useRef<Gtk.ProgressBar | null>(null);
   const animationRef = useRef<Adw.TimedAnimation | null>(null);
 
@@ -158,7 +170,7 @@ function OsdLevelBar(props: { level: number }) {
 
     if (animationRef.current === null) {
       // The bar starts at its first level, so there's nothing to glide to yet.
-      if (bar.getFraction() === props.level) {
+      if (bar.getFraction() === level) {
         return;
       }
 
@@ -172,9 +184,9 @@ function OsdLevelBar(props: { level: number }) {
     }
 
     animationRef.current.setValueFrom(bar.getFraction());
-    animationRef.current.setValueTo(props.level);
+    animationRef.current.setValueTo(level);
     animationRef.current.play();
-  }, [props.level]);
+  }, [level]);
 
   useEffect(() => () => animationRef.current?.pause(), []);
 
@@ -184,7 +196,7 @@ function OsdLevelBar(props: { level: number }) {
       fraction={initialLevel}
       valign={Gtk.Align.CENTER}
       accessibleLabel="Level"
-      cssClasses={[levelBar]}
+      cssClasses={cx(levelBar, props.warning && warningBar)}
     />
   );
 }

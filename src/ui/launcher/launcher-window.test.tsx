@@ -26,6 +26,7 @@ import {
 import { toggleLauncher } from "../../state/launcher.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LauncherWindow } from "./launcher-window.tsx";
+import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 
 const placeholder = "Search apps…";
 
@@ -123,7 +124,13 @@ async function renderLauncher(
       initialValues={[
         [
           shellRuntime.layer,
-          Layer.mergeAll(appsLayer, launcherLayer, notificationsLayer, usageLayer),
+          Layer.mergeAll(
+            appsLayer,
+            launcherLayer,
+            notificationsLayer,
+            usageLayer,
+            defaultSettingsLayer,
+          ),
         ],
       ]}
     >

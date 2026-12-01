@@ -8,7 +8,8 @@ import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtu
 import { IdleMonitor, type IdleEvent } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
-import { defaultIdleSettings, runIdle } from "./idle.ts";
+import { defaultSettings } from "../services/settings/schema.ts";
+import { type IdleProfile, runIdle } from "./idle.ts";
 
 /** An idle notification idle asked for, with a queue to send its events. */
 type IdleWatch = {
@@ -17,10 +18,10 @@ type IdleWatch = {
 };
 
 /**
- * Starts the idle steps for the test's scope, with the default timeouts, a laptop backlight at
- * `brightness` out of 200 (or none), a screen off command that touches `screensOffPath`
- * when `screenOff` is set, and logind's `sleep` inhibitors from `sleepInhibited` (none by
- * default).
+ * Starts the idle steps for the test's scope, with the default timeouts or `battery`'s, locking
+ * unless `locks` is off, a laptop backlight at `brightness` out of 200 (or none), a screen off
+ * command that touches `screensOffPath` when `screenOff` is set, and logind's `sleep` inhibitors
+ * from `sleepInhibited` (none by default).
  *
  * Stand-ins, since neither test tier has these yet: the compositor's idle notifications, which
  * take minutes and are covered by IdleMonitor's own compositor test; UPower's battery;
@@ -32,6 +33,8 @@ const startIdle = Effect.fnUntraced(function* (options: {
   readonly brightness: number | null;
   readonly screenOff: boolean;
   readonly sleepInhibited?: Stream.Stream<boolean>;
+  readonly battery?: IdleProfile;
+  readonly locks?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const root = yield* fs.makeTempDirectoryScoped();
@@ -86,11 +89,12 @@ const startIdle = Effect.fnUntraced(function* (options: {
   );
 
   const settings = {
-    ...defaultIdleSettings,
+    ...defaultSettings.idle,
+    battery: options.battery ?? defaultSettings.idle.battery,
     screenOffCommand: options.screenOff ? (["touch", screensOffPath] as const) : null,
   };
 
-  yield* runIdle(settings).pipe(
+  yield* runIdle(settings, options.locks ?? true).pipe(
     Effect.provide(Brightness.layerAt(backlightDir).pipe(Layer.provideMerge(standIns))),
     Effect.forkScoped,
   );
@@ -297,4 +301,56 @@ it.effect(
       yield* TestClock.adjust("1 hour");
       expect(yield* Queue.size(idle.logindCalls)).toBe(0);
     }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "with dimming off, watches for the lock step, then locks and turns the screens off without locking when the lock screen is off",
+  () =>
+    Effect.gen(function* () {
+      const idle = yield* startIdle({
+        onBattery: true,
+        brightness: 150,
+        screenOff: true,
+        locks: false,
+        battery: {
+          dimAfter: null,
+          lockAfter: Duration.minutes(5),
+          suspendAfter: Duration.minutes(6),
+        },
+      });
+      const watch = yield* Queue.take(idle.watches);
+
+      expect(watch.timeout).toEqual(Duration.minutes(5));
+
+      yield* Queue.offer(watch.events, "idled");
+      yield* idle.screensOff.pipe(
+        Effect.repeat({ until: (exists) => exists, schedule: Schedule.spaced("10 millis") }),
+        TestClock.withLive,
+      );
+      expect(idle.locks()).toBe(0);
+
+      yield* TestClock.adjust("59 seconds");
+      expect(yield* Queue.size(idle.logindCalls)).toBe(0);
+
+      yield* TestClock.adjust("1 second");
+      expect(yield* Queue.take(idle.logindCalls)).toBe("suspend");
+    }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("with every step off, never watches for idle", () =>
+  Effect.gen(function* () {
+    const idle = yield* startIdle({
+      onBattery: true,
+      brightness: 150,
+      screenOff: false,
+      battery: { dimAfter: null, lockAfter: null, suspendAfter: null },
+    });
+
+    yield* TestClock.adjust("1 day");
+    expect(yield* Queue.size(idle.watches)).toBe(0);
+
+    // Plugging in still follows the AC profile's timeouts.
+    yield* Queue.offer(idle.powerSource, false);
+    expect((yield* Queue.take(idle.watches)).timeout).toEqual(Duration.minutes(4));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

@@ -2,15 +2,17 @@ import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Adw from "@gtkx/gi/adw";
 import { AdwApplication } from "@gtkx/jsx/adw";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { useEffect, useRef } from "react";
 import { bindShellActions } from "../services/actions.ts";
 import { stepVolume, toggleMicMute, toggleSpeakerMute } from "../state/audio.ts";
 import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
-import { toggleLauncher } from "../state/launcher.ts";
-import { lockSession } from "../state/lock-screen.ts";
+import { closeLauncher, toggleLauncher } from "../state/launcher.ts";
+import { lockSession, sessionLockState } from "../state/lock-screen.ts";
 import { mediaNext, mediaPlayers, mediaPlayPause, mediaPrevious } from "../state/media.ts";
-import { monitors } from "../state/monitors.ts";
-import { notificationState } from "../state/notifications.ts";
+import { barMonitors } from "../state/monitors.ts";
+import { notificationDaemonReady, shownNotifications } from "../state/notifications.ts";
+import { moduleEnabled, settingsErrorNotifier, shellSettings } from "../state/settings.ts";
 import { trayItems } from "../state/tray.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
 import { Bar } from "./bar/bar.tsx";
@@ -23,14 +25,24 @@ import { PowerDialog } from "./power/power-dialog.tsx";
 
 /**
  * The whole shell: the bar, plus the app launcher, notification banners, OSD, lock screen, polkit
- * and power dialogs, and idle handling.
+ * and power dialogs, and idle handling, each optional module only while the settings turn it on.
  */
 export function Shell() {
-  const monitorList = AsyncResult.getOrElse(useAtomValue(monitors), () => []);
-  // Wayland has no primary monitor, so default to the first one GDK lists until settings land.
-  const barMonitors = monitorList.slice(0, 1);
+  const settings = AsyncResult.getOrElse(useAtomValue(shellSettings), () => null);
+  const bars = useAtomValue(barMonitors);
+  const lockScreen = useAtomValue(moduleEnabled("lockScreen"));
+  const locked = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => ({
+    locked: false,
+  })).locked;
+  const polkit = useAtomValue(moduleEnabled("polkit"));
+  const notifications = useAtomValue(moduleEnabled("notifications"));
+  const notificationsReady = useAtomValue(notificationDaemonReady);
+  const launcherEnabled = useAtomValue(moduleEnabled("launcher"));
   const lock = useAtomSet(lockSession);
   const launcher = useAtomSet(toggleLauncher);
+  const closeLauncherNow = useAtomSet(closeLauncher);
+  // Actions are bound once, at startup, so the launcher's keybind checks this for the module.
+  const launcherEnabledNow = useRef(launcherEnabled);
   const brightness = useAtomSet(stepBrightness);
   const volume = useAtomSet(stepVolume);
   const speakerMute = useAtomSet(toggleSpeakerMute);
@@ -38,12 +50,20 @@ export function Shell() {
   const playPause = useAtomSet(mediaPlayPause);
   const next = useAtomSet(mediaNext);
   const previous = useAtomSet(mediaPrevious);
+  useEffect(() => {
+    launcherEnabledNow.current = launcherEnabled;
+
+    if (!launcherEnabled) {
+      closeLauncherNow();
+    }
+  }, [launcherEnabled, closeLauncherNow]);
   useAtomMount(userStylesheet);
   useAtomMount(idleWatcher);
   // Keeps the tray's watcher and host on the bus with no bar, so apps' icons are there when one comes.
   useAtomMount(trayItems);
-  // Serves the notification daemon from the start, so no app's notification goes missing.
-  useAtomMount(notificationState);
+  // Serves the notification daemon from the start while the module is on, so no app's
+  // notification goes missing.
+  useAtomMount(shownNotifications);
   // Follows media players from the start, so the media keys work before the clock panel opens.
   useAtomMount(mediaPlayers);
 
@@ -56,7 +76,11 @@ export function Shell() {
         application.getStyleManager().setColorScheme(Adw.ColorScheme.FORCE_DARK);
         bindShellActions(application, {
           lock: () => lock(),
-          "launcher-toggle": () => launcher(),
+          "launcher-toggle": () => {
+            if (launcherEnabledNow.current) {
+              launcher();
+            }
+          },
           "brightness-up": () => brightness("up"),
           "brightness-down": () => brightness("down"),
           "volume-up": () => volume("up"),
@@ -69,15 +93,24 @@ export function Shell() {
         });
       }}
     >
-      {barMonitors.map((monitor, index) => (
-        <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge="top" />
-      ))}
-      <NotificationBanner monitor={barMonitors[0] ?? null} />
-      <LauncherWindow />
+      {/* Wait for the daemon to claim its bus name so startup settings errors reach the user. */}
+      {settings !== null && notificationsReady && <SettingsErrorWatcher />}
+      {settings !== null &&
+        bars.map((monitor, index) => (
+          <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge={settings.bar.edge} />
+        ))}
+      {notifications && <NotificationBanner monitor={bars[0] ?? null} />}
+      {launcherEnabled && <LauncherWindow />}
       <Osd />
-      <LockScreen />
-      <PolkitDialog />
+      {/* Keep the unlock UI mounted if the lock screen module is turned off while locked. */}
+      {(lockScreen || locked) && <LockScreen />}
+      {polkit && <PolkitDialog />}
       <PowerDialog />
     </AdwApplication>
   );
+}
+
+function SettingsErrorWatcher() {
+  useAtomMount(settingsErrorNotifier);
+  return null;
 }

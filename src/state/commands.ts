@@ -1,16 +1,32 @@
-import { Cause, Effect, Predicate } from "effect";
+import { Cause, Effect, Equal, Predicate } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { Launcher, type MenuEntry } from "../services/launcher/launcher.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
+import { shellSettings } from "./settings.ts";
 
 export type { MenuEntry };
 
+// Only the command menu's part of the settings, so other changes don't read the defaults again.
+const commandSettings = Atom.make((get) =>
+  AsyncResult.map(get(shellSettings), (settings) => settings.commands),
+).pipe(Atom.withEquality(Equal.equals));
+
 /**
- * The entries shown in the command menu, in display order. Falls back to the system's default
- * Terminal and Files until the settings file exists.
+ * The entries shown in the command menu, in display order: the settings' `commands`, or the
+ * system's default Terminal and Files when no settings file sets them.
  */
-export const menuEntries = shellRuntime.atom(
-  Launcher.use((launcher) => launcher.defaultMenuEntries),
+export const menuEntries = shellRuntime.atom((get) =>
+  Effect.gen(function* () {
+    const commands = yield* get.result(commandSettings);
+
+    if (commands !== undefined) {
+      return commands;
+    }
+
+    return yield* Launcher.use((launcher) => launcher.defaultMenuEntries);
+  }),
 );
 
 /**

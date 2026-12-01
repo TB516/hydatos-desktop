@@ -1,4 +1,5 @@
 import { Clock, Effect, Fiber, Scope, Stream, SubscriptionRef } from "effect";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
 import {
@@ -8,6 +9,7 @@ import {
   Notifications,
 } from "../services/notifications/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
+import { moduleEnabled } from "./settings.ts";
 
 export type { NotificationImage, NotificationPixels };
 
@@ -391,14 +393,43 @@ export function bannerDuration(notification: Notification): number | null {
   return Math.min(MAX_BANNER_MS, Math.max(MIN_BANNER_MS, notification.expireTimeout));
 }
 
-// Kept alive so the list and banners last the session, whether or not anything shows them.
-const notificationCenter = shellRuntime.atom(makeNotificationCenter()).pipe(Atom.keepAlive);
+// Lives while something reads `notificationState`, which the shell does through
+// `shownNotifications` only while the notifications module is on, so turning the module off stops
+// the daemon and gives up its bus name.
+const notificationCenter = shellRuntime.atom(makeNotificationCenter());
 
 /** The notification list, banner, unseen dot and Do Not Disturb, updated as they change. */
 export const notificationState = shellRuntime.atom((get) =>
   Stream.unwrap(
     Effect.map(get.result(notificationCenter), (center) => SubscriptionRef.changes(center.state)),
   ),
+);
+
+const noNotifications: NotificationCenterState = {
+  notifications: [],
+  banner: null,
+  unseen: false,
+  doNotDisturb: false,
+};
+
+/**
+ * `notificationState`, empty until it's ready, or null while the notifications module is off.
+ * Reading it never starts the daemon while the module is off.
+ */
+export const shownNotifications = Atom.make((get): NotificationCenterState | null => {
+  if (!get(moduleEnabled("notifications"))) {
+    return null;
+  }
+
+  return AsyncResult.getOrElse(get(notificationState), () => noNotifications);
+});
+
+/**
+ * True once the shell's notification daemon has finished requesting its bus name, or immediately
+ * while the notifications module is off (so reading it never starts the daemon when off).
+ */
+export const notificationDaemonReady = Atom.make(
+  (get) => !get(moduleEnabled("notifications")) || AsyncResult.isSuccess(get(notificationState)),
 );
 
 // Each control runs to the end, so one click never cancels another.

@@ -1,6 +1,17 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Cause, Context, Effect, Layer, PubSub, RcRef, Stream } from "effect";
+import {
+  Cause,
+  Context,
+  Deferred,
+  Duration,
+  Effect,
+  Exit,
+  Layer,
+  PubSub,
+  RcRef,
+  Stream,
+} from "effect";
 import { callDBus, type DBusInterfaceSpec, exportDBusObject, getSessionBus } from "../dbus.ts";
 import {
   type Notification,
@@ -186,18 +197,27 @@ const makeNotifications = Effect.fnUntraced(function* (
 
       // Asks for the name without replacing anyone, so while another daemon like Noctalia's has
       // it the bus keeps the request queued, and hands the name over when that daemon exits.
+      // Wait for the initial name request to settle (either we took the name or queued behind
+      // another daemon), so startup notifications sent right after `events` starts reach a daemon.
+      const settled = yield* Deferred.make<void>();
+      const settle = () => {
+        Deferred.doneUnsafe(settled, Exit.void);
+      };
+
       yield* Effect.acquireRelease(
         Effect.sync(() =>
           Gio.busOwnNameOnConnection(
             bus,
             NOTIFICATIONS_BUS_NAME,
             Gio.BusNameOwnerFlags.NONE,
-            null,
-            null,
+            settle,
+            settle,
           ),
         ),
         (ownerId) => Effect.sync(() => Gio.busUnownName(ownerId)),
       );
+
+      yield* Deferred.await(settled).pipe(Effect.timeoutOption(Duration.seconds(1)));
     }),
   });
 

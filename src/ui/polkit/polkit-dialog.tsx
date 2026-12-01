@@ -2,7 +2,6 @@ import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import {
   GtkBox,
   GtkButton,
@@ -10,11 +9,9 @@ import {
   GtkEventControllerKey,
   GtkLabel,
   GtkPasswordEntry,
-  GtkRevealer,
-  GtkWindow,
 } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import {
   cancelPolkitAuth,
   polkitAgent,
@@ -22,12 +19,9 @@ import {
   polkitPrompt,
   submitPolkitAuth,
 } from "../../state/polkit.ts";
+import { OverlayWindow } from "../components/overlay-window.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
-
-const transparentWindow = css`
-  background-color: transparent;
-`;
 
 const backdrop = css`
   background-color: rgba(0, 0, 0, 0.45);
@@ -125,68 +119,17 @@ export function PolkitDialog() {
 
 function PolkitWindow(props: { prompt: PolkitPrompt; visible: boolean; onHidden: () => void }) {
   const cancel = useAtomSet(cancelPolkitAuth);
-  const [isLayerSurface, setIsLayerSurface] = useState(false);
-  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
-  const [isMapped, setIsMapped] = useState(false);
-  const windowRef = useRef<Gtk.Window | null>(null);
-  const reveal = props.visible && isMapped;
-  const { onHidden } = props;
-
-  // If the prompt closes before the window maps, the revealer never runs a fade-out to call onHidden.
-  useEffect(() => {
-    if (!props.visible && !isMapped) {
-      onHidden();
-    }
-  }, [props.visible, isMapped, onHidden]);
-
-  // While it fades out, the keyboard goes straight back to the windows under it.
-  useEffect(() => {
-    if (windowRef.current !== null) {
-      LayerShell.setKeyboardMode(
-        windowRef.current,
-        props.visible ? LayerShell.KeyboardMode.EXCLUSIVE : LayerShell.KeyboardMode.NONE,
-      );
-    }
-  }, [props.visible]);
-
-  const makeOverlaySurface = useCallback((window: Gtk.Window | null) => {
-    windowRef.current = window;
-
-    if (window === null) {
-      return;
-    }
-
-    if (!LayerShell.isLayerWindow(window)) {
-      LayerShell.initForWindow(window);
-      LayerShell.setNamespace(window, "hydatos-polkit");
-      LayerShell.setLayer(window, LayerShell.Layer.OVERLAY);
-      LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.EXCLUSIVE);
-      LayerShell.setAnchor(window, LayerShell.Edge.TOP, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.BOTTOM, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.LEFT, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.RIGHT, true);
-    }
-
-    setIsLayerSurface(true);
-  }, []);
 
   const handleCancel = () => {
     cancel(props.prompt.cookie);
   };
 
   return (
-    <GtkWindow
-      ref={makeOverlaySurface}
-      visible={isLayerSurface}
-      decorated={false}
-      // Ignores clicks while it fades out. Its surface still covers the screen until it's gone, so
-      // they don't reach the windows under it for that moment, unlike the keyboard.
-      canTarget={props.visible}
-      cssClasses={[transparentWindow]}
-      onCloseRequest={() => {
-        handleCancel();
-        return true;
-      }}
+    <OverlayWindow
+      namespace="hydatos-polkit"
+      visible={props.visible}
+      onHidden={props.onHidden}
+      onClose={handleCancel}
       controllers={
         <GtkEventControllerKey
           onKeyPressed={(keyval) => {
@@ -200,28 +143,11 @@ function PolkitWindow(props: { prompt: PolkitPrompt; visible: boolean; onHidden:
         />
       }
     >
-      <GtkRevealer
-        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={100}
-        revealChild={reveal}
-        onMap={() => setIsMapped(true)}
-        // Only a finished fade-out hides the dialog. A new prompt mid-fade turns it back around.
-        onNotifyChildRevealed={(revealed, revealer) => {
-          if (!revealed && !revealer.getRevealChild()) {
-            props.onHidden();
-          }
-        }}
-      >
-        <GtkBox cssClasses={["hydatos-polkit-backdrop", backdrop]}>
-          {/* Each prompt starts with an empty password and its first identity. */}
-          <PolkitPromptCard
-            key={props.prompt.cookie}
-            prompt={props.prompt}
-            onCancel={handleCancel}
-          />
-        </GtkBox>
-      </GtkRevealer>
-    </GtkWindow>
+      <GtkBox cssClasses={["hydatos-polkit-backdrop", backdrop]}>
+        {/* Each prompt starts with an empty password and its first identity. */}
+        <PolkitPromptCard key={props.prompt.cookie} prompt={props.prompt} onCancel={handleCancel} />
+      </GtkBox>
+    </OverlayWindow>
   );
 }
 

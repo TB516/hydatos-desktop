@@ -5,7 +5,6 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
-import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import * as Pango from "@gtkx/gi/pango";
 import {
   GtkBox,
@@ -16,14 +15,12 @@ import {
   GtkGridLayoutChild,
   GtkImage,
   GtkLabel,
-  GtkRevealer,
   GtkScrolledWindow,
   GtkSearchEntry,
   GtkViewport,
-  GtkWindow,
 } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useMemo, useRef, useState } from "react";
 import {
   type AppMatch,
   closeLauncher,
@@ -34,6 +31,7 @@ import {
 } from "../../state/launcher.ts";
 import { isThemedIcon } from "../bar/tray/tray-icon.tsx";
 import { FittedLabel } from "../components/fitted-label.tsx";
+import { OverlayWindow } from "../components/overlay-window.tsx";
 import { theme } from "../theme.ts";
 
 const CARD_WIDTH = 560;
@@ -44,10 +42,6 @@ const SCREEN_ROWS = 5;
 const SCREEN_GAP = 24;
 const ICON_SIZE = 32;
 const FALLBACK_ICON = "application-x-executable-symbolic";
-
-const transparentWindow = css`
-  background-color: transparent;
-`;
 
 const card = css`
   padding: 12px;
@@ -129,81 +123,16 @@ export function LauncherWindow() {
 
 function LauncherSurface(props: { opening: number; visible: boolean; onHidden: () => void }) {
   const close = useAtomSet(closeLauncher);
-  const [isLayerSurface, setIsLayerSurface] = useState(false);
-  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
-  const [isMapped, setIsMapped] = useState(false);
-  const windowRef = useRef<Gtk.Window | null>(null);
-  const reveal = props.visible && isMapped;
-  const { onHidden } = props;
-
-  // If it closes before the window maps, the revealer never runs a fade-out to call onHidden.
-  useEffect(() => {
-    if (!props.visible && !isMapped) {
-      onHidden();
-    }
-  }, [props.visible, isMapped, onHidden]);
-
-  // While it fades out, the keyboard goes straight back to the windows under it.
-  useEffect(() => {
-    if (windowRef.current !== null) {
-      LayerShell.setKeyboardMode(
-        windowRef.current,
-        props.visible ? LayerShell.KeyboardMode.EXCLUSIVE : LayerShell.KeyboardMode.NONE,
-      );
-    }
-  }, [props.visible]);
-
-  // No output is set, so the compositor opens it on the focused monitor.
-  const makeOverlaySurface = useCallback((window: Gtk.Window | null) => {
-    windowRef.current = window;
-
-    if (window === null) {
-      return;
-    }
-
-    if (!LayerShell.isLayerWindow(window)) {
-      LayerShell.initForWindow(window);
-      LayerShell.setNamespace(window, "hydatos-launcher");
-      LayerShell.setLayer(window, LayerShell.Layer.OVERLAY);
-      LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.EXCLUSIVE);
-      LayerShell.setAnchor(window, LayerShell.Edge.TOP, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.BOTTOM, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.LEFT, true);
-      LayerShell.setAnchor(window, LayerShell.Edge.RIGHT, true);
-    }
-
-    setIsLayerSurface(true);
-  }, []);
 
   return (
-    <GtkWindow
-      ref={makeOverlaySurface}
-      visible={isLayerSurface}
-      decorated={false}
-      // Ignores clicks while it fades out. Its surface still covers the screen until it's gone, so
-      // they don't reach the windows under it for that moment, unlike the keyboard.
-      canTarget={props.visible}
-      cssClasses={[transparentWindow]}
-      onCloseRequest={() => {
-        close();
-        return true;
-      }}
+    <OverlayWindow
+      namespace="hydatos-launcher"
+      visible={props.visible}
+      onHidden={props.onHidden}
+      onClose={() => close()}
     >
-      <GtkRevealer
-        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={100}
-        revealChild={reveal}
-        onMap={() => setIsMapped(true)}
-        // Only a finished fade-out hides the launcher. Reopening mid-fade turns it back around.
-        onNotifyChildRevealed={(revealed, revealer) => {
-          if (!revealed && !revealer.getRevealChild()) {
-            props.onHidden();
-          }
-        }}
-      >
-        <LauncherCard key={props.opening} onClose={() => close()} />
-      </GtkRevealer>
-    </GtkWindow>
+      <LauncherCard key={props.opening} onClose={() => close()} />
+    </OverlayWindow>
   );
 }
 

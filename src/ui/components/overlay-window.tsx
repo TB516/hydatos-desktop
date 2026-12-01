@@ -1,0 +1,105 @@
+import { css } from "@gtkx/css";
+import * as Gtk from "@gtkx/gi/gtk";
+import * as LayerShell from "@gtkx/gi/gtk4layershell";
+import { GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
+import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+
+const transparentWindow = css`
+  background-color: transparent;
+`;
+
+/**
+ * A fullscreen layer-shell overlay that takes the keyboard and fades its children in and out. Mount
+ * it to show it, and keep it mounted with `visible` false to fade it out: `onHidden` runs once it's
+ * gone, which is when to unmount it. Setting `visible` again mid-fade turns it back around.
+ * `onClose` runs when the window is asked to close, which never closes it on its own.
+ */
+export function OverlayWindow(props: {
+  namespace: string;
+  visible: boolean;
+  onHidden: () => void;
+  onClose: () => void;
+  controllers?: ReactNode;
+  children: ReactNode;
+}) {
+  const [isLayerSurface, setIsLayerSurface] = useState(false);
+  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
+  const [isMapped, setIsMapped] = useState(false);
+  const windowRef = useRef<Gtk.Window | null>(null);
+  const reveal = props.visible && isMapped;
+  const { namespace, onHidden } = props;
+
+  // If it closes before the window maps, the revealer never runs a fade-out to call onHidden.
+  useEffect(() => {
+    if (!props.visible && !isMapped) {
+      onHidden();
+    }
+  }, [props.visible, isMapped, onHidden]);
+
+  // While it fades out, the keyboard goes straight back to the windows under it.
+  useEffect(() => {
+    if (windowRef.current !== null) {
+      LayerShell.setKeyboardMode(
+        windowRef.current,
+        props.visible ? LayerShell.KeyboardMode.EXCLUSIVE : LayerShell.KeyboardMode.NONE,
+      );
+    }
+  }, [props.visible]);
+
+  // No output is set, so the compositor opens it on the focused monitor.
+  const makeOverlaySurface = useCallback(
+    (window: Gtk.Window | null) => {
+      windowRef.current = window;
+
+      if (window === null) {
+        return;
+      }
+
+      if (!LayerShell.isLayerWindow(window)) {
+        LayerShell.initForWindow(window);
+        LayerShell.setNamespace(window, namespace);
+        LayerShell.setLayer(window, LayerShell.Layer.OVERLAY);
+        LayerShell.setKeyboardMode(window, LayerShell.KeyboardMode.EXCLUSIVE);
+        LayerShell.setAnchor(window, LayerShell.Edge.TOP, true);
+        LayerShell.setAnchor(window, LayerShell.Edge.BOTTOM, true);
+        LayerShell.setAnchor(window, LayerShell.Edge.LEFT, true);
+        LayerShell.setAnchor(window, LayerShell.Edge.RIGHT, true);
+      }
+
+      setIsLayerSurface(true);
+    },
+    [namespace],
+  );
+
+  return (
+    <GtkWindow
+      ref={makeOverlaySurface}
+      visible={isLayerSurface}
+      decorated={false}
+      // Ignores clicks while it fades out. Its surface still covers the screen until it's gone, so
+      // they don't reach the windows under it for that moment, unlike the keyboard.
+      canTarget={props.visible}
+      cssClasses={[transparentWindow]}
+      onCloseRequest={() => {
+        props.onClose();
+        return true;
+      }}
+      controllers={props.controllers}
+    >
+      <GtkRevealer
+        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
+        transitionDuration={100}
+        revealChild={reveal}
+        onMap={() => setIsMapped(true)}
+        // Only a finished fade-out hides it. Showing it again mid-fade turns it back around.
+        onNotifyChildRevealed={(revealed, revealer) => {
+          if (!revealed && !revealer.getRevealChild()) {
+            props.onHidden();
+          }
+        }}
+      >
+        {props.children}
+      </GtkRevealer>
+    </GtkWindow>
+  );
+}

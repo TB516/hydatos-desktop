@@ -1,15 +1,18 @@
-import * as Gio from "@gtkx/gi/gio";
-import { Cause, Context, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
-import { connectScoped } from "../gobject.ts";
+import * as GLib from "@gtkx/gi/glib";
+import { Context, Effect, FileSystem, Layer, Path, Schema, Stream, SubscriptionRef } from "effect";
 
-// GNOME Shell's own Do Not Disturb switch, which GNOME's settings and apps read too.
-const NOTIFICATIONS_SCHEMA = "org.gnome.desktop.notifications";
-const SHOW_BANNERS_KEY = "show-banners";
+const DoNotDisturbJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }));
+
+/** Do Not Disturb, `$XDG_STATE_HOME/hydatos-shell/do-not-disturb.json` unless XDG says otherwise. */
+export const doNotDisturbPath = GLib.buildFilenamev([
+  GLib.getUserStateDir(),
+  "hydatos-shell",
+  "do-not-disturb.json",
+]);
 
 /**
- * Do Not Disturb, kept in GNOME's `show-banners` setting, which it turns off. Without GNOME's
- * desktop settings installed it lives in memory instead, off at each start, so the switch still
- * works for the session.
+ * Do Not Disturb, kept on across restarts in a small state file. A missing or broken file starts
+ * it off, and a file that can't be written is logged, so the switch never fails the shell.
  */
 export class DoNotDisturb extends Context.Service<
   DoNotDisturb,
@@ -20,83 +23,66 @@ export class DoNotDisturb extends Context.Service<
     readonly setEnabled: (enabled: boolean) => Effect.Effect<void>;
   }
 >()("hydatos-shell/DoNotDisturb") {
-  static readonly layer = Layer.effect(
-    DoNotDisturb,
-    Effect.gen(function* () {
-      const inMemory = yield* SubscriptionRef.make(false);
-
-      // Opens the settings on first use. Opening a schema that isn't installed aborts the
-      // process, so it's looked up first.
-      const getSettings = yield* Effect.cached(
-        Effect.sync(() => {
-          const schema =
-            Gio.SettingsSchemaSource.getDefault()?.lookup(NOTIFICATIONS_SCHEMA, true) ?? null;
-          return schema !== null && schema.hasKey(SHOW_BANNERS_KEY)
-            ? Gio.Settings.new(NOTIFICATIONS_SCHEMA)
-            : null;
-        }).pipe(
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning(
-              "The Do Not Disturb setting is unavailable, so it's kept in memory",
-              Cause.die(defect),
-            ).pipe(Effect.as(null)),
-          ),
-        ),
-      );
-
-      return DoNotDisturb.of({
-        changes: Stream.unwrap(
-          Effect.map(getSettings, (settings) => {
-            if (settings === null) {
-              return SubscriptionRef.changes(inMemory).pipe(Stream.changes);
-            }
-
-            return watchShowBanners(settings).pipe(
-              // Reads after the signal that ticked has finished, never inside it.
-              Stream.mapEffect(() =>
-                Effect.yieldNow.pipe(
-                  Effect.andThen(Effect.sync(() => !settings.getBoolean(SHOW_BANNERS_KEY))),
-                ),
-              ),
-              Stream.changes,
-            );
-          }),
-        ),
-
-        setEnabled: Effect.fn("DoNotDisturb.setEnabled")(function* (enabled: boolean) {
-          const settings = yield* getSettings;
-
-          if (settings === null) {
-            return yield* SubscriptionRef.set(inMemory, enabled);
-          }
-
-          if (!settings.setBoolean(SHOW_BANNERS_KEY, !enabled)) {
-            yield* Effect.logWarning(`${NOTIFICATIONS_SCHEMA} ${SHOW_BANNERS_KEY} isn't writable`);
-          }
-        }),
-      });
-    }),
-  );
-}
-
-/** Ticks now and after every change to `show-banners`. */
-function watchShowBanners(settings: Gio.Settings): Stream.Stream<void> {
-  return Stream.callback<void>(
-    (queue) =>
+  /** Keeps Do Not Disturb in the file at `path`, which tests point at a temporary folder. */
+  static layerAt(path: string) {
+    return Layer.effect(
+      DoNotDisturb,
       Effect.gen(function* () {
-        const tick = () => {
-          Queue.offerUnsafe(queue, undefined);
-        };
+        const fs = yield* FileSystem.FileSystem;
+        const paths = yield* Path.Path;
+        const enabled = yield* SubscriptionRef.make(false);
 
-        yield* connectScoped(settings, () =>
-          settings.connect(`changed::${SHOW_BANNERS_KEY}`, tick),
+        const load = Effect.gen(function* () {
+          if (!(yield* fs.exists(path))) {
+            return false;
+          }
+
+          const file = yield* fs
+            .readFileString(path)
+            .pipe(Effect.flatMap(Schema.decodeEffect(DoNotDisturbJson)));
+
+          return file.enabled;
+        }).pipe(
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Do Not Disturb's state is unreadable, so it starts off", cause).pipe(
+              Effect.as(false),
+            ),
+          ),
         );
 
-        // The read this tick starts also turns on change signals, since GSettings only sends
-        // them for a key that's been read while a handler was connected.
-        tick();
+        // Writes a temporary file and renames it over the old one, so a crash mid-write never
+        // leaves a half-written file behind.
+        const save = Effect.fnUntraced(
+          function* (value: boolean) {
+            const json = yield* Schema.encodeEffect(DoNotDisturbJson)({ enabled: value });
+            const temporary = `${path}.tmp`;
+
+            yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
+            yield* fs.writeFileString(temporary, json);
+            yield* fs.rename(temporary, path);
+          },
+          Effect.catchCause((cause) => Effect.logWarning("Could not save Do Not Disturb", cause)),
+        );
+
+        // Read on first use rather than at startup, so building the shell's services never waits
+        // on the disk.
+        const loaded = yield* Effect.cached(
+          Effect.flatMap(load, (value) => SubscriptionRef.set(enabled, value)),
+        );
+
+        return DoNotDisturb.of({
+          changes: Stream.unwrap(Effect.as(loaded, SubscriptionRef.changes(enabled))).pipe(
+            Stream.changes,
+          ),
+
+          setEnabled: Effect.fn("DoNotDisturb.setEnabled")(function* (value: boolean) {
+            yield* loaded;
+            yield* SubscriptionRef.updateEffect(enabled, () => Effect.as(save(value), value));
+          }),
+        });
       }),
-    { bufferSize: 1, strategy: "sliding" },
-  );
+    );
+  }
+
+  static readonly layer = DoNotDisturb.layerAt(doNotDisturbPath);
 }

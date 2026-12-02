@@ -1,10 +1,13 @@
 import { RegistryProvider } from "@effect/atom-react";
-import * as Gio from "@gtkx/gi/gio";
+import { NodeServices } from "@effect/platform-node";
 import * as Gtk from "@gtkx/gi/gtk";
 import { fireEvent, getController, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Exit, Layer, Queue, Scope, Stream } from "effect";
 import assert from "node:assert";
-import { afterEach, expect, test, vi } from "vitest";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
 import {
   type FakePlayerState,
   fakeMediaPlayer,
@@ -22,6 +25,12 @@ import { ClockButton } from "./clock-button.tsx";
 import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 
 const playerScopes: Array<Scope.Closeable> = [];
+// Do Not Disturb's state files, one per render, so tests never touch the real one.
+const stateHome = mkdtempSync(join(tmpdir(), "hydatos-clock-state-"));
+
+afterAll(() => {
+  rmSync(stateHome, { recursive: true, force: true });
+});
 
 afterEach(async () => {
   vi.useRealTimers();
@@ -155,20 +164,20 @@ test("opens fresh on today's month each time, and Escape closes from years view"
 /**
  * Renders the clock with a stand-in notification daemon, which sends notifications on cue and
  * records what the panel tells apps. The daemon's D-Bus side has its own test, and the worker's
- * bus already has the plugin's stand-in daemon on the name. Do Not Disturb is the real setting,
- * in the worker's in-memory GSettings.
+ * bus already has the plugin's stand-in daemon on the name. Do Not Disturb is the real one, on a
+ * temporary state file holding `doNotDisturb`, as a previous session would have left it.
  */
-async function renderWithNotifications() {
+async function renderWithNotifications({ doNotDisturb = false } = {}) {
   vi.useFakeTimers({ now: new Date("2026-11-20T12:00:00.000Z"), toFake: ["Date"] });
-  const settings = Gio.Settings.new("org.gnome.desktop.notifications");
-  settings.setBoolean("show-banners", true);
+  const doNotDisturbPath = join(mkdtempSync(join(stateHome, "render-")), "do-not-disturb.json");
+  writeFileSync(doNotDisturbPath, JSON.stringify({ enabled: doNotDisturb }));
   const events = Effect.runSync(Queue.unbounded<NotificationEvent>());
   const told: Array<string> = [];
 
   const services = Layer.mergeAll(
     defaultSettingsLayer,
     TimeZone.layer,
-    DoNotDisturb.layer,
+    DoNotDisturb.layerAt(doNotDisturbPath).pipe(Layer.provide(NodeServices.layer)),
     Layer.succeed(
       Notifications,
       Notifications.of({
@@ -187,7 +196,7 @@ async function renderWithNotifications() {
   );
 
   return {
-    settings,
+    readDoNotDisturb: (): unknown => JSON.parse(readFileSync(doNotDisturbPath, "utf8")),
     told,
     send: (id: number, fields: Partial<Notification>) => {
       Queue.offerUnsafe(events, { kind: "notified", notification: notification(id, fields) });
@@ -266,18 +275,17 @@ test("lists notifications in the panel, dismisses and clears them, and dots the 
 });
 
 test("shows Do Not Disturb on the clock in place of the dot, and turns it off from the panel", async () => {
-  const { settings, send } = await renderWithNotifications();
+  // Left on by the previous session.
+  const { readDoNotDisturb, send } = await renderWithNotifications({ doNotDisturb: true });
   send(1, { summary: "Quietly" });
-  await screen.findByRole(Gtk.AccessibleRole.IMG, { name: "Unseen notifications" });
 
-  // Another app, like GNOME's settings, turns it on.
-  settings.setBoolean("show-banners", false);
   expect(
     await screen.findByRole(Gtk.AccessibleRole.IMG, { name: "Do Not Disturb is on" }),
   ).toBeVisible();
   expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { name: "Unseen notifications" })).toBeNull();
 
   await openClock();
+  expect(await screen.findByText("Quietly")).toBeVisible();
   const toggle = await screen.findByRole(Gtk.AccessibleRole.SWITCH, { name: "Do Not Disturb" });
   assert(toggle instanceof Gtk.Switch);
   expect(toggle.getActive()).toBe(true);
@@ -286,7 +294,7 @@ test("shows Do Not Disturb on the clock in place of the dot, and turns it off fr
   await waitFor(() =>
     expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { name: "Do Not Disturb is on" })).toBeNull(),
   );
-  expect(settings.getBoolean("show-banners")).toBe(true);
+  expect(readDoNotDisturb()).toEqual({ enabled: false });
   expect(toggle.getActive()).toBe(false);
 });
 

@@ -85,7 +85,7 @@ The shell is the session's notification daemon, serving the standard `org.freede
 - **Banners.** GNOME-style: a card at the top center of the bar's monitor (`OVERLAY` layer, no keyboard focus), or of the focused monitor while there's no bar, one at a time. It drops in with the bar's menus' short glide and fade, and fades out. The next one waits for the last to fade out, then drops in on its own, while an app updating the shown notification changes it in place. A burst keeps the three newest waiting (shown in arrival order), and critical notifications go ahead of the rest. A banner hides after 4 seconds, or the app's own timeout kept between 2 and 15 seconds, and a thin accent-colored bar along its bottom edge shrinks from both ends toward the middle as that runs out, with no track behind it. The pointer over it pauses both, and an update starts the bar over. Critical notifications, and ones that ask to stay, show until dismissed, with no bar.
 - **Cards.** The app's name and how long ago it arrived ("now", "5m", "2h"), a dismiss ×, the picture (the app's image, an image file, or its icon, falling back to its desktop entry's), the summary in bold, the body with bold, italic and underline kept, and up to three action pills. Clicking the card runs the app's default action, when it has one. Critical notifications are edged in the system's warning color.
 - **The list.** The clock panel's left column lists notifications newest first, up to 50, with a Do Not Disturb switch and a Clear button below. Banners that time out stay in the list until dismissed or cleared. Transient notifications only ever show as banners. Opening the panel or clearing the list clears the dot on the clock.
-- **Do Not Disturb** holds back every banner except critical ones, and notifications still land in the list. It's GNOME's own `show-banners` setting, so GNOME's settings and apps that read it agree, and without GNOME's settings installed it still works for the session. While the clock panel is open, banners other than critical ones are held back too.
+- **Do Not Disturb** holds back every banner except critical ones, and notifications still land in the list. It's remembered across restarts in `$XDG_STATE_HOME/hydatos-shell/do-not-disturb.json`, and starts off when that file is missing or unreadable. While the clock panel is open, banners other than critical ones are held back too.
 
 ### Media controls
 
@@ -116,7 +116,7 @@ The command menu stays on the left of the bar for curated shortcuts and commands
 
 ## Settings
 
-The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. Automatic state such as app usage counts lives in `$XDG_STATE_HOME/hydatos-shell/`.
+The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows comments. Automatic state such as app usage counts and Do Not Disturb lives in `$XDG_STATE_HOME/hydatos-shell/`.
 
 - **One file,** next to `style.css`. It gets split only if it grows too big.
 - **Three layers.** Built-in defaults, then the OS's defaults in `/etc/xdg/hydatos-shell/settings.jsonc` (the first found in XDG's config folders), then the user's file. Objects merge key by key at every level, while lists and other values, `null` included, replace what's below. So setting `idle.ac.lockAfterSeconds` keeps the OS's battery timeouts and screen off command, `"screenOffCommand": null` turns the OS's command off, and `commands` replaces the OS's whole list, even with `[]`.

@@ -1,0 +1,71 @@
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Effect, FileSystem, Path, Stream } from "effect";
+import { DoNotDisturb } from "./do-not-disturb.ts";
+
+/** Starts Do Not Disturb on the file at `path`, as a shell starting up would. */
+function withDoNotDisturb<A, E>(
+  path: string,
+  use: (doNotDisturb: DoNotDisturb["Service"]) => Effect.Effect<A, E>,
+) {
+  return DoNotDisturb.use(use).pipe(Effect.provide(DoNotDisturb.layerAt(path)));
+}
+
+/** Whether Do Not Disturb is on right now. */
+const current = (doNotDisturb: DoNotDisturb["Service"]) =>
+  doNotDisturb.changes.pipe(Stream.runHead, Effect.flatMap(Effect.fromOption));
+
+const statePath = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+  const root = yield* fs.makeTempDirectoryScoped();
+
+  // A folder that doesn't exist yet, like a fresh `$XDG_STATE_HOME/hydatos-shell`.
+  return `${root}/hydatos-shell/do-not-disturb.json`;
+});
+
+it.effect("starts off without a state file", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* statePath;
+
+    expect(yield* withDoNotDisturb(path, current)).toBe(false);
+    expect(yield* fs.exists(path)).toBe(false);
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("keeps Do Not Disturb across restarts in its JSON file", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* statePath;
+
+    yield* withDoNotDisturb(path, (doNotDisturb) => doNotDisturb.setEnabled(true));
+
+    expect(yield* withDoNotDisturb(path, current)).toBe(true);
+    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({ enabled: true });
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("starts off from a corrupt file, and the next change replaces it", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const paths = yield* Path.Path;
+    const path = yield* statePath;
+    yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
+
+    for (const corrupt of ["{not json", JSON.stringify({ enabled: "yes" })]) {
+      yield* fs.writeFileString(path, corrupt);
+
+      const before = yield* withDoNotDisturb(path, (doNotDisturb) =>
+        Effect.gen(function* () {
+          const value = yield* current(doNotDisturb);
+          yield* doNotDisturb.setEnabled(true);
+          return value;
+        }),
+      );
+
+      expect(before).toBe(false);
+      expect(yield* withDoNotDisturb(path, current)).toBe(true);
+      yield* fs.remove(path);
+    }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

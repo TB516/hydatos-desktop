@@ -54,8 +54,10 @@ function addOutput(): string {
 
 let shell: ChildProcess;
 let shellLog = "";
-// An empty config folder, so the shell has the built-in settings, never the session's own.
+// Empty config and state folders, so the shell has the built-in settings and starts fresh, never
+// reading or writing the session's own.
 let configHome: string;
+let stateHome: string;
 
 beforeAll(() => {
   execFileSync(join(projectRoot, "node_modules", ".bin", "gtkx"), ["build", "--out", buildDir], {
@@ -64,9 +66,15 @@ beforeAll(() => {
   });
 
   configHome = mkdtempSync(join(tmpdir(), "hydatos-shell-config-"));
+  stateHome = mkdtempSync(join(tmpdir(), "hydatos-shell-state-"));
   shell = spawn(process.execPath, [join(buildDir, "bundle.mjs")], {
     stdio: ["ignore", "pipe", "pipe"],
-    env: { ...process.env, XDG_CONFIG_HOME: configHome, XDG_CONFIG_DIRS: configHome },
+    env: {
+      ...process.env,
+      XDG_CONFIG_HOME: configHome,
+      XDG_CONFIG_DIRS: configHome,
+      XDG_STATE_HOME: stateHome,
+    },
   });
   shell.stdout?.on("data", (chunk: Buffer) => (shellLog += chunk.toString()));
   shell.stderr?.on("data", (chunk: Buffer) => (shellLog += chunk.toString()));
@@ -75,6 +83,7 @@ beforeAll(() => {
 afterAll(() => {
   shell.kill();
   rmSync(configHome, { recursive: true, force: true });
+  rmSync(stateHome, { recursive: true, force: true });
 });
 
 /** Waits until the active outputs are exactly `expected`, each with or without a bar. */

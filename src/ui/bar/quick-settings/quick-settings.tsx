@@ -196,7 +196,7 @@ function QuickSettingsPanel(props: {
   const runPower = useAtomSet(runPowerAction);
   const requestPower = useAtomSet(requestPowerAction);
   const tiles = [
-    useWifiToggle(),
+    useWifiToggle(props.onClose),
     useWiredToggle(),
     useBluetoothToggle(),
     useVpnToggle(),

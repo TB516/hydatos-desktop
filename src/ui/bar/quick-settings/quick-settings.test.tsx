@@ -24,6 +24,7 @@ import { SessionLock } from "../../../services/session-lock.ts";
 import { toggleSpeakerMute } from "../../../state/audio.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { Osd } from "../../osd/osd.tsx";
+import { WifiPasswordDialog } from "../../network/wifi-password-dialog.tsx";
 import { PowerDialog } from "../../power/power-dialog.tsx";
 import { QuickSettings } from "./quick-settings.tsx";
 import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
@@ -189,9 +190,10 @@ const laptop: Machine = {
     wifiEnabled: true,
     wifiHardwareEnabled: true,
     wifiNetworks: [
-      { ssid: "Home", strength: 90, secured: true, connected: true, saved: true },
-      { ssid: "Cafe", strength: 40, secured: false, connected: false, saved: false },
-      { ssid: "Office", strength: 30, secured: true, connected: false, saved: false },
+      { ssid: "Home", strength: 90, security: "psk", connected: true, saved: true },
+      { ssid: "Cafe", strength: 40, security: "none", connected: false, saved: false },
+      { ssid: "Neighbour", strength: 35, security: "psk", connected: false, saved: false },
+      { ssid: "Office", strength: 30, security: "enterprise", connected: false, saved: false },
     ],
     wired: null,
     vpns: [],
@@ -254,6 +256,7 @@ async function renderQuickSettings(machine: Machine) {
     setDefaultInput: vi.fn((_id: number) => Effect.void),
     setWifiEnabled: vi.fn((_enabled: boolean) => Effect.void),
     connectWifi: vi.fn((_ssid: string) => Effect.void),
+    connectWifiWithPassword: vi.fn((_ssid: string, _password: string) => Effect.void),
     setWiredEnabled: vi.fn((_enabled: boolean) => Effect.void),
     setVpnActive: vi.fn((_uuid: string, _active: boolean) => Effect.void),
     setKeyboardBacklight: vi.fn((level: number) =>
@@ -304,6 +307,7 @@ async function renderQuickSettings(machine: Machine) {
         changes: Stream.make(machine.network),
         setWifiEnabled: controls.setWifiEnabled,
         connectWifi: controls.connectWifi,
+        connectWifiWithPassword: controls.connectWifiWithPassword,
         disconnectWifi: Effect.void,
         requestScan: Effect.void,
         setWiredEnabled: controls.setWiredEnabled,
@@ -382,6 +386,7 @@ async function renderQuickSettings(machine: Machine) {
         <Osd />
       </GtkBox>
       <PowerDialog />
+      <WifiPasswordDialog />
     </RegistryProvider>,
   );
 
@@ -708,14 +713,19 @@ test("reads the brightness again each time the panel opens", async () => {
   await waitFor(async () => expect(await brightness()).toHaveValue(0.8));
 });
 
-test("leaves new secured Wi-Fi networks to Settings", async () => {
-  await renderQuickSettings(laptop);
+test("asks for a new personal network's password, and leaves enterprise networks to Settings", async () => {
+  const controls = await renderQuickSettings(laptop);
   await openPanel();
   await userEvent.click(await button("Wi-Fi menu"));
 
   expect(await button("Office")).toBeDisabled();
   expect(screen.getByText("Needs Settings")).toBeVisible();
-  expect(await button("Cafe")).toBeEnabled();
+  expect(await button("Neighbour")).toBeEnabled();
+
+  await userEvent.click(await button("Neighbour"));
+  await expectGone("Lock");
+  expect(await screen.findByText("Enter password for Neighbour")).toBeVisible();
+  expect(controls.connectWifi).not.toHaveBeenCalled();
 });
 
 test("keeps the OSD hidden while the panel is open", async () => {

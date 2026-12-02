@@ -4,13 +4,20 @@ import * as NM from "@gtkx/gi/nm";
 import { Effect, Queue, Stream } from "effect";
 import { connectScoped } from "../gobject.ts";
 
+/**
+ * What joining a Wi-Fi network takes: nothing for an open network, a password for a personal one
+ * (WPA/WPA2-PSK or WPA3-SAE), or, for an enterprise network (802.1X), WEP or anything else, the
+ * credentials only Settings asks for.
+ */
+export type WifiSecurity = "none" | "psk" | "enterprise";
+
 /** One Wi-Fi network in range, with every access point of the same name counted as one. */
 export type WifiNetwork = {
   readonly ssid: string;
   /** Signal strength, 0 to 100. */
   readonly strength: number;
-  /** Whether joining needs a password or other credentials. */
-  readonly secured: boolean;
+  /** What joining it takes. */
+  readonly security: WifiSecurity;
   /** Whether the Wi-Fi device is connected to it. */
   readonly connected: boolean;
   /** Whether NetworkManager has a saved connection for it. */
@@ -394,7 +401,7 @@ function accessPointNetworks(client: NM.Client, device: NM.DeviceWifi): Array<Wi
       {
         ssid,
         strength: accessPoint.getStrength(),
-        secured: accessPointSecured(accessPoint),
+        security: accessPointSecurity(accessPoint),
         connected: accessPoint.getPath() === activeAccessPoint?.getPath(),
         saved: savedSsids.has(ssid),
       },
@@ -419,12 +426,35 @@ export function savedWifiConnections(client: NM.Client, device: NM.DeviceWifi) {
   });
 }
 
-export function accessPointSecured(accessPoint: NM.AccessPoint): boolean {
-  return (
-    (accessPoint.getFlags() & NM._80211ApFlags.PRIVACY) !== 0 ||
-    accessPoint.getWpaFlags() !== NM._80211ApSecurityFlags.NONE ||
-    accessPoint.getRsnFlags() !== NM._80211ApSecurityFlags.NONE
-  );
+export function accessPointSecurity(accessPoint: NM.AccessPoint): WifiSecurity {
+  return wifiSecurity(accessPoint.getFlags(), accessPoint.getWpaFlags(), accessPoint.getRsnFlags());
+}
+
+/**
+ * What joining takes, from an access point's flags and the security flags of its WPA and RSN
+ * beacons. An access point that also takes a password, like a WPA2/WPA3 transition one, counts as
+ * personal. The open half of an OWE transition pair only points to its encrypted twin, and stays
+ * open.
+ */
+export function wifiSecurity(
+  flags: NM._80211ApFlags,
+  wpaFlags: NM._80211ApSecurityFlags,
+  rsnFlags: NM._80211ApSecurityFlags,
+): WifiSecurity {
+  const { KEY_MGMT_PSK, KEY_MGMT_SAE, KEY_MGMT_OWE_TM } = NM._80211ApSecurityFlags;
+  const security = wpaFlags | rsnFlags;
+
+  if ((security & (KEY_MGMT_PSK | KEY_MGMT_SAE)) !== 0) {
+    return "psk";
+  }
+
+  const privacy = (flags & NM._80211ApFlags.PRIVACY) !== 0;
+
+  if (!privacy && (security & ~KEY_MGMT_OWE_TM) === 0) {
+    return "none";
+  }
+
+  return "enterprise";
 }
 
 /** A network name as text, or null for a hidden network, which has none. */

@@ -18,14 +18,16 @@ import { userStylesheet } from "../state/user-stylesheet.ts";
 import { Bar } from "./bar/bar.tsx";
 import { LauncherWindow } from "./launcher/launcher-window.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
+import { WifiPasswordDialog } from "./network/wifi-password-dialog.tsx";
 import { NotificationBanner } from "./notifications/notification-banner.tsx";
 import { Osd } from "./osd/osd.tsx";
 import { PolkitDialog } from "./polkit/polkit-dialog.tsx";
 import { PowerDialog } from "./power/power-dialog.tsx";
 
 /**
- * The whole shell: the bar, plus the app launcher, notification banners, OSD, lock screen, polkit
- * and power dialogs, and idle handling, each optional module only while the settings turn it on.
+ * The whole shell: the bar, plus the app launcher, notification banners, OSD, lock screen, polkit,
+ * power and Wi-Fi password dialogs, and idle handling, each optional module only while the
+ * settings turn it on.
  */
 export function Shell() {
   const settings = AsyncResult.getOrElse(useAtomValue(shellSettings), () => null);
@@ -108,6 +110,7 @@ export function Shell() {
       {(lockScreen || locked) && <LockScreen />}
       {polkit && <PolkitDialog />}
       <PowerDialog />
+      <WifiPasswordDialog />
     </AdwApplication>
   );
 }

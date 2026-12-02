@@ -1,8 +1,9 @@
 import * as GLib from "@gtkx/gi/glib";
+import * as GObject from "@gtkx/gi/gobject";
 import * as NM from "@gtkx/gi/nm";
 import { Cause, Context, Effect, Layer, Schedule, Schema, Stream } from "effect";
 import {
-  accessPointSecured,
+  accessPointSecurity,
   type ConnectionStatus,
   isVpn,
   type NetworkState,
@@ -13,6 +14,7 @@ import {
   type VpnConnection,
   watchState,
   type WifiNetwork,
+  type WifiSecurity,
   type WiredNetwork,
   wifiDevice,
   wiredDevice,
@@ -24,6 +26,7 @@ export type {
   PrimaryConnection,
   VpnConnection,
   WifiNetwork,
+  WifiSecurity,
   WiredNetwork,
 };
 
@@ -35,13 +38,31 @@ export class NetworkCallFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-/** Joining a new secured network needs credentials, which Settings asks for. */
+/**
+ * Joining a new secured network needs credentials: a password, or for an enterprise network, the
+ * ones Settings asks for.
+ */
 export class WifiCredentialsRequired extends Schema.TaggedError<
   WifiCredentialsRequired,
   { readonly brand: unique symbol }
 >()("WifiCredentialsRequired", {
   ssid: Schema.String,
 }) {}
+
+/**
+ * The network turned the password down, or it can't be a WPA password, so asking again may help.
+ * The connection that tried it is forgotten.
+ */
+export class WifiPasswordRejected extends Schema.TaggedError<
+  WifiPasswordRejected,
+  { readonly brand: unique symbol }
+>()("WifiPasswordRejected", {
+  ssid: Schema.String,
+}) {}
+
+// Long enough for NetworkManager to associate, authenticate and get an address over DHCP, which
+// it gives up on after 45 seconds by default.
+const JOIN_TIMEOUT = "90 seconds";
 
 /**
  * Wired and Wi-Fi networking from NetworkManager, through libnm. Without NetworkManager the
@@ -62,6 +83,16 @@ export class Network extends Context.Service<
     readonly connectWifi: (
       ssid: string,
     ) => Effect.Effect<void, NetworkCallFailed | WifiCredentialsRequired>;
+    /**
+     * Joins the new personal Wi-Fi network named `ssid` with `password`, saving the connection,
+     * and waits until it's connected. When the network turns the password down, connecting fails
+     * or this is interrupted, the new connection is forgotten again. An enterprise network fails
+     * with `WifiCredentialsRequired`.
+     */
+    readonly connectWifiWithPassword: (
+      ssid: string,
+      password: string,
+    ) => Effect.Effect<void, NetworkCallFailed | WifiCredentialsRequired | WifiPasswordRejected>;
     /** Disconnects the Wi-Fi device from its network. */
     readonly disconnectWifi: Effect.Effect<void, NetworkCallFailed>;
     /** Asks the Wi-Fi device to look for networks. NetworkManager may refuse one too soon after another. */
@@ -159,22 +190,84 @@ export class Network extends Context.Service<
             return;
           }
 
-          const accessPoint = device
-            .getAccessPoints()
-            .filter((candidate) => ssidText(candidate.getSsid()) === ssid)
-            .toSorted((a, b) => b.getStrength() - a.getStrength())[0];
+          const accessPoint = yield* strongestAccessPoint(device, ssid);
 
-          if (accessPoint === undefined) {
-            return yield* new NetworkCallFailed({ message: `${ssid} isn't in range` });
-          }
-
-          if (accessPointSecured(accessPoint)) {
+          if (accessPointSecurity(accessPoint) !== "none") {
             return yield* new WifiCredentialsRequired({ ssid });
           }
 
           // NetworkManager fills in a new connection for an open network from the access point.
           yield* networkCall(() =>
             client.addAndActivateConnectionAsync(null, device, accessPoint.getPath()),
+          );
+        }),
+
+        connectWifiWithPassword: Effect.fn("Network.connectWifiWithPassword")(function* (
+          ssid: string,
+          password: string,
+        ) {
+          const { client, device } = yield* requireWifiDevice;
+          const accessPoint = yield* strongestAccessPoint(device, ssid);
+          const security = accessPointSecurity(accessPoint);
+
+          if (security === "enterprise") {
+            return yield* new WifiCredentialsRequired({ ssid });
+          }
+
+          if (security === "none") {
+            return yield* new NetworkCallFailed({ message: `${ssid} doesn't take a password` });
+          }
+
+          const keyMgmt = passwordKeyMgmt(accessPoint);
+
+          if (keyMgmt === "wpa-psk" && !NM.utilsWpaPskValid(password)) {
+            return yield* new WifiPasswordRejected({ ssid });
+          }
+
+          const uuid = NM.utilsUuidGenerate();
+          const connectionSetting = new NM.SettingConnection({
+            id: ssid,
+            uuid,
+            type: NM.SETTING_WIRELESS_SETTING_NAME,
+          });
+          // Save for the current user when system-wide saves aren't already permitted, matching
+          // nm-applet so NetworkManager doesn't open an admin polkit prompt on top of our dialog.
+          if (
+            client.getPermissionResult(NM.ClientPermission.SETTINGS_MODIFY_SYSTEM) !==
+            NM.ClientPermissionResult.YES
+          ) {
+            connectionSetting.addPermission("user", GLib.getUserName(), null);
+          }
+
+          const connection = NM.SimpleConnection.new();
+          connection.addSetting(connectionSetting);
+          connection.addSetting(
+            new NM.SettingWireless({ ssid: accessPoint.getSsid(), mode: "infrastructure" }),
+          );
+          connection.addSetting(new NM.SettingWirelessSecurity({ keyMgmt, psk: password }));
+
+          // NetworkManager saves the connection before it starts connecting, so it's added
+          // uninterruptibly and forgotten on any failure, including being interrupted while waiting.
+          yield* Effect.uninterruptibleMask((restore) =>
+            Effect.tryPromise({
+              try: () =>
+                client.addAndActivateConnectionAsync(connection, device, accessPoint.getPath()),
+              catch: callFailed,
+            }).pipe(
+              Effect.flatMap((activeConnection) =>
+                restore(
+                  awaitActivation(device, activeConnection, ssid).pipe(
+                    Effect.timeoutOrElse({
+                      duration: JOIN_TIMEOUT,
+                      orElse: () =>
+                        Effect.fail(
+                          new NetworkCallFailed({ message: `Joining ${ssid} took too long` }),
+                        ),
+                    }),
+                  ),
+                ).pipe(Effect.onError(() => forgetConnection(client, uuid, activeConnection))),
+              ),
+            ),
           );
         }),
 
@@ -247,9 +340,144 @@ export class Network extends Context.Service<
 }
 
 function networkCall<A>(call: () => Promise<A>): Effect.Effect<void, NetworkCallFailed> {
-  return Effect.tryPromise({
-    try: call,
-    catch: (error) =>
-      new NetworkCallFailed({ message: error instanceof Error ? error.message : String(error) }),
-  }).pipe(Effect.asVoid);
+  return Effect.tryPromise({ try: call, catch: callFailed }).pipe(Effect.asVoid);
+}
+
+function callFailed(error: unknown): NetworkCallFailed {
+  return new NetworkCallFailed({ message: error instanceof Error ? error.message : String(error) });
+}
+
+/** The strongest access point named `ssid`, which NetworkManager connects through. */
+function strongestAccessPoint(
+  device: NM.DeviceWifi,
+  ssid: string,
+): Effect.Effect<NM.AccessPoint, NetworkCallFailed> {
+  const accessPoint = device
+    .getAccessPoints()
+    .filter((candidate) => ssidText(candidate.getSsid()) === ssid)
+    .toSorted((a, b) => b.getStrength() - a.getStrength())[0];
+
+  if (accessPoint === undefined) {
+    return Effect.fail(new NetworkCallFailed({ message: `${ssid} isn't in range` }));
+  }
+
+  return Effect.succeed(accessPoint);
+}
+
+/**
+ * The key management for joining a personal network with a password. libnm doesn't say whether
+ * the device can do WPA3's SAE, so WPA2's PSK, which WPA2/WPA3 transition access points also take,
+ * is used whenever the access point offers it, and SAE only for WPA3-only ones.
+ */
+function passwordKeyMgmt(accessPoint: NM.AccessPoint): "wpa-psk" | "sae" {
+  const security = accessPoint.getWpaFlags() | accessPoint.getRsnFlags();
+  return (security & NM._80211ApSecurityFlags.KEY_MGMT_PSK) !== 0 ? "wpa-psk" : "sae";
+}
+
+/**
+ * Waits for a new connection to finish connecting. A connection that gives up fails with
+ * `WifiPasswordRejected` when NetworkManager ran out of secrets to try or the supplicant dropped
+ * the handshake, which is how a wrong password shows, and with `NetworkCallFailed` otherwise.
+ * The device says why it failed, while the active connection often only says it went away, and
+ * either can report first, so a connection that went away waits a moment for the device's reason.
+ */
+function awaitActivation(
+  device: NM.DeviceWifi,
+  activeConnection: NM.ActiveConnection,
+  ssid: string,
+): Effect.Effect<void, NetworkCallFailed | WifiPasswordRejected> {
+  return Effect.callback<void, NetworkCallFailed | WifiPasswordRejected>((resume) => {
+    let handlerIds: { readonly device: bigint; readonly activeConnection: bigint } | null = null;
+    let deviceReasonWait: ReturnType<typeof setTimeout> | undefined;
+
+    // Stops watching, and reports whether it was still watching.
+    const stop = () => {
+      clearTimeout(deviceReasonWait);
+
+      if (handlerIds === null) {
+        return false;
+      }
+
+      GObject.signalHandlerDisconnect(device, handlerIds.device);
+      GObject.signalHandlerDisconnect(activeConnection, handlerIds.activeConnection);
+      handlerIds = null;
+      return true;
+    };
+    const finish = (result: Effect.Effect<void, NetworkCallFailed | WifiPasswordRejected>) => {
+      if (stop()) {
+        resume(result);
+      }
+    };
+    const fail = (rejected: boolean) =>
+      finish(
+        Effect.fail(
+          rejected
+            ? new WifiPasswordRejected({ ssid })
+            : new NetworkCallFailed({ message: `Couldn't connect to ${ssid}` }),
+        ),
+      );
+
+    const onActiveConnectionState = (state: number, reason: number) => {
+      if (state === NM.ActiveConnectionState.ACTIVATED) {
+        finish(Effect.void);
+      } else if (state === NM.ActiveConnectionState.DEACTIVATED) {
+        if (
+          reason === NM.ActiveConnectionStateReason.NO_SECRETS ||
+          reason === NM.ActiveConnectionStateReason.LOGIN_FAILED
+        ) {
+          fail(true);
+          return;
+        }
+
+        // Give the device's `FAILED` signal a moment to arrive with a password reason; otherwise
+        // fail as a general connection error.
+        deviceReasonWait ??= setTimeout(() => fail(false), 1000);
+      }
+    };
+
+    handlerIds = {
+      device: device.connect("state-changed", (newState: number, _old: number, reason: number) => {
+        if (newState === NM.DeviceState.FAILED) {
+          fail(deviceRejectedPassword(reason));
+        }
+      }),
+      activeConnection: activeConnection.connect("state-changed", onActiveConnectionState),
+    };
+    // It may have finished before the handlers were connected.
+    onActiveConnectionState(activeConnection.getState(), activeConnection.getStateReason());
+
+    return Effect.sync(stop);
+  });
+}
+
+function deviceRejectedPassword(reason: number): boolean {
+  return (
+    reason === NM.DeviceStateReason.NO_SECRETS ||
+    reason === NM.DeviceStateReason.SUPPLICANT_DISCONNECT
+  );
+}
+
+/** Deletes the saved connection, if NetworkManager still has it. */
+function forgetConnection(
+  client: NM.Client,
+  uuid: string,
+  activeConnection: NM.ActiveConnection,
+): Effect.Effect<void> {
+  return Effect.suspend(() => {
+    const connection: NM.RemoteConnection | null =
+      activeConnection.getConnection() ?? client.getConnectionByUuid(uuid);
+
+    if (connection === null) {
+      return Effect.void;
+    }
+
+    return networkCall(() => connection.deleteAsync(null)).pipe(
+      Effect.catchTag("NetworkCallFailed", (error) =>
+        Effect.logWarning(
+          "Couldn't forget a Wi-Fi connection that failed to connect",
+          Cause.fail(error),
+        ),
+      ),
+    );
+  });
 }

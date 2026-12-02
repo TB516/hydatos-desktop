@@ -120,6 +120,7 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-lock-screen`           | The lock screen surface                                                         |
 | `.hydatos-polkit-dialog`         | The Polkit authentication dialog card                                           |
 | `.hydatos-power-dialog`          | The card that asks before restarting, powering off or logging out               |
+| `.hydatos-wifi-dialog`           | The card that asks for a new Wi-Fi network's password                           |
 
 ```css
 /* Square menus instead of rounded ones */

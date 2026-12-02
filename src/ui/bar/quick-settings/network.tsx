@@ -6,6 +6,7 @@ import {
   connectWifi,
   type NetworkState,
   networkState,
+  openWifiPasswordPrompt,
   requestWifiScan,
   setVpnActive,
   setWifiEnabled,
@@ -42,11 +43,15 @@ function wifiSignalIconName(strength: number): string {
   return "network-wireless-signal-none-symbolic";
 }
 
-/** The Wi-Fi quick toggle, with networks in range in its drawer. Hidden without a Wi-Fi device. */
-export function useWifiToggle(): QuickToggleTile | null {
+/**
+ * The Wi-Fi quick toggle, with networks in range in its drawer. Picking a new personal network
+ * closes the panel with `onClosePanel` and asks for its password. Hidden without a Wi-Fi device.
+ */
+export function useWifiToggle(onClosePanel: () => void): QuickToggleTile | null {
   const result = useAtomValue(networkState);
   const setEnabled = useAtomSet(setWifiEnabled);
   const connect = useAtomSet(connectWifi);
+  const askPassword = useAtomSet(openWifiPasswordPrompt);
   const scan = useAtomSet(requestWifiScan);
 
   if (!AsyncResult.isSuccess(result)) {
@@ -70,7 +75,16 @@ export function useWifiToggle(): QuickToggleTile | null {
     onToggle: () => setEnabled(!network.wifiEnabled),
     onExpand: () => scan(),
     drawerTitle: "Wi-Fi",
-    drawer: <WifiNetworks network={network} onConnect={connect} />,
+    drawer: (
+      <WifiNetworks
+        network={network}
+        onConnect={connect}
+        onAskPassword={(ssid) => {
+          onClosePanel();
+          askPassword(ssid);
+        }}
+      />
+    ),
   };
 }
 
@@ -211,7 +225,11 @@ function vpnIconName(vpns: ReadonlyArray<VpnConnection>): string {
   return "network-vpn-disabled-symbolic";
 }
 
-function WifiNetworks(props: { network: NetworkState; onConnect: (ssid: string) => void }) {
+function WifiNetworks(props: {
+  network: NetworkState;
+  onConnect: (ssid: string) => void;
+  onAskPassword: (ssid: string) => void;
+}) {
   const { network } = props;
 
   if (!network.wifiHardwareEnabled) {
@@ -227,8 +245,9 @@ function WifiNetworks(props: { network: NetworkState; onConnect: (ssid: string) 
   }
 
   return network.wifiNetworks.map((wifi) => {
-    // Joining a new secured network needs a password, which only the settings app will ask for.
-    const needsSettings = wifi.secured && !wifi.saved && !wifi.connected;
+    const isNew = !wifi.saved && !wifi.connected;
+    // Joining a new enterprise network takes credentials only the settings app will ask for.
+    const needsSettings = isNew && wifi.security === "enterprise";
 
     return (
       <DrawerRow
@@ -241,13 +260,20 @@ function WifiNetworks(props: { network: NetworkState; onConnect: (ssid: string) 
           needsSettings ? (
             <GtkLabel label="Needs Settings" cssClasses={[hint]} />
           ) : (
-            wifi.secured && <GtkImage iconName="network-wireless-encrypted-symbolic" />
+            wifi.security !== "none" && <GtkImage iconName="network-wireless-encrypted-symbolic" />
           )
         }
         onClicked={() => {
-          if (!wifi.connected) {
-            props.onConnect(wifi.ssid);
+          if (wifi.connected) {
+            return;
           }
+
+          if (isNew && wifi.security === "psk") {
+            props.onAskPassword(wifi.ssid);
+            return;
+          }
+
+          props.onConnect(wifi.ssid);
         }}
       />
     );

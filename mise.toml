@@ -1,11 +1,12 @@
 [tools]
-node = "26.13.1"
-pnpm = "12.21.0"
-# The pypi backend installs meson through uv.
-uv = "0.13.9"
-meson = "1.12.1"
-ninja = "1.13.2"
-rust = "1.100.0"
+node = "26"
+pnpm = "12"
+# The pypi backend installs meson through uv, and mise 2026.12+ requires a mise-managed Python.
+python = "3"
+uv = "latest"
+meson = "1"
+ninja = "1"
+rust = "1"
 
 [env]
 # The test compositor that scripts/build-sway.ts builds.

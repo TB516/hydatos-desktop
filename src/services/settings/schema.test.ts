@@ -82,7 +82,7 @@ test("leaves the command menu to the launcher's defaults until a file sets it", 
       kind: "app",
       id: "settings-0",
       label: "Files",
-      iconName: "application-x-executable-symbolic",
+      iconName: null,
       appId: "org.gnome.Nautilus",
     },
   ]);

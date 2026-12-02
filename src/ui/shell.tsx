@@ -4,7 +4,7 @@ import { AdwApplication } from "@gtkx/jsx/adw";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef } from "react";
 import { bindShellActions } from "../services/actions.ts";
-import { stepVolume, toggleMicMute, toggleSpeakerMute } from "../state/audio.ts";
+import { stepVolume, toggleMicMute, toggleSpeakerMute, volumeCapWatcher } from "../state/audio.ts";
 import { stepBrightness } from "../state/brightness.ts";
 import { idleWatcher } from "../state/idle.ts";
 import { closeLauncher, toggleLauncher } from "../state/launcher.ts";
@@ -59,6 +59,8 @@ export function Shell() {
   }, [launcherEnabled, closeLauncherNow]);
   useAtomMount(userStylesheet);
   useAtomMount(idleWatcher);
+  // Turns the speaker down when the settings lower the maximum volume below it.
+  useAtomMount(volumeCapWatcher);
   // Keeps the tray's watcher and host on the bus with no bar, so apps' icons are there when one comes.
   useAtomMount(trayItems);
   // Serves the notification daemon from the start while the module is on, so no app's

@@ -1,6 +1,10 @@
-import { expect, test } from "vitest";
-import type { AudioDevice } from "../services/audio/audio.ts";
-import { microphoneOsd, speakerOsd } from "./audio.ts";
+import { NodeServices } from "@effect/platform-node";
+import { expect, it } from "@effect/vitest";
+import { Effect, Queue, Stream } from "effect";
+import { test } from "vitest";
+import { privatePipewire } from "../../tests/fixtures/pipewire.ts";
+import { Audio, type AudioDevice } from "../services/audio/audio.ts";
+import { microphoneOsd, runVolumeCap, speakerOsd } from "./audio.ts";
 
 function device(volume: number, muted = false): AudioDevice {
   return { id: 1, name: "test", description: "Test", volume, muted };
@@ -41,3 +45,33 @@ test("shows whether the microphone is muted, with no bar", () => {
     { iconName: "microphone-sensitivity-high-symbolic" },
   ]);
 });
+
+it.live("turns the speaker down when the maximum volume drops below it, and leaves it muted", () =>
+  Effect.gen(function* () {
+    const remote = yield* privatePipewire;
+
+    yield* Effect.gen(function* () {
+      const audio = yield* Audio;
+      const speakerWhere = (predicate: (speaker: AudioDevice) => boolean) =>
+        audio.changes.pipe(
+          Stream.filter((state) => state.speaker !== null && predicate(state.speaker)),
+          Stream.runHead,
+          Effect.flatMap(Effect.fromOption),
+          Effect.timeout("5 seconds"),
+        );
+
+      yield* speakerWhere((speaker) => speaker.name === "test-speaker");
+      // Louder than the first maximum, as another app could set it.
+      yield* audio.setVolume(1.4, 1.5);
+      yield* audio.toggleMute;
+
+      const maxVolumes = yield* Queue.unbounded<number>();
+      yield* Effect.forkScoped(runVolumeCap(Stream.fromQueue(maxVolumes)));
+      // The first maximum and a raised one leave 1.4 alone, so only the drop to 1.2 caps it.
+      yield* Queue.offerAll(maxVolumes, [1, 1.5, 1.2]);
+      const capped = yield* speakerWhere((speaker) => speaker.volume !== 1.4);
+
+      expect(capped.speaker).toMatchObject({ volume: 1.2, muted: true });
+    }).pipe(Effect.provide(Audio.layerAt(remote)));
+  }).pipe(Effect.provide(NodeServices.layer)),
+);

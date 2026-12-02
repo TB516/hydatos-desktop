@@ -5,8 +5,11 @@ import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton } from "@gtkx/jsx/
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import { launchMenuEntry, menuEntries, type MenuEntry } from "../../../state/commands.ts";
+import { AppIcon } from "../../components/app-icon.tsx";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { theme } from "../../theme.ts";
+
+const ICON_SIZE = 16;
 
 // GNOME's menu rows: regular weight, rounded, lit on hover and keyboard focus.
 const row = css`
@@ -63,7 +66,11 @@ function CommandItem(props: { entry: MenuEntry; onRun: () => void }) {
       onClicked={props.onRun}
     >
       <GtkBox spacing={10}>
-        <GtkImage iconName={props.entry.iconName} />
+        {props.entry.kind === "app" ? (
+          <AppIcon icon={props.entry.iconName} pixelSize={ICON_SIZE} />
+        ) : (
+          <GtkImage iconName={props.entry.iconName} pixelSize={ICON_SIZE} />
+        )}
         <GtkLabel label={props.entry.label} xalign={0} />
       </GtkBox>
     </GtkButton>

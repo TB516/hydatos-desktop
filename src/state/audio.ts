@@ -1,4 +1,4 @@
-import { Cause, Effect, Stream } from "effect";
+import { Cause, Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import {
@@ -9,6 +9,7 @@ import {
   type VolumeDirection,
 } from "../services/audio/audio.ts";
 import type { PrivacyKind, PrivacyUse } from "../services/audio/privacy.ts";
+import { Settings } from "../services/settings/settings.ts";
 import { type OsdState, showOsd } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";
@@ -137,6 +138,39 @@ export const setSpeakerVolume = shellRuntime.fn(
     const audio = yield* Audio;
     const settings = yield* get.result(shellSettings);
     yield* logFailure(audio.setVolume(volume, settings.audio.maxVolume / 100));
+  }),
+);
+
+/**
+ * Turns the speaker down to each new maximum volume from `maxVolumes` (1 is 100%) that's lower
+ * than the one before and than the speaker's volume, without an OSD. The first maximum and
+ * raised ones change nothing, so neither does a louder volume another app set. Failures go to
+ * the journal. Runs until interrupted.
+ */
+export const runVolumeCap = Effect.fn("runVolumeCap")(function* (
+  maxVolumes: Stream.Stream<number>,
+) {
+  const audio = yield* Audio;
+
+  yield* maxVolumes.pipe(
+    Stream.changes,
+    Stream.zipWithPrevious,
+    Stream.runForEach(([previous, maxVolume]) => {
+      if (Option.isNone(previous) || maxVolume >= previous.value) {
+        return Effect.void;
+      }
+
+      return logFailure(audio.capVolume(maxVolume));
+    }),
+  );
+});
+
+/** Caps the speaker volume as the settings lower `audio.maxVolume`. The shell mounts it at startup. */
+export const volumeCapWatcher = shellRuntime.atom(
+  Effect.gen(function* () {
+    const settings = yield* Settings;
+
+    yield* runVolumeCap(settings.changes.pipe(Stream.map((file) => file.audio.maxVolume / 100)));
   }),
 );
 

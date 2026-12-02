@@ -1,7 +1,7 @@
 import { Cause, Effect, Equal, Predicate } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { Launcher, type MenuEntry } from "../services/launcher/launcher.ts";
+import { appIcon, Launcher, type MenuEntry } from "../services/launcher/launcher.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";
@@ -14,15 +14,16 @@ const commandSettings = Atom.make((get) =>
 ).pipe(Atom.withEquality(Equal.equals));
 
 /**
- * The entries shown in the command menu, in display order: the settings' `commands`, or the
- * system's default Terminal and Files when no settings file sets them.
+ * The entries shown in the command menu, in display order: the settings' `commands`, with an
+ * app's own icon where its entry sets none, or the system's default Terminal and Files when no
+ * settings file sets them.
  */
 export const menuEntries = shellRuntime.atom((get) =>
   Effect.gen(function* () {
     const commands = yield* get.result(commandSettings);
 
     if (commands !== undefined) {
-      return commands;
+      return commands.map(withAppIcon);
     }
 
     return yield* Launcher.use((launcher) => launcher.defaultMenuEntries);
@@ -59,6 +60,14 @@ export const launchMenuEntry = shellRuntime.fn(
   }),
   { concurrent: true },
 );
+
+function withAppIcon(entry: MenuEntry): MenuEntry {
+  if (entry.kind !== "app" || entry.iconName !== null) {
+    return entry;
+  }
+
+  return { ...entry, iconName: appIcon(entry.appId) };
+}
 
 function runEntry(launcher: Launcher["Service"], entry: MenuEntry) {
   if (entry.kind === "app") {

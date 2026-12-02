@@ -1,16 +1,31 @@
+// Before anything that loads GTK, so GIO finds the test app below.
+import { dataHome } from "../../../../tests/fixtures/data-home.ts";
 import { RegistryProvider } from "@effect/atom-react";
+import { NodeServices } from "@effect/platform-node";
 import * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Stream } from "effect";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { expect, test, vi } from "vitest";
 import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher/launcher.ts";
 import {
   type DesktopNotification,
   Notifications,
 } from "../../../services/notifications/notifications.ts";
+import { Settings } from "../../../services/settings/settings.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { CommandMenu } from "./command-menu.tsx";
 import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
+
+// An installed app with its icon at an absolute path.
+const iconPath = join(dataHome, "icon-test.svg");
+writeFileSync(iconPath, '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"/>');
+mkdirSync(join(dataHome, "applications"));
+writeFileSync(
+  join(dataHome, "applications", "hydatos-icon-test.desktop"),
+  `[Desktop Entry]\nType=Application\nName=Icon Test\nExec=true\nIcon=${iconPath}\n`,
+);
 
 const sampleEntries: ReadonlyArray<MenuEntry> = [
   {
@@ -35,6 +50,7 @@ async function renderMenu(overrides: {
   launchApp?: Launcher["Service"]["launchApp"];
   runCommand?: Launcher["Service"]["runCommand"];
   sendNotification?: Notifications["Service"]["send"];
+  settings?: string;
 }) {
   const launcherLayer = Layer.succeed(
     Launcher,
@@ -54,18 +70,27 @@ async function renderMenu(overrides: {
     }),
   );
 
+  const settingsLayer =
+    overrides.settings === undefined ? defaultSettingsLayer : settingsFile(overrides.settings);
+
   await render(
     <RegistryProvider
       initialValues={[
-        [
-          shellRuntime.layer,
-          Layer.mergeAll(launcherLayer, notificationsLayer, defaultSettingsLayer),
-        ],
+        [shellRuntime.layer, Layer.mergeAll(launcherLayer, notificationsLayer, settingsLayer)],
       ]}
     >
       <CommandMenu />
     </RegistryProvider>,
   );
+}
+
+/** The real settings service, reading `contents` as the user's file and no OS file. */
+function settingsFile(contents: string) {
+  const directory = mkdtempSync(join(dataHome, "settings-"));
+  const userPath = join(directory, "settings.jsonc");
+  writeFileSync(userPath, contents);
+
+  return Settings.layerAt({ userPath, systemPaths: [] }).pipe(Layer.provide(NodeServices.layer));
 }
 
 function openMenu() {
@@ -112,3 +137,42 @@ test("reports failures as a desktop notification and shows nothing inside the me
   await openMenu();
   expect(screen.queryByText(/exit code 1/i)).toBeNull();
 });
+
+test("shows an app's own icon unless its entry sets one, or a generic icon without one", async () => {
+  await renderMenu({
+    settings: `{
+      "commands": [
+        { "label": "Own", "app": "hydatos-icon-test" },
+        { "label": "Chosen", "app": "hydatos-icon-test", "icon": "starred-symbolic" },
+        { "label": "Missing", "app": "hydatos-not-installed" }
+      ]
+    }`,
+  });
+
+  await openMenu();
+  const own = await entryImage("Own");
+  const chosen = await entryImage("Chosen");
+  const missing = await entryImage("Missing");
+
+  expect({
+    own: own.getGicon()?.toString(),
+    chosen: chosen.getIconName(),
+    missing: missing.getIconName(),
+  }).toEqual({
+    own: iconPath,
+    chosen: "starred-symbolic",
+    missing: "application-x-executable-symbolic",
+  });
+});
+
+/** The icon of the command menu entry named `label`. */
+async function entryImage(label: string): Promise<Gtk.Image> {
+  const button = await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: label });
+  const image = button.getFirstChild()?.getFirstChild();
+
+  if (!(image instanceof Gtk.Image)) {
+    throw new Error(`${label} has no icon`);
+  }
+
+  return image;
+}

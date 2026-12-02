@@ -25,6 +25,7 @@ test("lists each capturing app with what it uses, and hides once nothing is capt
     Audio.of({
       changes: SubscriptionRef.changes(audio),
       setVolume: () => Effect.succeed(null),
+      capVolume: () => Effect.succeed(null),
       stepVolume: () => Effect.succeed(null),
       toggleMute: Effect.succeed(null),
       toggleMicMute: Effect.succeed(null),

@@ -287,6 +287,7 @@ async function renderQuickSettings(machine: Machine) {
       Audio.of({
         changes: Stream.make(machine.audio),
         setVolume: controls.setVolume,
+        capVolume: () => Effect.succeed(machine.audio.speaker),
         stepVolume: () => Effect.succeed(machine.audio.speaker),
         toggleMute: Effect.sync(controls.toggleMute).pipe(Effect.as(machine.audio.speaker)),
         toggleMicMute: Effect.sync(controls.toggleMicMute).pipe(

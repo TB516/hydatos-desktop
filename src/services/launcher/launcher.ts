@@ -18,8 +18,8 @@ export type MenuEntry =
       readonly kind: "app";
       readonly id: string;
       readonly label: string;
-      /** A symbolic icon from the icon theme. */
-      readonly iconName: string;
+      /** An icon name from the icon theme or an image's absolute path, or null for none. */
+      readonly iconName: string | null;
       readonly appId: string;
     }
   | {
@@ -224,6 +224,14 @@ export class Launcher extends Context.Service<
       });
     }),
   );
+}
+
+/**
+ * The installed app's own icon from its `.desktop` file: an icon name from the icon theme or an
+ * image's absolute path. Null when the app isn't installed or has no icon.
+ */
+export function appIcon(appId: string): string | null {
+  return GioUnix.DesktopAppInfo.new(toDesktopId(appId))?.getIcon()?.toString() ?? null;
 }
 
 function toDesktopId(appId: string): string {

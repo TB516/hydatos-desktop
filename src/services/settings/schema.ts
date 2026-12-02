@@ -18,7 +18,6 @@ const builtInDefaults = {
   modules: { lockScreen: true, idle: true, polkit: true, notifications: true, launcher: true },
 } as const;
 
-const APP_ICON = "application-x-executable-symbolic";
 const COMMAND_ICON = "utilities-terminal-symbolic";
 
 const Seconds = Schema.Number.check(Schema.isInt(), Schema.isGreaterThanOrEqualTo(1));
@@ -49,16 +48,19 @@ const CommandLabel = Schema.NonEmptyString.annotate({
   description: "The entry's name in the command menu.",
 });
 
-const CommandIcon = (fallback: string) =>
-  Schema.NonEmptyString.annotate({
-    title: "Icon",
-    description: "A symbolic icon name from the icon theme.",
-    default: fallback,
-  });
+const CommandIcon = Schema.NonEmptyString.annotate({
+  title: "Icon",
+  description: "A symbolic icon name from the icon theme.",
+});
 
 const AppCommand = Schema.Struct({
   label: CommandLabel,
-  icon: Schema.optionalKey(CommandIcon(APP_ICON)),
+  icon: Schema.optionalKey(
+    CommandIcon.annotate({
+      description:
+        "A symbolic icon name from the icon theme. Defaults to the app's own icon from its .desktop file.",
+    }),
+  ),
   app: Schema.NonEmptyString.annotate({
     title: "App",
     description: 'An installed app\'s ID, like "org.gnome.Nautilus".',
@@ -67,7 +69,7 @@ const AppCommand = Schema.Struct({
 
 const LineCommand = Schema.Struct({
   label: CommandLabel,
-  icon: Schema.optionalKey(CommandIcon(COMMAND_ICON)),
+  icon: Schema.optionalKey(CommandIcon.annotate({ default: COMMAND_ICON })),
   command: Schema.NonEmptyArray(Schema.NonEmptyString).annotate({
     title: "Command",
     description: 'The program and its arguments, like ["xdg-open", "/home/me/Downloads"].',
@@ -389,7 +391,8 @@ function menuEntry(entry: NonNullable<SettingsFile["commands"]>[number], index: 
       kind: "app",
       id: `settings-${index}`,
       label: entry.label,
-      iconName: entry.icon ?? APP_ICON,
+      // The command menu shows the app's own icon instead.
+      iconName: entry.icon ?? null,
       appId: entry.app,
     };
   }

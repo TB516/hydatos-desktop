@@ -2,7 +2,6 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import * as Gdk from "@gtkx/gi/gdk";
-import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
@@ -13,7 +12,6 @@ import {
   GtkGestureClick,
   GtkGrid,
   GtkGridLayoutChild,
-  GtkImage,
   GtkLabel,
   GtkScrolledWindow,
   GtkSearchEntry,
@@ -29,7 +27,7 @@ import {
   launcherOpen,
   searchApps,
 } from "../../state/launcher.ts";
-import { isThemedIcon } from "../bar/tray/tray-icon.tsx";
+import { AppIcon } from "../components/app-icon.tsx";
 import { FittedLabel } from "../components/fitted-label.tsx";
 import { OverlayWindow } from "../components/overlay-window.tsx";
 import { theme } from "../theme.ts";
@@ -41,7 +39,6 @@ const LIST_MAX_HEIGHT = 420;
 const SCREEN_ROWS = 5;
 const SCREEN_GAP = 24;
 const ICON_SIZE = 32;
-const FALLBACK_ICON = "application-x-executable-symbolic";
 
 const card = css`
   padding: 12px;
@@ -303,7 +300,7 @@ function AppRow(props: {
       onClicked={props.onLaunch}
     >
       <GtkBox spacing={12}>
-        <AppIcon icon={app.icon} />
+        <AppIcon icon={app.icon} pixelSize={ICON_SIZE} />
         <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} hexpand>
           <GtkLabel
             label={highlightedMarkup(app.name, nameIndexes, props.highlight)}
@@ -321,22 +318,6 @@ function AppRow(props: {
       </GtkBox>
     </GtkButton>
   );
-}
-
-function AppIcon(props: { icon: string | null }) {
-  const { icon } = props;
-  const fileIcon = useMemo(
-    () => (icon?.startsWith("/") ? Gio.FileIcon.new(Gio.File.newForPath(icon)) : null),
-    [icon],
-  );
-
-  if (fileIcon !== null) {
-    return <GtkImage gicon={fileIcon} pixelSize={ICON_SIZE} />;
-  }
-
-  const iconName = icon !== null && isThemedIcon(icon) ? icon : FALLBACK_ICON;
-
-  return <GtkImage iconName={iconName} pixelSize={ICON_SIZE} />;
 }
 
 /**

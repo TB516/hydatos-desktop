@@ -53,6 +53,11 @@ export class Audio extends Context.Service<
       maxVolume?: number,
     ) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
     /**
+     * Turns the speaker's volume down to `maxVolume` when it's above it, leaving it muted or
+     * unmuted. Returns the speaker as changed, or null without one.
+     */
+    readonly capVolume: (maxVolume: number) => Effect.Effect<AudioDevice | null, AudioCallFailed>;
+    /**
      * Moves the speaker's volume one step up or down, never past `maxVolume`. Returns the
      * speaker as changed, or null without one.
      */
@@ -222,6 +227,15 @@ export class Audio extends Context.Service<
               (speaker) => deviceVolume(speaker, clampVolume(volume, maxVolume)),
             ).pipe(Effect.withSpan("Audio.setVolume"));
           },
+
+          capVolume: (maxVolume) =>
+            changeDevice(
+              (state) => state.speaker,
+              (speaker) => ({
+                volume: Math.min(speaker.volume, roundVolume(maxVolume)),
+                muted: speaker.muted,
+              }),
+            ).pipe(Effect.withSpan("Audio.capVolume")),
 
           stepVolume: (direction, options) =>
             changeDevice(

@@ -26,7 +26,7 @@ The app IDs double as the D-Bus names.
 
 **Apps reach the desktop through standards.** Almost every app is a Flatpak, so apps see the desktop through portals and freedesktop D-Bus interfaces: notifications, tray icons, xdg-activation. Desktop-wide appearance settings like dark mode, accent color and fonts belong to the OS's settings portal. The settings app writes them wherever that portal reads them. They aren't part of the shell's own settings. Quick Settings' dark style toggle writes the same GNOME `color-scheme` setting the portal reads.
 
-**Scope.** The shell aims for about the same features as the full shells that run on existing compositors, like Noctalia, DankMaterialShell and Caelestia, not full GNOME Shell or Plasma. Background jobs those shells don't handle are left to the OS or skipped.
+**Scope.** The shell covers the day-to-day desktop UI that runs on standalone Wayland compositors — bar, notifications, media controls, quick settings, launcher, lock screen, idle, polkit prompts and wallpapers — not a full desktop environment like GNOME Shell or Plasma. Background jobs outside that scope are left to the OS or skipped.
 
 **What the shell handles.** The shell handles session jobs its users would expect to configure in the shell, as long as they can be done through standards. Each one is a module the OS can turn off and replace with a separate tool. Everything runs in the one shell process: there are no separate shell daemons.
 
@@ -45,8 +45,6 @@ By default there's one bar, at the top of the first monitor. Wayland has no prim
 The styling follows GNOME Shell's dark theme: a black bar, and menus and panels as rounded cards that slide down out of it, with GNOME's own colors and spacing. GNOME Shell draws with its own toolkit, which only runs inside its compositor, so the shell rebuilds the look in GTK on top of Adwaita's widgets. The shell is always dark, like GNOME Shell. The accent color follows the system's.
 
 Unlike GNOME Shell, the look can be changed. The shell loads `~/.config/hydatos-shell/style.css` over its own styles and reloads it on save. Its colors are CSS variables, and the main parts have stable class names, both listed in the README. Changing what the bar shows, or where, is a matter for settings, not the stylesheet.
-
-An on-screen display (the popup when volume or brightness changes) arrives in milestone 2.
 
 ### Command menu
 
@@ -80,7 +78,7 @@ Failures show as a desktop notification and go to the journal. Nothing is shown 
 
 ### Notifications
 
-The shell is the session's notification daemon, serving the standard `org.freedesktop.Notifications` interface (version 1.2) that apps and `notify-send` use. It asks for the name without replacing anyone, so while another daemon like Noctalia's holds it, the request waits and the shell takes over when that daemon exits.
+The shell is the session's notification daemon, serving the standard `org.freedesktop.Notifications` interface (version 1.2) that apps and `notify-send` use. It asks for the name without replacing anyone, so while another notification daemon holds it, the request waits and the shell takes over when that daemon exits.
 
 - **Banners.** GNOME-style: a card at the top center of the bar's monitor (`OVERLAY` layer, no keyboard focus), or of the focused monitor while there's no bar, one at a time. It drops in with the bar's menus' short glide and fade, and fades out. The next one waits for the last to fade out, then drops in on its own, while an app updating the shown notification changes it in place. A burst keeps the three newest waiting (shown in arrival order), and critical notifications go ahead of the rest. A banner hides after 4 seconds, or the app's own timeout kept between 2 and 15 seconds, and a thin accent-colored bar along its bottom edge shrinks from both ends toward the middle as that runs out, with no track behind it. The pointer over it pauses both, and an update starts the bar over. Critical notifications, and ones that ask to stay, show until dismissed, with no bar.
 - **Cards.** The app's name and how long ago it arrived ("now", "5m", "2h"), a dismiss ×, the picture (the app's image, an image file, or its icon, falling back to its desktop entry's), the summary in bold, the body with bold, italic and underline kept, and up to three action pills. Clicking the card runs the app's default action, when it has one. Critical notifications are edged in the system's warning color.
@@ -98,9 +96,9 @@ The shell follows media players through the standard MPRIS2 interface (`org.mpri
 
 ### Lock screen, idle and polkit
 
-- **Lock screen.** Uses `Gtk4SessionLock` (from `gtk4-layer-shell`, wrapping `ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`), or a wallpaper dimmed behind a dark scrim (see [Wallpaper](#wallpaper)) and checks passwords via PAM, through a small helper program and the `hydatos-shell` PAM service the OS ships (falling back to the distro's usual service elsewhere). Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock, date and subtle top-right status icons; pressing a key or clicking reveals the user's account picture (or initials), full name and an empty password box, so that first key only wakes it (Escape returns to the shield, and shortcut chords with Ctrl, Alt or Super leave it up). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
+- **Lock screen.** Uses Wayland's session-lock protocol (`ext-session-lock-v1`) to cover every monitor with a dark surface (restyleable via `style.css`), or a blurred wallpaper behind a dark scrim (see [Wallpaper](#wallpaper)), and checks passwords via PAM through a small helper program and the `hydatos-shell` PAM service the OS ships (falling back to the distro's usual service elsewhere). Uses GNOME's **shield → unlock** flow: locked screens show a large centered clock and date; pressing a key or clicking reveals the user's account picture (or initials), full name and an empty password box, so that first key only wakes it (Escape returns to the shield, and shortcut chords with Ctrl, Alt or Super leave it up). Locks on `logind`'s `Lock` and `PrepareForSleep` signals, and re-locks if the shell restarts while locked.
 - **Idle.** Uses `ext-idle-notify-v1` with separate AC and battery defaults: on battery, dim at 3 min → lock and screen off at 5 min → suspend at 15 min; on AC / desktop, dim at 4 min → lock and screen off at 5 min → no auto-suspend by default. Dimming lowers the backlight to 20% (never brightening a dimmer screen) and skips when there is no backlight; input puts the brightness back, unless it was changed while dimmed. Switching between AC and battery starts the idle time over. Suspending waits while an app holds a systemd-logind `sleep` inhibitor (from `BlockInhibited`), then for one more minute after the last one goes, starting that minute over if one comes back. Wayland video/media inhibitors suppress idle automatically, and Quick Settings' Keep Awake toggle holds off every idle step until it's turned off or the shell restarts.
-- **Polkit prompts.** Registers a `PolkitAgent.Listener` inside the shell process. Opens a centered GNOME-dark modal card on the focused monitor (`OVERLAY` layer, dimmed backdrop, exclusive keyboard focus) with "Authentication Required", polkit's message, the user's avatar and name, shown the same way as on the lock screen (selector only when multiple admin users exist), focused password input with inline retry errors, and Cancel / Authenticate buttons. Concurrent requests queue cleanly one after another.
+- **Polkit prompts.** Runs a Polkit authentication agent inside the shell process. Opens a centered GNOME-dark modal card on the focused monitor (`OVERLAY` layer, dimmed backdrop, exclusive keyboard focus) with "Authentication Required", polkit's message, the user's avatar and name, shown the same way as on the lock screen (selector only when multiple admin users exist), focused password input with inline retry errors, and Cancel / Authenticate buttons. Concurrent requests queue cleanly one after another.
 
 ### Wallpaper
 
@@ -115,7 +113,7 @@ The launcher is a search card in the same GNOME dark card style as the menus, op
 The command menu stays on the left of the bar for curated shortcuts and commands. The launcher has no command runner, neither by default nor as a built-in provider.
 
 - **Empty state.** Before you type, it lists every app by frecency (how often and how lately you launched it), then by name. There are no manual pins: launches are counted automatically in `$XDG_STATE_HOME/hydatos-shell/app-usage.json`, and each count halves every 14 days, so apps you use now rise and ones you stopped using sink.
-- **App search.** Installed apps are re-read each time it opens, so new and removed apps show up without restarting the shell. They're searched with fuzzy matching (`fuzzysort`) over the name, generic name, keywords, desktop ID and description, with the name counting most and frecency breaking near-ties. The matched letters of each name are highlighted in the accent color. Apps are launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
+- **App search.** Installed apps are re-read each time it opens, so new and removed apps show up without restarting the shell. They're searched with fuzzy matching over the name, generic name, keywords, desktop ID and description, with the name counting most and frecency breaking near-ties. The matched letters of each name are highlighted in the accent color. Apps are launched through the shell's own launch path so they still get systemd scopes, activation tokens and failure notifications.
 - **Keyboard.** The search entry keeps focus throughout: ↓/↑, Tab/Shift+Tab and Ctrl+N/Ctrl+P move the selection, typing selects the best match again, and Enter launches the selected app.
 - **Result layout.** A flat list, with apps always at the top. If slower results from external providers arrive later, they append below without stealing selection.
 - **Providers (later).** External app providers are parked for now, with the planned direction being `org.gnome.Shell.SearchProvider2` over D-Bus (opt-in per provider in settings, matching Flatpak's `DefaultDisabled=true`) plus a standalone provider API for non-app providers like timers. One known limit of `SearchProvider2` on Wayland: `ActivateResult` and `LaunchSearch` pass a timestamp rather than an `xdg-activation` token, so raising an already-open window may mark it urgent instead of focusing it.
@@ -129,7 +127,7 @@ The shell's own settings live in `~/.config/hydatos-shell/settings.jsonc`, a JSO
 - **Built-in defaults** pick no products.
 - **Every field is optional,** and a key the shell doesn't know is a mistake, so a typo never goes unnoticed. `$schema` is allowed, for editors.
 - **Changes apply on save,** including creating and deleting the file. Deleting it goes back to the OS's and built-in defaults. A broken file shows a notification with the line and column, or each wrong field and why, logs it to the journal, and the shell keeps the last working settings. A broken OS file is skipped, leaving the built-in defaults under the user's file. The OS's file is read once, at startup.
-- **The settings app writes the file in place** with `jsonc-parser`, so your comments and layout survive. The shell itself only reads the file.
+- **The settings app writes the file in place** so your comments and layout survive. The shell itself only reads the file.
 - **A JSON Schema ships with the shell,** as `/usr/lib/hydatos-shell/settings.schema.json`, so an editor can autocomplete and check the file.
 
 Version 1 has six sections:
@@ -154,23 +152,22 @@ Times are whole seconds, since that's what people set. Each idle step that's on 
 
 What the shell does around the bar, and what it leaves to others:
 
-| Job                                             | Who handles it                                                                                                                                                                                                                                                                                                                 |
-| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Media keys (volume, brightness, play and pause) | The compositor's keybinds call the shell's actions, like `hydatos-shell volume up`. The shell makes the change and shows the on-screen display. The shell never grabs keys itself.                                                                                                                                             |
-| Lock screen                                     | A shell module, from milestone 2. It covers the screens with Wayland's session-lock protocol, checks the password through PAM, and locks on logind's lock signal. If the shell crashes while locked, the session stays locked, and the restarted shell locks again.                                                            |
-| Idle                                            | A shell module, from milestone 2. After the timeouts in settings it dims, locks, turns the screens off, then sleeps. Turning screens off has no common standard, so it runs a command the OS configures, like niri's `power-off-monitors` action, and skips that step if none is set. Apps that play video keep the screen on. |
-| Polkit password prompts                         | The shell, from milestone 2                                                                                                                                                                                                                                                                                                    |
-| Notifications                                   | The shell, from milestone 3                                                                                                                                                                                                                                                                                                    |
-| Lid, power button, suspend, critical battery    | logind and UPower                                                                                                                                                                                                                                                                                                              |
-| Secrets, portals                                | Whatever the OS picks                                                                                                                                                                                                                                                                                                          |
+| Job                                             | Who handles it                                                                                                                                                                                                                                                                                               |
+| ----------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Media keys (volume, brightness, play and pause) | The compositor's keybinds call the shell's actions, like `hydatos-shell volume up`. The shell makes the change and shows the on-screen display. The shell never grabs keys itself.                                                                                                                           |
+| Lock screen                                     | A shell module. It covers the screens with Wayland's session-lock protocol, checks the password through PAM, and locks on logind's lock signal. If the shell crashes while locked, the session stays locked, and the restarted shell locks again.                                                            |
+| Idle                                            | A shell module. After the timeouts in settings it dims, locks, turns the screens off, then sleeps. Turning screens off has no common standard, so it runs a command the OS configures, like niri's `power-off-monitors` action, and skips that step if none is set. Apps that play video keep the screen on. |
+| Polkit password prompts                         | A shell module                                                                                                                                                                                                                                                                                               |
+| Notifications                                   | A shell module                                                                                                                                                                                                                                                                                               |
+| Wallpapers                                      | A shell module                                                                                                                                                                                                                                                                                               |
+| Lid, power button, suspend, critical battery    | logind and UPower                                                                                                                                                                                                                                                                                            |
+| Secrets, portals                                | Whatever the OS picks                                                                                                                                                                                                                                                                                        |
 
 Skipped for now, and open to coming back: night light, which has no library the shell can use; automounting drives; and the low disk space warning.
 
 ## Dependencies and optional modules
 
-Required: GTK, libadwaita, gtk4-layer-shell, a systemd user session, and the standard freedesktop D-Bus services. From milestone 2, system services use libraries the OS image already ships, through their GObject introspection (GIR) files: `Wp-0.5` (WirePlumber, for audio), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0` (battery). Anything without a library, like logind and BlueZ, is reached over D-Bus directly.
-
-Anything platform-specific is detected at runtime, and its part of the UI hides when it's missing.
+Required: GTK, libadwaita, gtk4-layer-shell, a systemd user session, and the standard freedesktop D-Bus services. System services (WirePlumber, NetworkManager, UPower, Polkit, BlueZ, logind, power-profiles-daemon) are detected at runtime, and each part of the UI hides when its service or hardware is missing.
 
 Some features are built-in modules that a setting turns on or off:
 
@@ -180,39 +177,17 @@ Some features are built-in modules that a setting turns on or off:
 - notifications
 - launcher
 - wallpaper
-- bootc update indicator
-- calendar events from Evolution Data Server
-- system stats
+- bootc update indicator _(planned)_
+- calendar events from Evolution Data Server _(planned)_
+- system stats _(planned)_
 
 These modules mark where an extension system would go, if one is ever needed.
 
-## Milestones
+## Planned
 
-### Milestone 1: bar skeleton
-
-- A bar on every monitor, following hotplug, surviving zero monitors
-- The command menu with built-in entries, apps and commands, and failures as notifications
-- The 12-hour clock, with the calendar panel
-- An empty right side
-- The decision on the runtime, see [development.md](development.md)
-
-### Milestone 2: system controls
-
-- One bar on the first monitor by default, with a bar on every monitor as an option
-- Quick settings, tray, on-screen display
-- The shell's actions for media keys
-- Lock screen and idle modules
-- Polkit prompts
-
-### Milestone 3: notifications and replacing Noctalia
-
-- Notifications, media controls, Do Not Disturb
-- Switch off Noctalia. Until then it owns the notification D-Bus name, so ours can't run alongside it. The tray registers with Noctalia's tray watcher meanwhile, and serves its own once Noctalia exits.
-
-### Later
-
+- Login screen (`greetd` greeter sharing the lock screen's look)
 - Launcher providers (`SearchProvider2` and standalone providers)
 - Dock (parked; the launcher's frecency order covers favorite apps meanwhile)
-- The settings app
+- The settings app (`hydatos-settings`)
 - Optional modules: system stats, bootc update indicator, calendar events
 - An extension system, only if the optional modules outgrow on/off settings

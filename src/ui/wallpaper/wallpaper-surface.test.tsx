@@ -137,6 +137,6 @@ test("crossfades to a new wallpaper and drops the old layer when animations are 
       expect(screen.getAllByRole(Gtk.AccessibleRole.IMG)).toHaveLength(1);
       expect(await shownColor()).toEqual([0, 0, 0xff, 0xff]);
     },
-    { timeout: 2000 },
+    { timeout: 3000 },
   );
 });

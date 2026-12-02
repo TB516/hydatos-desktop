@@ -18,7 +18,7 @@ const contentFits = {
   fill: Gtk.ContentFit.FILL,
 } satisfies Record<WallpaperFit, Gtk.ContentFit>;
 
-const CROSSFADE_MS = 250;
+const CROSSFADE_MS = 500;
 
 /** What one of the surface's layers shows: a loaded image, a color, or just the backdrop. */
 type Layer =

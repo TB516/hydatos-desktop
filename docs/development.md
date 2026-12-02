@@ -6,7 +6,7 @@ How the code is put together, built and tested. For what the shell does and why,
 
 The shell is TypeScript on Node 26, using GTKX 2.0 with React, Effect 4, and Atom for UI state.
 
-GTKX 2.0 is in beta, with stable due on 1 December 2026, so versions stay pinned exactly.
+Package versions in `package.json` stay pinned exactly.
 
 From milestone 2, system services use the GIR files of libraries the OS image already ships: `Wp-0.5` (WirePlumber), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0` (UPower). Services without a library, like logind, BlueZ and power-profiles-daemon, talk D-Bus directly through `src/services/dbus.ts`, and so does UPower's keyboard backlight, which `UPowerGlib` doesn't cover.
 
@@ -178,12 +178,15 @@ Effect's `ChildProcess` owns a child's lifetime by default: it signals the child
 ## Shipping
 
 - The OS's BuildStream build compiles the shell against the image's own GIR files. Development uses the same files from the host, including gtk4-layer-shell's.
-- The shell runs with `LD_PRELOAD=libgtk4-layer-shell.so.0`, set by its launcher or unit. gtk4-layer-shell has to load before `libwayland-client`, and GTKX loads each library only when it's first used, after GTK.
+- The shell runs with `LD_PRELOAD=libgtk4-layer-shell.so.0`, set by its launcher. gtk4-layer-shell has to load before `libwayland-client`, and GTKX loads each library only when it's first used, after GTK.
+- `packaging/` holds the files the OS installs around `dist/`:
+  - `hydatos-shell` goes to `/usr/bin/hydatos-shell`. It runs `bundle.mjs` from `/usr/lib/hydatos-shell/` (or `$HYDATOS_SHELL_DIR`) with the Node next to it, or the one on `PATH` if there isn't one, and preloads gtk4-layer-shell only when starting the shell, since subcommands never load GTK. `HYDATOS_SHELL_DIR=./dist ./packaging/hydatos-shell --version` runs it against a local build.
+  - `hydatos-shell.service` goes to `/usr/lib/systemd/user/hydatos-shell.service`. It's a plain user unit tied to `graphical-session.target`, so once enabled any compositor that starts that target starts the shell, and it restarts the shell if it crashes.
 - BuildStream builds with the image's `nodejs26` and a small local `pnpm` source plugin in the OS repo, which fetches the locked packages for an offline build. `gtkx codegen` and `gtkx build` then run against the image's GIR files.
 - The shell runs on its own copy of Node inside `/usr/lib/hydatos-shell`, kept off `PATH`. A single executable application is out because GTKX has a native addon.
 - `pnpm build` writes everything that goes into `/usr/lib/hydatos-shell` to `dist/`, including the [PAM helper](#pam-helper). BuildStream builds the helper as its own small `kind: cargo` element instead, with `cargo2` sources from its `Cargo.lock` and `buildsystem-rust.bst`, and `hydatos-shell.bst` depends on it. The OS ships the `hydatos-shell` PAM service file.
 - Releases are 0.x git tags. No release tarballs.
-- CI lints, type-checks and runs the tests.
+- CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` in a Fedora 45 container, which ships the system libraries and GIR files the shell and the test sway build against. It caches the test sway, the PAM helper's Cargo build and the pnpm store.
 
 ## Tools
 

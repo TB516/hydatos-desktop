@@ -1,0 +1,21 @@
+#!/bin/sh
+# Starts the Hydatos shell, or runs one of its subcommands, from /usr/lib/hydatos-shell.
+# HYDATOS_SHELL_DIR points it at another build, like ./dist.
+set -eu
+
+dir="${HYDATOS_SHELL_DIR:-/usr/lib/hydatos-shell}"
+
+# Only the shell UI loads GTK, and gtk4-layer-shell has to load before libwayland-client.
+# Subcommands never start with `-` and only talk over D-Bus, whereas flags like `--log-level`
+# still start the shell UI.
+case "${1-}" in
+"" | -*)
+	export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
+	;;
+esac
+
+# OS builds ship their own Node next to the bundle, kept off PATH.
+if [ -x "$dir/node" ]; then
+	exec "$dir/node" "$dir/bundle.mjs" "$@"
+fi
+exec node "$dir/bundle.mjs" "$@"

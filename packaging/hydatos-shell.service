@@ -1,0 +1,16 @@
+[Unit]
+Description=Hydatos Desktop Shell
+Documentation=https://github.com/TB516/hydatos-desktop
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=exec
+Slice=session.slice
+ExecStart=/usr/bin/hydatos-shell
+Restart=on-failure
+RestartSec=1s
+TimeoutStopSec=5s
+
+[Install]
+WantedBy=graphical-session.target

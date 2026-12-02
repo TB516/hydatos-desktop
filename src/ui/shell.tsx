@@ -10,11 +10,12 @@ import { idleWatcher } from "../state/idle.ts";
 import { closeLauncher, toggleLauncher } from "../state/launcher.ts";
 import { lockSession, sessionLockState } from "../state/lock-screen.ts";
 import { mediaNext, mediaPlayers, mediaPlayPause, mediaPrevious } from "../state/media.ts";
-import { barMonitors } from "../state/monitors.ts";
+import { barMonitors, monitors } from "../state/monitors.ts";
 import { notificationDaemonReady, shownNotifications } from "../state/notifications.ts";
 import { moduleEnabled, settingsErrorNotifier, shellSettings } from "../state/settings.ts";
 import { trayItems } from "../state/tray.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
+import { desktopWallpaper } from "../state/wallpaper.ts";
 import { Bar } from "./bar/bar.tsx";
 import { LauncherWindow } from "./launcher/launcher-window.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
@@ -23,15 +24,18 @@ import { NotificationBanner } from "./notifications/notification-banner.tsx";
 import { Osd } from "./osd/osd.tsx";
 import { PolkitDialog } from "./polkit/polkit-dialog.tsx";
 import { PowerDialog } from "./power/power-dialog.tsx";
+import { WallpaperWindow } from "./wallpaper/wallpaper-window.tsx";
 
 /**
- * The whole shell: the bar, plus the app launcher, notification banners, OSD, lock screen, polkit,
+ * The whole shell: the bar and wallpapers, plus the app launcher, notification banners, OSD, lock screen, polkit,
  * power and Wi-Fi password dialogs, and idle handling, each optional module only while the
  * settings turn it on.
  */
 export function Shell() {
   const settings = AsyncResult.getOrElse(useAtomValue(shellSettings), () => null);
+  const attached = AsyncResult.getOrElse(useAtomValue(monitors), () => []);
   const bars = useAtomValue(barMonitors);
+  const wallpaper = useAtomValue(moduleEnabled("wallpaper"));
   const lockScreen = useAtomValue(moduleEnabled("lockScreen"));
   const locked = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => ({
     locked: false,
@@ -99,6 +103,15 @@ export function Shell() {
     >
       {/* Wait for the daemon to claim its bus name so startup settings errors reach the user. */}
       {settings !== null && notificationsReady && <SettingsErrorWatcher />}
+      {settings !== null &&
+        wallpaper &&
+        attached.map((monitor, index) => (
+          <WallpaperWindow
+            key={monitor.getConnector() ?? index}
+            monitor={monitor}
+            wallpaper={desktopWallpaper(settings, monitor.getConnector())}
+          />
+        ))}
       {settings !== null &&
         bars.map((monitor, index) => (
           <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge={settings.bar.edge} />

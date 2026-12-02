@@ -1,3 +1,4 @@
+import * as GLib from "@gtkx/gi/glib";
 import { Duration, Result } from "effect";
 import { expect, test } from "vitest";
 import {
@@ -5,6 +6,7 @@ import {
   defaultDocument,
   resolveSettings,
   type SettingsDocument,
+  settingsJsonSchema,
 } from "./schema.ts";
 
 /** Reads each file's text over the last, from the built-in defaults up, like the shell does. */
@@ -136,4 +138,94 @@ test("keeps idle steps in order, counting the OS's file under the user's", () =>
       `{ "idle": { "ac": { "lockAfterSeconds": null } } }`,
     ),
   ).toBe("idle.ac.suspendAfterSeconds: Must be at least dimAfterSeconds (240)");
+});
+
+test("replaces each wallpaper as a whole, merging monitors by connector over the OS's file", () => {
+  const os = `{
+    "wallpaper": {
+      "default": { "path": "/usr/share/backgrounds/hydatos.png", "fit": "contain" },
+      "monitors": {
+        "DP-1": { "path": "/usr/share/backgrounds/left.png" },
+        "eDP-1": { "color": "#000" }
+      },
+      "lockScreen": { "path": "/usr/share/backgrounds/lock.png" }
+    }
+  }`;
+
+  const merged = load(
+    os,
+    `{
+      "wallpaper": {
+        "default": { "color": "#1E1E2E" },
+        "monitors": { "DP-1": { "color": "#11223344" }, "HDMI-A-1": { "path": "~/Pictures/tv.jpg" } },
+        "lockScreen": null
+      }
+    }`,
+  ).wallpaper;
+
+  expect(merged.default).toEqual({ kind: "color", color: "#1E1E2E" });
+  expect(merged.monitors).toEqual(
+    new Map([
+      ["DP-1", { kind: "color", color: "#11223344" }],
+      ["eDP-1", { kind: "color", color: "#000" }],
+      [
+        "HDMI-A-1",
+        {
+          kind: "image",
+          path: GLib.buildFilenamev([GLib.getHomeDir(), "Pictures", "tv.jpg"]),
+          fit: "cover",
+        },
+      ],
+    ]),
+  );
+  expect(merged.lockScreen).toBeNull();
+
+  // Leaving the lock screen out keeps the OS's, and setting default to null clears the OS's default.
+  expect(
+    load(os, `{ "wallpaper": { "default": { "color": "#fff" } } }`).wallpaper.lockScreen,
+  ).toEqual({ kind: "image", path: "/usr/share/backgrounds/lock.png", fit: "cover" });
+  expect(load(os, `{ "wallpaper": { "default": null } }`).wallpaper.default).toBeNull();
+  expect(load("{}").wallpaper).toEqual({
+    default: null,
+    monitors: new Map(),
+    lockScreen: undefined,
+  });
+});
+
+test("takes a wallpaper image or a hex color, never both", () => {
+  expect(
+    mistake(`{
+      "wallpaper": {
+        "default": { "path": "~/a.png", "color": "#fff" },
+        "monitors": { "DP-1": { "color": "#fff", "fit": "cover" } }
+      }
+    }`),
+  ).toBe(
+    [
+      "wallpaper.default.color: Unknown setting",
+      "wallpaper.default.path: Unknown setting",
+      "wallpaper.monitors.DP-1.color: Unknown setting",
+      "wallpaper.monitors.DP-1.path: Missing",
+      "wallpaper.monitors.DP-1.fit: Unknown setting",
+    ].join("\n"),
+  );
+
+  for (const color of ["white", "#ffff", "#1234567", "1e1e2e"]) {
+    expect(mistake(`{ "wallpaper": { "lockScreen": { "color": "${color}" } } }`)).toContain(
+      'wallpaper.lockScreen.color: Expected a hex color like "#1e1e2e"',
+    );
+  }
+
+  for (const badPath of ["wall.jpg", "~", "~bob/wall.jpg", ""]) {
+    expect(mistake(`{ "wallpaper": { "default": { "path": "${badPath}" } } }`)).toContain(
+      'wallpaper.default.path: Expected an absolute path or one starting with "~/"',
+    );
+  }
+});
+
+// Effect leaves out a pattern whose RegExp has flags JSON Schema can't express, like `i`.
+test("generates a JSON Schema that checks hex colors", () => {
+  expect(JSON.stringify(settingsJsonSchema())).toContain(
+    '"pattern":"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$"',
+  );
 });

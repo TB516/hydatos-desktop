@@ -9,6 +9,7 @@ import {
   GtkEventControllerKey,
   GtkGestureClick,
   GtkLabel,
+  GtkOverlay,
   GtkPasswordEntry,
   GtkStack,
   GtkStackPage,
@@ -28,46 +29,71 @@ import {
   sessionLockState,
   submitLockPassword,
 } from "../../state/lock-screen.ts";
+import { shellSettings } from "../../state/settings.ts";
+import { lockWallpaper } from "../../state/wallpaper.ts";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
+import { WallpaperSurface } from "../wallpaper/wallpaper-surface.tsx";
 
 const lockSurface = css`
   background-color: ${theme.lockBg};
   color: ${theme.cardFg};
 `;
 
+// Clear, so the wallpaper shows through.
+const lockContent = css`
+  color: ${theme.cardFg};
+`;
+
+// Blurs the lock screen's wallpaper image behind the scrim, like GNOME Shell, scaled slightly
+// inside an overflow-hidden parent so the blur doesn't fade in at the screen edges.
+const blurredWallpaper = css`
+  filter: blur(24px);
+  transform: scale(1.1);
+`;
+
+// Dims the wallpaper, so the clock and the prompt stay readable on a bright one.
+const scrim = css`
+  background-color: alpha(${theme.lockBg}, 0.65);
+`;
+
 const shieldClock = css`
   font-size: 4.5em;
   font-weight: 800;
   font-feature-settings: "tnum";
+  text-shadow: 0 1px 4px alpha(${theme.barBg}, 0.55);
 `;
 
 const shieldDate = css`
   font-size: 1.3em;
-  color: alpha(${theme.cardFg}, 0.8);
+  color: alpha(${theme.cardFg}, 0.85);
+  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
 `;
 
 const shieldHint = css`
-  color: ${theme.dimFg};
+  color: alpha(${theme.cardFg}, 0.78);
+  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
 `;
 
 const topClock = css`
   font-weight: bold;
   font-feature-settings: "tnum";
-  color: alpha(${theme.cardFg}, 0.85);
+  color: alpha(${theme.cardFg}, 0.9);
+  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
 `;
 
 const usernameLabel = css`
   font-size: 1.25em;
   font-weight: 700;
+  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
 `;
 
 const unlockEntry = css`
   min-height: 40px;
   padding: 0 10px;
   border-radius: 999px;
-  border: 1px solid ${theme.cardBorder};
-  background-color: alpha(${theme.cardFg}, 0.08);
+  border: 1px solid alpha(${theme.cardFg}, 0.22);
+  background-color: alpha(${theme.cardBg}, 0.55);
   color: ${theme.cardFg};
 
   &:focus-within {
@@ -78,6 +104,10 @@ const unlockEntry = css`
 
 const errorLabel = css`
   color: ${theme.errorFg};
+  font-weight: 600;
+  padding: 4px 12px;
+  border-radius: 999px;
+  background-color: alpha(${theme.lockBg}, 0.65);
 `;
 
 // Held with a key, these make it a shortcut rather than typing, like a compositor binding, which
@@ -229,7 +259,7 @@ export function LockScreenContent() {
       vexpand
       // Only the shield needs the surface to hold focus; in the prompt, Tab skips it.
       focusable={mode === "shield"}
-      cssClasses={["hydatos-lock-screen", lockSurface]}
+      cssClasses={["hydatos-lock-screen", lockContent]}
       controllers={[
         <GtkEventControllerKey
           key="keys"
@@ -360,6 +390,9 @@ export function LockScreenContent() {
 }
 
 function LockMonitorWindow(props: { monitor: Gdk.Monitor }) {
+  const settings = AsyncResult.getOrElse(useAtomValue(shellSettings), () => null);
+  const wallpaper =
+    settings === null ? null : lockWallpaper(settings, props.monitor.getConnector());
   const assign = useAtomSet(assignLockWindow);
   const assignedRef = useRef(false);
 
@@ -380,7 +413,28 @@ function LockMonitorWindow(props: { monitor: Gdk.Monitor }) {
   // compositor refuses while locked. The library shows it from then on.
   return (
     <GtkWindow ref={attachLockSurface} visible={false} decorated={false} cssClasses={[lockSurface]}>
-      <LockScreenContent />
+      <GtkOverlay
+        overlay={[
+          <GtkBox
+            key="scrim"
+            visible={wallpaper !== null}
+            canTarget={false}
+            cssClasses={["hydatos-lock-scrim", scrim]}
+          />,
+          <LockScreenContent key="content" />,
+        ]}
+      >
+        <GtkBox hexpand vexpand canTarget={false} overflow={Gtk.Overflow.HIDDEN}>
+          <GtkBox
+            hexpand
+            vexpand
+            canTarget={false}
+            cssClasses={wallpaper?.kind === "image" ? [blurredWallpaper] : []}
+          >
+            <WallpaperSurface wallpaper={wallpaper} />
+          </GtkBox>
+        </GtkBox>
+      </GtkOverlay>
     </GtkWindow>
   );
 }

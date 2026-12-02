@@ -1,14 +1,21 @@
 import { RegistryProvider } from "@effect/atom-react";
+import { NodeServices } from "@effect/platform-node";
 import * as Gdk from "@gtkx/gi/gdk";
+import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import { fireEvent, render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Schema, Stream } from "effect";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { ReactNode } from "react";
 import { assert, expect, onTestFinished, test, vi } from "vitest";
+import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
 import { SessionLock } from "../../services/session-lock.ts";
+import { Settings } from "../../services/settings/settings.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LockScreen, LockScreenContent } from "./lock-screen.tsx";
 
@@ -25,6 +32,7 @@ async function renderLockScreen(
     authenticate: Authenticator["Service"]["authenticate"];
     unlock?: Effect.Effect<void>;
     monitors?: ReadonlyArray<Gdk.Monitor>;
+    settings?: Layer.Layer<Settings>;
   },
 ) {
   const authLayer = Layer.succeed(
@@ -56,7 +64,17 @@ async function renderLockScreen(
 
   await render(
     <RegistryProvider
-      initialValues={[[shellRuntime.layer, Layer.mergeAll(authLayer, lockLayer, logindLayer)]]}
+      initialValues={[
+        [
+          shellRuntime.layer,
+          Layer.mergeAll(
+            authLayer,
+            lockLayer,
+            logindLayer,
+            options.settings ?? defaultSettingsLayer,
+          ),
+        ],
+      ]}
     >
       {children}
     </RegistryProvider>,
@@ -221,4 +239,44 @@ test("every monitor can wake the lock screen, and they share the prompt", async 
   await userEvent.keyboard(firstEntry, "{Enter}");
 
   expect(authenticate).toHaveBeenCalledWith(expect.any(String), "pwX");
+});
+
+test("shows the lock screen's wallpaper behind the shield, and none once set to null", async () => {
+  const folder = mkdtempSync(join(tmpdir(), "hydatos-lock-wallpaper-"));
+  onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
+  const image = join(folder, "lock.png");
+  const settingsPath = join(folder, "settings.jsonc");
+  const pixels = Gdk.MemoryTexture.new(
+    3,
+    2,
+    Gdk.MemoryFormat.R8G8B8A8,
+    new GLib.Bytes(new Uint8Array(3 * 2 * 4).fill(0xff)),
+    3 * 4,
+  );
+  assert(pixels.saveToPng(image));
+  writeFileSync(settingsPath, JSON.stringify({ wallpaper: { lockScreen: { path: image } } }));
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: () => Effect.succeed(false),
+    monitors: [firstMonitor()],
+    settings: Settings.layerAt({ userPath: settingsPath, systemPaths: [] }).pipe(
+      Layer.provide(NodeServices.layer),
+    ),
+  });
+
+  const picture = await screen.findByRole(Gtk.AccessibleRole.IMG, { as: Gtk.Picture });
+  expect(picture.getPaintable()?.getIntrinsicWidth()).toBe(3);
+
+  // The wallpaper and its scrim never take the click that wakes the shield.
+  await userEvent.click(await screen.findByText(shieldHint));
+  expect(await screen.findByPlaceholderText("Password")).toBeVisible();
+
+  writeFileSync(
+    settingsPath,
+    JSON.stringify({ wallpaper: { default: { path: image }, lockScreen: null } }),
+  );
+
+  await waitFor(() =>
+    expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { as: Gtk.Picture })).toBeNull(),
+  );
 });

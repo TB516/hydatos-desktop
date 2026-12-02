@@ -14,6 +14,40 @@ binds {
 
 Start typing to find an app by its name, what kind of app it is or its keywords. ↑ and ↓ (or Tab) pick a different app and Enter starts it. Escape, or a click outside the launcher, closes it. Before you type, it lists the apps you've used most, and most lately, first. It learns this from what you start, with nothing to set up.
 
+## Set a wallpaper
+
+The shell draws a wallpaper behind your windows on every monitor, a plain dark color until you pick one under `wallpaper` in your [settings](#change-settings). The lock screen shows the same wallpaper, dimmed so the clock stays readable, unless you give it its own.
+
+<!-- prettier-ignore -->
+```jsonc
+{
+  "wallpaper": {
+    // Every monitor without its own wallpaper.
+    "default": { "path": "~/Pictures/mountains.jpg" },
+    // Monitors by name, from `niri msg outputs`.
+    "monitors": {
+      "HDMI-A-1": { "path": "~/Pictures/city.png", "fit": "contain" },
+      "eDP-1": { "color": "#1e1e2e" }
+    },
+    // Left out, each monitor shows its own wallpaper. null keeps the lock screen plain.
+    "lockScreen": { "path": "~/Pictures/forest.jpg" }
+  }
+}
+```
+
+A wallpaper is either an image `path` or a hex `color`, like `"#1e1e2e"`. `fit` picks how an image fills a screen of a different shape: `"cover"` (the default) fills it and crops the edges, `"contain"` shows the whole image with bars, and `"fill"` stretches it. If the image is missing or can't be read, the monitor shows the plain dark color and the journal says why.
+
+In niri, this layer rule also shows the wallpaper in the overview, behind your workspaces:
+
+```kdl
+layer-rule {
+    match namespace="^hydatos-wallpaper$"
+    place-within-backdrop true
+}
+```
+
+To use another wallpaper tool instead, turn the shell's off with `"modules": { "wallpaper": false }`.
+
 ## Change settings
 
 The shell reads its settings from `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows `//` comments. Create the file and put in only what you want to change; everything you leave out keeps its default, or the one your OS ships. The shell applies the file every time you save it, and deleting it goes back to the defaults. If something in the file is wrong, the shell shows a notification saying where, like the line and column or the setting's name, and keeps your last working settings until you fix it.
@@ -52,9 +86,12 @@ For example, a bar at the bottom of two monitors, your own command menu, bigger 
 | `idle.battery`          | How many seconds without input before the screen dims (`dimAfterSeconds`), locks and turns off (`lockAfterSeconds`) and the computer suspends (`suspendAfterSeconds`), on battery. `null` skips a step           | Dim after 180, lock after 300, suspend after 900 |
 | `idle.ac`               | The same, while plugged in                                                                                                                                                                                       | Dim after 240, lock after 300, never suspend     |
 | `idle.screenOffCommand` | A command that turns the screens off after locking, like niri's `["niri", "msg", "action", "power-off-monitors"]`, or `null`                                                                                     | Your OS's, or none                               |
-| `modules`               | Turns parts of the shell off, to use another tool instead: `lockScreen`, `idle`, `polkit` (password prompts), `notifications` and `launcher`, each `true` or `false`                                             | All on                                           |
+| `modules`               | Turns parts of the shell off, to use another tool instead: `lockScreen`, `idle`, `polkit` (password prompts), `notifications`, `launcher` and `wallpaper`, each `true` or `false`                                | All on                                           |
+| `wallpaper.default`     | The wallpaper on every monitor without its own: an image `path` with an optional `fit`, a hex `color`, or `null` for the plain dark background. See [Set a wallpaper](#set-a-wallpaper)                          | Plain dark (`null`)                              |
+| `wallpaper.monitors`    | Wallpapers for single monitors, by monitor name, like `{ "DP-1": { "path": "~/Pictures/left.png" } }`                                                                                                            | None                                             |
+| `wallpaper.lockScreen`  | The lock screen's wallpaper on every monitor, or `null` for the plain dark background                                                                                                                            | Each monitor's own wallpaper                     |
 
-Each idle step has to come no earlier than the one before it, so a lock after 60 seconds needs dimming at 60 seconds or sooner, or turned off with `null`. Changing a list, like `commands`, replaces your OS's whole list, while changing one setting inside an object, like `idle.ac.suspendAfterSeconds`, keeps the rest. To find your monitors' names, run `niri msg outputs`, or your compositor's equivalent.
+Each idle step has to come no earlier than the one before it, so a lock after 60 seconds needs dimming at 60 seconds or sooner, or turned off with `null`. Changing a list, like `commands`, replaces your OS's whole list, while changing one setting inside an object, like `idle.ac.suspendAfterSeconds`, keeps the rest. A wallpaper replaces your OS's as a whole, so a `color` can take the place of its image, and `wallpaper.monitors` keeps your OS's wallpapers for monitors you don't name. To find your monitors' names, run `niri msg outputs`, or your compositor's equivalent.
 
 ## Customize the look
 
@@ -71,7 +108,7 @@ The simplest change is a color. Set any of these on `:root`:
 | `--hydatos-card-border`  | The edge around menus, panels and inputs                                   |
 | `--hydatos-row-hover-bg` | A hovered menu row or button                                               |
 | `--hydatos-dim-fg`       | Quieter text, like weekdays and hints                                      |
-| `--hydatos-lock-bg`      | The lock screen background                                                 |
+| `--hydatos-lock-bg`      | The lock screen background, and behind wallpapers that can't be shown      |
 | `--hydatos-error-fg`     | Error text in authentication prompts                                       |
 | `--hydatos-privacy-bg`   | The privacy pill, shown while an app uses the microphone, camera or screen |
 
@@ -117,7 +154,8 @@ You can also write any other GTK CSS rule, for example to change corner radius, 
 | `.hydatos-battery-row`           | One battery in the Batteries drawer, with `.low` and `.charging`                |
 | `.hydatos-quick-settings-drawer` | The card that opens below a quick toggle or slider, like the Wi-Fi network list |
 | `.hydatos-osd`                   | The on-screen display pill (volume, mute and brightness)                        |
-| `.hydatos-lock-screen`           | The lock screen surface                                                         |
+| `.hydatos-lock-screen`           | The lock screen content layer (sits above the wallpaper and scrim)              |
+| `.hydatos-lock-scrim`            | The dark overlay that dims the lock screen wallpaper                            |
 | `.hydatos-polkit-dialog`         | The Polkit authentication dialog card                                           |
 | `.hydatos-power-dialog`          | The card that asks before restarting, powering off or logging out               |
 | `.hydatos-wifi-dialog`           | The card that asks for a new Wi-Fi network's password                           |

@@ -1,3 +1,4 @@
+import * as GLib from "@gtkx/gi/glib";
 import { Duration, JsonSchema, Result, Schema, SchemaIssue } from "effect";
 import { Jsonc } from "effect/encoding";
 import type { MenuEntry } from "../launcher/launcher.ts";
@@ -15,8 +16,18 @@ const builtInDefaults = {
     ac: { dimAfterSeconds: 240, lockAfterSeconds: 300, suspendAfterSeconds: null },
     screenOffCommand: null,
   },
-  modules: { lockScreen: true, idle: true, polkit: true, notifications: true, launcher: true },
+  modules: {
+    lockScreen: true,
+    idle: true,
+    polkit: true,
+    notifications: true,
+    launcher: true,
+    wallpaper: true,
+  },
+  wallpaper: { default: null, monitors: {}, lockScreen: undefined },
 } as const;
+
+const DEFAULT_WALLPAPER_FIT = "cover";
 
 const COMMAND_ICON = "utilities-terminal-symbolic";
 
@@ -192,9 +203,80 @@ const Modules = Schema.Struct({
     "The shell's notification banners and list, and its notification daemon.",
   ),
   launcher: ModuleToggle("Launcher", "The app launcher."),
+  wallpaper: ModuleToggle(
+    "Wallpaper",
+    "The desktop wallpaper behind windows. Off leaves the desktop to another tool.",
+  ),
 }).annotate({
   title: "Modules",
   description: "Parts of the shell you can turn off, to use a separate tool instead.",
+});
+
+const ImageWallpaper = Schema.Struct({
+  path: Schema.String.check(
+    Schema.isPattern(/^(?:\/|~\/).+/u, {
+      message: 'Expected an absolute path or one starting with "~/"',
+    }),
+  ).annotate({
+    title: "Path",
+    description:
+      'An absolute path to the image file, or one starting with "~/", like "~/Pictures/mountains.jpg".',
+  }),
+  fit: Schema.optionalKey(
+    Schema.Literals(["cover", "contain", "fill"]).annotate({
+      title: "Fit",
+      description:
+        'How the image fills a screen of a different shape: "cover" fills it and crops the edges, "contain" shows the whole image with bars, and "fill" stretches it.',
+      default: DEFAULT_WALLPAPER_FIT,
+    }),
+  ),
+}).annotate({ title: "Image", description: "An image file." });
+
+const ColorWallpaper = Schema.Struct({
+  color: Schema.String.check(
+    Schema.isPattern(/^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$/u, {
+      message: 'Expected a hex color like "#1e1e2e"',
+    }),
+  ).annotate({
+    title: "Color",
+    description: 'A hex color: "#rgb", "#rrggbb", or "#rrggbbaa".',
+  }),
+}).annotate({ title: "Color", description: "A solid color." });
+
+/** An image or a solid color, never both. */
+const WallpaperSource = Schema.Union([ImageWallpaper, ColorWallpaper]).annotate({
+  title: "Wallpaper",
+  description:
+    'An image, like { "path": "~/Pictures/mountains.jpg" }, or a solid color, like { "color": "#1e1e2e" }.',
+});
+
+const WallpaperSection = Schema.Struct({
+  default: Schema.optionalKey(
+    Schema.NullOr(WallpaperSource).annotate({
+      title: "Default",
+      description:
+        "The wallpaper on every monitor without one of its own, or null for the plain dark background.",
+      default: builtInDefaults.wallpaper.default,
+    }),
+  ),
+  monitors: Schema.optionalKey(
+    Schema.Record(Schema.NonEmptyString, WallpaperSource).annotate({
+      title: "Monitors",
+      description:
+        'Wallpapers for single monitors, by connector name, like { "DP-1": { "path": "~/Pictures/left.png" } }.',
+      default: builtInDefaults.wallpaper.monitors,
+    }),
+  ),
+  lockScreen: Schema.optionalKey(
+    Schema.NullOr(WallpaperSource).annotate({
+      title: "Lock screen",
+      description:
+        "The lock screen's wallpaper on every monitor, blurred and dimmed so the clock stays readable. Left out, each monitor shows its desktop wallpaper while the wallpaper module is on. null shows the plain dark background.",
+    }),
+  ),
+}).annotate({
+  title: "Wallpaper",
+  description: "The desktop's and lock screen's wallpapers.",
 });
 
 /**
@@ -210,6 +292,7 @@ export const SettingsFile = Schema.Struct({
   audio: Schema.optionalKey(Audio),
   idle: Schema.optionalKey(Idle),
   modules: Schema.optionalKey(Modules),
+  wallpaper: Schema.optionalKey(WallpaperSection),
 }).annotate({
   title: "Hydatos Shell settings",
   description:
@@ -219,6 +302,10 @@ export const SettingsFile = Schema.Struct({
 export type SettingsFile = typeof SettingsFile.Type;
 
 type IdleProfileFile = NonNullable<NonNullable<SettingsFile["idle"]>["battery"]>;
+
+type WallpaperFile = NonNullable<SettingsFile["wallpaper"]>;
+
+type WallpaperSourceFile = NonNullable<WallpaperFile["default"]>;
 
 /** Settings with every field filled in from the layers below, in the files' own shape. */
 export type SettingsDocument = {
@@ -235,6 +322,12 @@ export type SettingsDocument = {
     >;
   };
   readonly modules: Required<NonNullable<SettingsFile["modules"]>>;
+  readonly wallpaper: {
+    readonly default: WallpaperSourceFile | null;
+    readonly monitors: NonNullable<WallpaperFile["monitors"]>;
+    /** Undefined until a file sets it, for each monitor's desktop wallpaper. */
+    readonly lockScreen: WallpaperFile["lockScreen"];
+  };
 };
 
 /** The built-in defaults, under every settings file. */
@@ -267,6 +360,27 @@ export type IdleSettings = {
 /** Which of the shell's optional modules run. */
 export type ModuleSettings = SettingsDocument["modules"];
 
+/** How an image wallpaper fills a monitor of a different shape. */
+export type WallpaperFit = NonNullable<Extract<WallpaperSourceFile, { path: string }>["fit"]>;
+
+/** An image, with `~` expanded, or a solid hex color. */
+export type Wallpaper =
+  | { readonly kind: "image"; readonly path: string; readonly fit: WallpaperFit }
+  | { readonly kind: "color"; readonly color: string };
+
+/** The desktop's and lock screen's wallpapers. */
+export type WallpaperSettings = {
+  /** The wallpaper on every monitor without one of its own, or null for the plain dark backdrop. */
+  readonly default: Wallpaper | null;
+  /** Each monitor's own wallpaper, by connector name. */
+  readonly monitors: ReadonlyMap<string, Wallpaper>;
+  /**
+   * The lock screen's wallpaper on every monitor, null for the plain lock background, or
+   * undefined for each monitor's desktop wallpaper.
+   */
+  readonly lockScreen: Wallpaper | null | undefined;
+};
+
 /** The shell's settings, resolved from the built-in defaults, the OS's file and the user's. */
 export type ShellSettings = {
   readonly bar: BarSettings;
@@ -280,10 +394,13 @@ export type ShellSettings = {
   };
   readonly idle: IdleSettings;
   readonly modules: ModuleSettings;
+  readonly wallpaper: WallpaperSettings;
 };
 
 /** Turns filled-in settings into what the shell runs on. */
 export function resolveSettings(document: SettingsDocument): ShellSettings {
+  const lockScreen = document.wallpaper.lockScreen;
+
   return {
     bar: document.bar,
     commands: document.commands?.map(menuEntry),
@@ -294,6 +411,17 @@ export function resolveSettings(document: SettingsDocument): ShellSettings {
       screenOffCommand: document.idle.screenOffCommand,
     },
     modules: document.modules,
+    wallpaper: {
+      default: document.wallpaper.default === null ? null : wallpaper(document.wallpaper.default),
+      monitors: new Map(
+        Object.entries(document.wallpaper.monitors).map(([connector, source]) => [
+          connector,
+          wallpaper(source),
+        ]),
+      ),
+      lockScreen:
+        lockScreen === null || lockScreen === undefined ? lockScreen : wallpaper(lockScreen),
+    },
   };
 }
 
@@ -370,7 +498,34 @@ function mergeFile(base: SettingsDocument, file: SettingsFile): SettingsDocument
       ac: { ...base.idle.ac, ...file.idle?.ac },
     },
     modules: { ...base.modules, ...file.modules },
+    // Each wallpaper replaces the one below as a whole, so a color or null can replace an image.
+    wallpaper: {
+      default:
+        file.wallpaper?.default === undefined ? base.wallpaper.default : file.wallpaper.default,
+      monitors: { ...base.wallpaper.monitors, ...file.wallpaper?.monitors },
+      lockScreen:
+        file.wallpaper?.lockScreen === undefined
+          ? base.wallpaper.lockScreen
+          : file.wallpaper.lockScreen,
+    },
   };
+}
+
+function wallpaper(source: WallpaperSourceFile): Wallpaper {
+  if ("color" in source) {
+    return { kind: "color", color: source.color };
+  }
+
+  return { kind: "image", path: expandHome(source.path), fit: source.fit ?? DEFAULT_WALLPAPER_FIT };
+}
+
+/** `path` with a leading `~/` turned into the home folder. */
+function expandHome(path: string): string {
+  if (path.startsWith("~/")) {
+    return GLib.buildFilenamev([GLib.getHomeDir(), path.slice(2)]);
+  }
+
+  return path;
 }
 
 function idleProfile(profile: Required<IdleProfileFile>): IdleProfile {

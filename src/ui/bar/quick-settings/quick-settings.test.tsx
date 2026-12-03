@@ -257,6 +257,7 @@ async function renderQuickSettings(machine: Machine) {
     setWifiEnabled: vi.fn((_enabled: boolean) => Effect.void),
     connectWifi: vi.fn((_ssid: string) => Effect.void),
     connectWifiWithPassword: vi.fn((_ssid: string, _password: string) => Effect.void),
+    disconnectWifi: vi.fn(() => Effect.void),
     setWiredEnabled: vi.fn((_enabled: boolean) => Effect.void),
     setVpnActive: vi.fn((_uuid: string, _active: boolean) => Effect.void),
     setKeyboardBacklight: vi.fn((level: number) =>
@@ -308,7 +309,7 @@ async function renderQuickSettings(machine: Machine) {
         setWifiEnabled: controls.setWifiEnabled,
         connectWifi: controls.connectWifi,
         connectWifiWithPassword: controls.connectWifiWithPassword,
-        disconnectWifi: Effect.void,
+        disconnectWifi: Effect.suspend(() => controls.disconnectWifi()),
         requestScan: Effect.void,
         setWiredEnabled: controls.setWiredEnabled,
         setVpnActive: controls.setVpnActive,
@@ -631,6 +632,7 @@ test("sends toggles, picks and slider moves to the services", async () => {
     expect(controls.setBluetoothPowered).toHaveBeenCalledExactlyOnceWith(false);
     expect(controls.setVolume).toHaveBeenCalledExactlyOnceWith(0.25, 1);
     expect(controls.setBrightness).toHaveBeenCalledExactlyOnceWith(0.75);
+    expect(controls.disconnectWifi).toHaveBeenCalledOnce();
     expect(controls.connectWifi).toHaveBeenCalledExactlyOnceWith("Cafe");
     expect(controls.setDeviceConnected).toHaveBeenCalledExactlyOnceWith(
       "/org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF",

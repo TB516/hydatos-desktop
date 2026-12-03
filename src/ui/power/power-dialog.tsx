@@ -49,7 +49,9 @@ const heading = css`
 `;
 
 const body = css`
+  padding: 0 24px;
   color: alpha(${theme.cardFg}, 0.85);
+  font-feature-settings: "tnum";
 `;
 
 // GNOME's end-session buttons are both neutral, with no destructive red.
@@ -144,7 +146,7 @@ function PowerDialogWindow(props: {
           <GtkLabel
             label={text.body(secondsText(secondsLeft))}
             wrap
-            maxWidthChars={36}
+            maxWidthChars={1}
             justify={Gtk.Justification.CENTER}
             cssClasses={[body]}
           />

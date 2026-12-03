@@ -1,6 +1,6 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path, Stream } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Path, Stream } from "effect";
 import { DoNotDisturb } from "./do-not-disturb.ts";
 
 /** Starts Do Not Disturb on the file at `path`, as a shell starting up would. */
@@ -41,7 +41,7 @@ it.effect("keeps Do Not Disturb across restarts in its JSON file", () =>
     yield* withDoNotDisturb(path, (doNotDisturb) => doNotDisturb.setEnabled(true));
 
     expect(yield* withDoNotDisturb(path, current)).toBe(true);
-    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({ enabled: true });
+    expect(yield* fs.readFileString(path)).toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -67,5 +67,32 @@ it.effect("starts off from a corrupt file, and the next change replaces it", () 
       expect(yield* withDoNotDisturb(path, current)).toBe(true);
       yield* fs.remove(path);
     }
+  }).pipe(Effect.provide(NodeServices.layer)),
+);
+
+it.effect("updates state immediately without waiting on disk writes, and flushes on close", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* statePath;
+    const allowWrite = yield* Deferred.make<void>();
+
+    const slowFs = Layer.succeed(FileSystem.FileSystem, {
+      ...fs,
+      writeFileString: (target, data, options) =>
+        Deferred.await(allowWrite).pipe(Effect.andThen(fs.writeFileString(target, data, options))),
+    });
+
+    yield* DoNotDisturb.use((doNotDisturb) =>
+      Effect.gen(function* () {
+        yield* doNotDisturb.setEnabled(true);
+        // State is already updated in memory while the disk write is still blocked.
+        expect(yield* current(doNotDisturb)).toBe(true);
+        expect(yield* fs.exists(path)).toBe(false);
+
+        yield* Deferred.succeed(allowWrite, undefined);
+      }),
+    ).pipe(Effect.provide(DoNotDisturb.layerAt(path).pipe(Layer.provide(slowFs))));
+
+    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({ enabled: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );

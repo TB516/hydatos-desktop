@@ -58,9 +58,9 @@ it.effect("keeps usage across restarts in its JSON file", () =>
     const restarted = yield* withUsage(path, (usage) => usage.scores);
 
     expect(restarted.get(FIREFOX)).toBeCloseTo(Math.SQRT1_2);
-    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({
-      apps: [{ appId: FIREFOX, score: 1, lastUsedAt: 0 }],
-    });
+    expect(yield* fs.readFileString(path)).toBe(
+      `${JSON.stringify({ apps: [{ appId: FIREFOX, score: 1, lastUsedAt: 0 }] }, null, 2)}\n`,
+    );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

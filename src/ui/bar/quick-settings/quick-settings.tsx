@@ -178,7 +178,7 @@ function BatteryStatus(props: { battery: BatteryState }) {
   return (
     <GtkBox spacing={4}>
       <GtkImage iconName={props.battery.iconName} />
-      <GtkLabel label={`${props.battery.percentage}%`} />
+      <GtkLabel label={`${props.battery.percentage}%`} cssClasses={["numeric"]} />
     </GtkBox>
   );
 }

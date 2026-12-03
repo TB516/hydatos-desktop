@@ -4,6 +4,7 @@ import { GtkImage, GtkLabel } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   connectWifi,
+  disconnectWifi,
   type NetworkState,
   networkState,
   openWifiPasswordPrompt,
@@ -51,6 +52,7 @@ export function useWifiToggle(onClosePanel: () => void): QuickToggleTile | null 
   const result = useAtomValue(networkState);
   const setEnabled = useAtomSet(setWifiEnabled);
   const connect = useAtomSet(connectWifi);
+  const disconnect = useAtomSet(disconnectWifi);
   const askPassword = useAtomSet(openWifiPasswordPrompt);
   const scan = useAtomSet(requestWifiScan);
 
@@ -79,6 +81,7 @@ export function useWifiToggle(onClosePanel: () => void): QuickToggleTile | null 
       <WifiNetworks
         network={network}
         onConnect={connect}
+        onDisconnect={() => disconnect()}
         onAskPassword={(ssid) => {
           onClosePanel();
           askPassword(ssid);
@@ -228,6 +231,7 @@ function vpnIconName(vpns: ReadonlyArray<VpnConnection>): string {
 function WifiNetworks(props: {
   network: NetworkState;
   onConnect: (ssid: string) => void;
+  onDisconnect: () => void;
   onAskPassword: (ssid: string) => void;
 }) {
   const { network } = props;
@@ -265,6 +269,7 @@ function WifiNetworks(props: {
         }
         onClicked={() => {
           if (wifi.connected) {
+            props.onDisconnect();
             return;
           }
 

@@ -231,6 +231,7 @@ function LauncherCard(props: { onClose: () => void }) {
         <GtkBox
           ref={cardRef}
           orientation={Gtk.Orientation.VERTICAL}
+          hexpand
           halign={Gtk.Align.CENTER}
           valign={Gtk.Align.START}
           marginBottom={SCREEN_GAP}

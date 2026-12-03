@@ -133,6 +133,14 @@ export const cancelWifiPasswordPrompt = Atom.writable<undefined, void>(
   },
 );
 
+/** Disconnects the Wi-Fi device from its current network. Failures go to the journal. */
+export const disconnectWifi = shellRuntime.fn(
+  Effect.fn("disconnectWifi")(function* () {
+    const network = yield* Network;
+    yield* logFailure(network.disconnectWifi);
+  }),
+);
+
 /** Asks for a fresh list of Wi-Fi networks. NetworkManager refusing one too soon is only logged. */
 export const requestWifiScan = shellRuntime.fn(
   Effect.fn("requestWifiScan")(function* () {

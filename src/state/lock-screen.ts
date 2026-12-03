@@ -10,11 +10,6 @@ import { SessionLock } from "../services/session-lock.ts";
 import { shellRuntime } from "./runtime.ts";
 import { moduleEnabled } from "./settings.ts";
 
-/** Current lock screen state (whether locked and which monitors need lock surfaces). */
-export const sessionLockState = shellRuntime.atom(
-  Stream.unwrap(SessionLock.useSync((service) => service.changes)),
-);
-
 /** Inline authentication error shown on the lock screen unlock prompt. */
 export const lockAuthError = Atom.make<string | null>(null);
 
@@ -30,6 +25,32 @@ export const lockScreenMode = Atom.make<"shield" | "unlock">("shield");
 /** The password typed so far, shared by every monitor's unlock prompt. */
 export const lockPassword = Atom.make("");
 
+function resetLockPrompt(get: Atom.FnContext) {
+  get.set(lockAuthError, null);
+  get.set(lockAuthPending, false);
+  get.set(lockScreenMode, "shield");
+  get.set(lockPassword, "");
+}
+
+/** Current lock screen state (whether locked and which monitors need lock surfaces). */
+export const sessionLockState = shellRuntime.atom((get) =>
+  Stream.unwrap(
+    SessionLock.useSync((service) =>
+      service.changes.pipe(
+        Stream.tap((state) =>
+          Effect.sync(() => {
+            // Reset once unlocked so the next lock (manual, logind, or idle) starts on the shield
+            // without flashing the shield while the lock surface is still closing.
+            if (!state.locked) {
+              resetLockPrompt(get);
+            }
+          }),
+        ),
+      ),
+    ),
+  ),
+);
+
 /** Locks the session across all monitors, unless the lock screen module is off. */
 export const lockSession = shellRuntime.fn(
   Effect.fn("lockSession")(function* (_: void, get: Atom.FnContext) {
@@ -38,10 +59,7 @@ export const lockSession = shellRuntime.fn(
     }
 
     if (!isLocked(get(sessionLockState))) {
-      get.set(lockAuthError, null);
-      get.set(lockAuthPending, false);
-      get.set(lockScreenMode, "shield");
-      get.set(lockPassword, "");
+      resetLockPrompt(get);
     }
 
     const sessionLock = yield* SessionLock;
@@ -59,10 +77,7 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
       Stream.runForEach((event) => {
         if (event === "lock") {
           if (!isLocked(get.once(sessionLockState))) {
-            get.set(lockAuthError, null);
-            get.set(lockAuthPending, false);
-            get.set(lockScreenMode, "shield");
-            get.set(lockPassword, "");
+            resetLockPrompt(get);
           }
 
           return sessionLock.lock;

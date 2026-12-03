@@ -3,8 +3,8 @@ import { NodeServices } from "@effect/platform-node";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
-import { fireEvent, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { Effect, Layer, Schema, Stream } from "effect";
+import { act, fireEvent, render, screen, userEvent, waitFor } from "@gtkx/testing";
+import { Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -14,7 +14,7 @@ import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
-import { SessionLock } from "../../services/session-lock.ts";
+import { SessionLock, type SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LockScreen, LockScreenContent } from "./lock-screen.tsx";
@@ -31,6 +31,7 @@ async function renderLockScreen(
   options: {
     authenticate: Authenticator["Service"]["authenticate"];
     unlock?: Effect.Effect<void>;
+    changes?: SessionLock["Service"]["changes"];
     monitors?: ReadonlyArray<Gdk.Monitor>;
     settings?: Layer.Layer<Settings>;
   },
@@ -42,7 +43,7 @@ async function renderLockScreen(
   const lockLayer = Layer.succeed(
     SessionLock,
     SessionLock.of({
-      changes: Stream.make({ locked: true, monitors: options.monitors ?? [] }),
+      changes: options.changes ?? Stream.make({ locked: true, monitors: options.monitors ?? [] }),
       lock: Effect.void,
       unlock: options.unlock ?? Effect.void,
       assignWindow: (window) => Effect.sync(() => window.present()),
@@ -279,4 +280,29 @@ test("shows the lock screen's wallpaper behind the shield, and none once set to 
   await waitFor(() =>
     expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { as: Gtk.Picture })).toBeNull(),
   );
+});
+
+test("returns to the shield when locked again directly after unlocking, as idle lock does", async () => {
+  const monitor = firstMonitor();
+  const state = Effect.runSync(
+    SubscriptionRef.make<SessionLockState>({ locked: true, monitors: [monitor] }),
+  );
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    changes: SubscriptionRef.changes(state),
+    unlock: SubscriptionRef.set(state, { locked: false, monitors: [] }),
+  });
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(screen.queryByPlaceholderText("Password")).toBeNull());
+
+  // Re-lock straight through SessionLock (skipping lockSession), the way idle locking does.
+  await act(() => {
+    Effect.runSync(SubscriptionRef.set(state, { locked: true, monitors: [monitor] }));
+  });
+
+  expect(await screen.findByText(shieldHint)).toBeVisible();
+  expect(screen.queryByPlaceholderText("Password")).toBeNull();
 });

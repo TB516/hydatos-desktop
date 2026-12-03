@@ -14,7 +14,9 @@ import {
   SubscriptionRef,
 } from "effect";
 
-const DoNotDisturbJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }));
+const DoNotDisturbJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }), {
+  space: 2,
+});
 
 /** Do Not Disturb, `$XDG_STATE_HOME/hydatos-shell/do-not-disturb.json` unless XDG says otherwise. */
 export const doNotDisturbPath = GLib.buildFilenamev([
@@ -72,7 +74,7 @@ export class DoNotDisturb extends Context.Service<
             const temporary = `${path}.tmp`;
 
             yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
-            yield* fs.writeFileString(temporary, json);
+            yield* fs.writeFileString(temporary, `${json}\n`);
             yield* fs.rename(temporary, path);
           },
           Effect.catchCause((cause) => Effect.logWarning("Could not save Do Not Disturb", cause)),

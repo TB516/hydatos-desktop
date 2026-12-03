@@ -32,7 +32,7 @@ const UsageFile = Schema.Struct({
   ),
 });
 
-const UsageJson = Schema.fromJsonString(UsageFile);
+const UsageJson = Schema.fromJsonString(UsageFile, { space: 2 });
 
 /** App usage, `$XDG_STATE_HOME/hydatos-shell/app-usage.json` unless XDG says otherwise. */
 export const appUsagePath = GLib.buildFilenamev([
@@ -103,7 +103,7 @@ export class AppUsage extends Context.Service<
             const temporary = `${path}.tmp`;
 
             yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
-            yield* fs.writeFileString(temporary, json);
+            yield* fs.writeFileString(temporary, `${json}\n`);
             yield* fs.rename(temporary, path);
           },
           Effect.catchCause((cause) => Effect.logWarning("Could not save app usage", cause)),

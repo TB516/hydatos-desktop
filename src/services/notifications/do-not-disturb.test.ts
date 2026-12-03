@@ -41,7 +41,7 @@ it.effect("keeps Do Not Disturb across restarts in its JSON file", () =>
     yield* withDoNotDisturb(path, (doNotDisturb) => doNotDisturb.setEnabled(true));
 
     expect(yield* withDoNotDisturb(path, current)).toBe(true);
-    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({ enabled: true });
+    expect(yield* fs.readFileString(path)).toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 

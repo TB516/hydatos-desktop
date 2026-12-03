@@ -5,6 +5,9 @@ import packageJson from "../package.json" with { type: "json" };
 import { makeShellCli } from "./cli/cli.ts";
 import { ShellActions } from "./services/actions.ts";
 
+// Identify the process in system monitors and `ps` instead of showing up as `node`.
+process.title = "hydatos-shell";
+
 // Layer-shell is already loaded, so strip only our preload entry before launching any apps,
 // leaving any other preloads the user or environment set intact.
 const remainingPreloads = (process.env.LD_PRELOAD ?? "")

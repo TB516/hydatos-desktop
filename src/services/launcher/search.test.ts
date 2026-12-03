@@ -91,3 +91,66 @@ test("matches each word of the query separately, marking the name's part", () =>
   expect(result?.app.name).toBe("Firefox");
   expect(result?.nameIndexes).toEqual([0, 1, 2, 3]);
 });
+
+test("ranks name prefixes by frecency regardless of name length, keeping weaker tiers below", () => {
+  const disks = app("Disks", { appId: "org.gnome.DiskUtility.desktop" });
+  const discord = app("Discord", { appId: "com.discordapp.Discord.desktop" });
+  const diskUsage = app("Disk Usage Analyzer", { appId: "org.gnome.baobab.desktop" });
+  const fontViewer = app("Font Viewer", { appId: "org.gnome.font-viewer.desktop" });
+
+  // Without usage, shorter prefix matches still win.
+  expect(names(searchApps([diskUsage, discord, disks], "dis", new Map()))).toEqual([
+    "Disks",
+    "Discord",
+    "Disk Usage Analyzer",
+  ]);
+
+  // Once both are used, higher frecency wins even against a much shorter name.
+  expect(
+    names(
+      searchApps(
+        [diskUsage, discord, disks],
+        "dis",
+        new Map([
+          [disks.appId, 1],
+          [discord.appId, 11.5],
+          [diskUsage.appId, 15],
+        ]),
+      ),
+    ),
+  ).toEqual(["Disk Usage Analyzer", "Discord", "Disks"]);
+
+  // A scattered fuzzy match stays below a name prefix regardless of usage.
+  expect(names(searchApps([fontViewer, files], "fi", new Map([[fontViewer.appId, 1000]])))).toEqual(
+    ["Files", "Font Viewer"],
+  );
+});
+
+test("ranks exact matches above word-start prefixes, and orders word-starts by frecency", () => {
+  const code = app("Code", { appId: "code.desktop" });
+  const t3Code = app("T3 Code", { appId: "com.t3tools.t3code.desktop" });
+  const vscode = app("Visual Studio Code", { appId: "com.visualstudio.code.desktop" });
+  const popTracker = app("PopTracker", { appId: "io.github.black_sliver.PopTracker.desktop" });
+  const diskTracker = app("Disks", {
+    appId: "org.gnome.DiskUtility.desktop",
+    description: "Drive health tracker",
+  });
+
+  expect(
+    names(
+      searchApps(
+        [t3Code, vscode, code],
+        "code",
+        new Map([
+          [t3Code.appId, 5],
+          [vscode.appId, 20],
+        ]),
+      ),
+    ),
+  ).toEqual(["Code", "Visual Studio Code", "T3 Code"]);
+
+  // CamelCase word starts beat description matches even when the description match is heavily used.
+  expect(
+    names(searchApps([diskTracker, popTracker], "tracker", new Map([[diskTracker.appId, 100]]))),
+  ).toEqual(["PopTracker", "Disks"]);
+});

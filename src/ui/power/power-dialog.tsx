@@ -49,6 +49,7 @@ const heading = css`
 `;
 
 const body = css`
+  padding: 0 24px;
   color: alpha(${theme.cardFg}, 0.85);
   font-feature-settings: "tnum";
 `;

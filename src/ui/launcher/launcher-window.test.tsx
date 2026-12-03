@@ -196,9 +196,22 @@ test("typing filters the apps and highlights the matched letters, with a quiet e
   await userEvent.type(entry, "web browser");
   await waitFor(() => expect(listedApps()).toEqual(["Firefox"]));
 
+  const card = entry.getParent();
+  const backdrop = card?.getParent() ?? null;
+  const [, boundsWithResults] =
+    card !== null && backdrop !== null ? card.computeBounds(backdrop) : [];
+
   await userEvent.type(entry, "zzz");
   expect(await screen.findByText("No matching apps")).toBeVisible();
   expect(listedApps()).toEqual([]);
+
+  // Clearing the list must not collapse the grid column and snap the card to the left edge.
+  await waitFor(() => {
+    const [, boundsWhenEmpty] =
+      card !== null && backdrop !== null ? card.computeBounds(backdrop) : [];
+    expect(boundsWithResults?.getX()).toBeGreaterThan(0);
+    expect(boundsWhenEmpty?.getX()).toBe(boundsWithResults?.getX());
+  });
 });
 
 test("arrows, Tab and Ctrl+N/P move the selection while typing continues, and Enter launches", async () => {

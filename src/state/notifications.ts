@@ -488,4 +488,5 @@ export const setDoNotDisturb = shellRuntime.fn(
     const doNotDisturb = yield* DoNotDisturb;
     yield* doNotDisturb.setEnabled(enabled);
   }),
+  { concurrent: true },
 );

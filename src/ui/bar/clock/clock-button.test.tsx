@@ -284,6 +284,9 @@ test("shows Do Not Disturb on the clock in place of the dot, and turns it off fr
   ).toBeVisible();
   expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { name: "Unseen notifications" })).toBeNull();
 
+  const clockButton = screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Nov 20 12:00 PM" });
+  const widthWithDnd = clockButton.getWidth();
+
   await openClock();
   expect(await screen.findByText("Quietly")).toBeVisible();
   const toggle = await screen.findByRole(Gtk.AccessibleRole.SWITCH, { name: "Do Not Disturb" });
@@ -294,7 +297,9 @@ test("shows Do Not Disturb on the clock in place of the dot, and turns it off fr
   await waitFor(() =>
     expect(screen.queryByRole(Gtk.AccessibleRole.IMG, { name: "Do Not Disturb is on" })).toBeNull(),
   );
-  expect(readDoNotDisturb()).toEqual({ enabled: false });
+  // Reserving the indicator slot keeps the clock button's width fixed so the popover doesn't shift.
+  expect(clockButton.getWidth()).toBe(widthWithDnd);
+  await waitFor(() => expect(readDoNotDisturb()).toEqual({ enabled: false }));
   expect(toggle.getActive()).toBe(false);
 });
 

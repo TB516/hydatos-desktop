@@ -1,5 +1,18 @@
 import * as GLib from "@gtkx/gi/glib";
-import { Context, Effect, FileSystem, Layer, Path, Schema, Stream, SubscriptionRef } from "effect";
+import {
+  Cause,
+  Context,
+  Effect,
+  Fiber,
+  FileSystem,
+  Layer,
+  Path,
+  Queue,
+  Schema,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 
 const DoNotDisturbJson = Schema.fromJsonString(Schema.Struct({ enabled: Schema.Boolean }));
 
@@ -30,6 +43,7 @@ export class DoNotDisturb extends Context.Service<
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const paths = yield* Path.Path;
+        const scope = yield* Scope.Scope;
         const enabled = yield* SubscriptionRef.make(false);
 
         const load = Effect.gen(function* () {
@@ -64,6 +78,19 @@ export class DoNotDisturb extends Context.Service<
           Effect.catchCause((cause) => Effect.logWarning("Could not save Do Not Disturb", cause)),
         );
 
+        // Serializes disk writes in the background and keeps only the latest pending value, so
+        // toggling updates the UI immediately without racing on the temporary file.
+        const writes = yield* Queue.sliding<boolean, Cause.Done>(1);
+        const writer = yield* Stream.fromQueue(writes).pipe(
+          Stream.runForEach(save),
+          Effect.forkIn(scope),
+        );
+
+        // Drain any in-flight or queued write before shutdown, so restarts never lose a toggle.
+        yield* Effect.addFinalizer(() =>
+          Queue.end(writes).pipe(Effect.andThen(Fiber.await(writer))),
+        );
+
         // Read on first use rather than at startup, so building the shell's services never waits
         // on the disk.
         const loaded = yield* Effect.cached(
@@ -77,7 +104,8 @@ export class DoNotDisturb extends Context.Service<
 
           setEnabled: Effect.fn("DoNotDisturb.setEnabled")(function* (value: boolean) {
             yield* loaded;
-            yield* SubscriptionRef.updateEffect(enabled, () => Effect.as(save(value), value));
+            yield* SubscriptionRef.set(enabled, value);
+            yield* Queue.offer(writes, value);
           }),
         });
       }),

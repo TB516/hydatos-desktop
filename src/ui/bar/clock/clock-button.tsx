@@ -105,27 +105,34 @@ export function ClockButton() {
       }
     >
       <GtkBox spacing={6}>
+        {/* Symmetric 14px slots keep the clock centered and the button width fixed when the DND
+            icon or unseen dot appears, so the open clock popover never shifts. */}
+        {hasNotifications && <GtkBox widthRequest={14} />}
         {/* An em space between date and time, like GNOME's clock. */}
         <GtkLabel
           label={`${formatClockDate(time.value)}\u2003${formatClockTime(time.value)}`}
           cssClasses={[clockLabel]}
         />
-        {notifications?.doNotDisturb === true ? (
-          <GtkImage
-            iconName="notifications-disabled-symbolic"
-            accessibleLabel="Do Not Disturb is on"
-          />
-        ) : (
-          notifications?.unseen === true &&
-          notifications.notifications.length > 0 && (
-            <GtkBox
-              accessibleRole={Gtk.AccessibleRole.IMG}
-              accessibleLabel="Unseen notifications"
-              valign={Gtk.Align.CENTER}
-              halign={Gtk.Align.CENTER}
-              cssClasses={[unseenDot]}
-            />
-          )
+        {hasNotifications && (
+          <GtkBox widthRequest={14} halign={Gtk.Align.CENTER} valign={Gtk.Align.CENTER}>
+            {notifications.doNotDisturb ? (
+              <GtkImage
+                iconName="notifications-disabled-symbolic"
+                accessibleLabel="Do Not Disturb is on"
+              />
+            ) : (
+              notifications.unseen &&
+              notifications.notifications.length > 0 && (
+                <GtkBox
+                  accessibleRole={Gtk.AccessibleRole.IMG}
+                  accessibleLabel="Unseen notifications"
+                  valign={Gtk.Align.CENTER}
+                  halign={Gtk.Align.CENTER}
+                  cssClasses={[unseenDot]}
+                />
+              )
+            )}
+          </GtkBox>
         )}
       </GtkBox>
     </GtkMenuButton>

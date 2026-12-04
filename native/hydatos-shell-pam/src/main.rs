@@ -86,7 +86,7 @@ fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), Stri
         .ok_or("No PAM service found for the lock screen")?;
     let refused = |error: pam_client2::Error| format!("{service}: {error}");
 
-    let mut context = Context::new(service, Some(username), PasswordConversation { password })
+    let mut context = Context::new(service, Some(username), PasswordConversation::new(password))
         .map_err(refused)?;
     context
         .authenticate(Flag::DISALLOW_NULL_AUTHTOK)
@@ -100,12 +100,22 @@ fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), Stri
     }
 }
 
-/// Answers every hidden prompt with the password and passes PAM's messages on to stderr.
+/// Answers the first hidden prompt with the password and refuses retries so PAM modules that
+/// re-prompt on failure (such as `pam_systemd_home`) don't replay the same wrong password and
+/// trip rate limits in a single check.
 ///
-/// pam-client2 copies each answer into memory that PAM owns and wipes, but drops the
-/// `CString` it's given without wiping it. Safe Rust can't avoid that one short-lived copy.
+/// pam-client2 copies the answer into memory that PAM owns and wipes, but drops the `CString`
+/// it's given without wiping it. Safe Rust can't avoid that one short-lived copy.
 struct PasswordConversation {
-    password: Zeroizing<CString>,
+    password: Option<Zeroizing<CString>>,
+}
+
+impl PasswordConversation {
+    fn new(password: Zeroizing<CString>) -> Self {
+        Self {
+            password: Some(password),
+        }
+    }
 }
 
 impl ConversationHandler for PasswordConversation {
@@ -116,7 +126,8 @@ impl ConversationHandler for PasswordConversation {
     }
 
     fn prompt_echo_off(&mut self, _prompt: &CStr) -> Result<CString, ErrorCode> {
-        Ok(CString::clone(&self.password))
+        let password = self.password.take().ok_or(ErrorCode::CONV_ERR)?;
+        Ok(CString::clone(&password))
     }
 
     fn text_info(&mut self, message: &CStr) {

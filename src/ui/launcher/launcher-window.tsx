@@ -148,6 +148,7 @@ function LauncherCard(props: { onClose: () => void }) {
   );
   const selectedIndex = Math.min(selected, results.length - 1);
   const highlight = useMemo(accentHex, []);
+  const pointerCursor = useMemo(() => Gdk.Cursor.newFromName("pointer", null), []);
 
   const focusEntry = useCallback((entry: Gtk.SearchEntry | null) => {
     if (entry !== null) {
@@ -266,6 +267,7 @@ function LauncherCard(props: { onClose: () => void }) {
                       match={match}
                       selected={index === selectedIndex}
                       highlight={highlight}
+                      cursor={pointerCursor}
                       onLaunch={() => launch(match.app)}
                     />
                   ))}
@@ -287,6 +289,7 @@ function AppRow(props: {
   match: AppMatch;
   selected: boolean;
   highlight: string;
+  cursor: Gdk.Cursor | null;
   onLaunch: () => void;
 }) {
   const { app, nameIndexes } = props.match;
@@ -296,6 +299,7 @@ function AppRow(props: {
     <GtkButton
       // Clicking a row launches it without taking focus from the search entry.
       focusable={false}
+      cursor={props.cursor}
       cssClasses={props.selected ? [...classes, "selected"] : classes}
       accessibleLabel={app.name}
       onClicked={props.onLaunch}

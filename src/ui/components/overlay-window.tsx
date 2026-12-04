@@ -12,13 +12,15 @@ const transparentWindow = css`
  * A fullscreen layer-shell overlay that takes the keyboard and fades its children in and out. Mount
  * it to show it, and keep it mounted with `visible` false to fade it out: `onHidden` runs once it's
  * gone, which is when to unmount it. Setting `visible` again mid-fade turns it back around.
- * `onClose` runs when the window is asked to close, which never closes it on its own.
+ * `onClose` runs when the window is asked to close, which never closes it on its own. With
+ * `closeOnFocusLoss`, losing keyboard focus (such as clicking another monitor) also asks to close.
  */
 export function OverlayWindow(props: {
   namespace: string;
   visible: boolean;
   onHidden: () => void;
   onClose: () => void;
+  closeOnFocusLoss?: boolean;
   controllers?: ReactNode;
   children: ReactNode;
 }) {
@@ -83,6 +85,11 @@ export function OverlayWindow(props: {
       onCloseRequest={() => {
         props.onClose();
         return true;
+      }}
+      onNotifyIsActive={(active) => {
+        if (!active && props.closeOnFocusLoss && props.visible) {
+          props.onClose();
+        }
       }}
       controllers={props.controllers}
     >

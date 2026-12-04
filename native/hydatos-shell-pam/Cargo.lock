@@ -13,7 +13,7 @@ dependencies = [
 
 [[package]]
 name = "hydatos-shell-pam"
-version = "0.1.3"
+version = "0.1.4"
 dependencies = [
  "pam-client2",
  "zeroize",

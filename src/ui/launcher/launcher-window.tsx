@@ -127,6 +127,7 @@ function LauncherSurface(props: { opening: number; visible: boolean; onHidden: (
       visible={props.visible}
       onHidden={props.onHidden}
       onClose={() => close()}
+      closeOnFocusLoss
     >
       <LauncherCard key={props.opening} onClose={() => close()} />
     </OverlayWindow>

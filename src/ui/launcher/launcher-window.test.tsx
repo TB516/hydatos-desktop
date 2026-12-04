@@ -1,6 +1,7 @@
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { NodeServices } from "@effect/platform-node";
 import * as Gtk from "@gtkx/gi/gtk";
+import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import {
   act,
   fireEvent,
@@ -15,7 +16,7 @@ import { Effect, Layer, Stream } from "effect";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, expect, test, vi } from "vitest";
+import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
 import { type DesktopApp, InstalledApps } from "../../services/launcher/apps.ts";
 import { Launcher, LaunchFailed } from "../../services/launcher/launcher.ts";
 import { AppUsage } from "../../services/launcher/usage.ts";
@@ -324,4 +325,18 @@ test("each opening starts with an empty search", async () => {
   const reopened = await openLauncher();
   expect(reopened).toHaveDisplayValue("");
   expect(listedApps()).toEqual(["Files", "Firefox", "Firmware", "Ghostty"]);
+});
+
+test("closes when keyboard focus moves away", async () => {
+  await renderLauncher();
+  await openLauncher();
+
+  const other = new Gtk.Window();
+  LayerShell.initForWindow(other);
+  LayerShell.setLayer(other, LayerShell.Layer.OVERLAY);
+  LayerShell.setKeyboardMode(other, LayerShell.KeyboardMode.EXCLUSIVE);
+  onTestFinished(() => other.destroy());
+  other.present();
+
+  await waitForClosed();
 });

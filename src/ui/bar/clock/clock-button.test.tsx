@@ -13,6 +13,7 @@ import {
   fakeMediaPlayer,
   playingPlayer,
 } from "../../../../tests/fixtures/mpris.ts";
+import { NotificationCenter } from "../../../services/notifications/center.ts";
 import { DoNotDisturb } from "../../../services/notifications/do-not-disturb.ts";
 import {
   type Notification,
@@ -174,18 +175,23 @@ async function renderWithNotifications({ doNotDisturb = false } = {}) {
   const events = Effect.runSync(Queue.unbounded<NotificationEvent>());
   const told: Array<string> = [];
 
-  const services = Layer.mergeAll(
-    defaultSettingsLayer,
-    TimeZone.layer,
-    DoNotDisturb.layerAt(doNotDisturbPath).pipe(Layer.provide(NodeServices.layer)),
-    Layer.succeed(
-      Notifications,
-      Notifications.of({
-        events: Stream.fromQueue(events),
-        close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
-        invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
-        send: () => Effect.void,
-      }),
+  // The real notification center, over a stand-in daemon.
+  const services = NotificationCenter.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        defaultSettingsLayer,
+        TimeZone.layer,
+        DoNotDisturb.layerAt(doNotDisturbPath).pipe(Layer.provide(NodeServices.layer)),
+        Layer.succeed(
+          Notifications,
+          Notifications.of({
+            events: Stream.fromQueue(events),
+            close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
+            invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
+            send: () => Effect.void,
+          }),
+        ),
+      ),
     ),
   );
 

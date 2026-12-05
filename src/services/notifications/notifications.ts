@@ -12,7 +12,8 @@ import {
   RcRef,
   Stream,
 } from "effect";
-import { callDBus, type DBusInterfaceSpec, exportDBusObject, getSessionBus } from "../dbus.ts";
+import { callDBus, getSessionBus } from "../dbus/client.ts";
+import { type DBusInterfaceSpec, exportDBusObject } from "../dbus/server.ts";
 import {
   type Notification,
   type NotificationAction,

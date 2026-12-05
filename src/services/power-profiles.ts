@@ -8,7 +8,8 @@ import {
   propertiesChanged,
   setDBusProperty,
   subscribeDBusSignal,
-} from "./dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "./dbus/client.ts";
 
 const POWER_PROFILES_BUS_NAME = "org.freedesktop.UPower.PowerProfiles";
 const POWER_PROFILES_PATH = "/org/freedesktop/UPower/PowerProfiles";
@@ -69,7 +70,7 @@ const makePowerProfiles = Effect.fnUntraced(function* (
       {
         busName: POWER_PROFILES_BUS_NAME,
         objectPath: POWER_PROFILES_PATH,
-        interfaceName: "org.freedesktop.DBus.Properties",
+        interfaceName: PROPERTIES_INTERFACE,
         method: "GetAll",
         parameters: new GLib.Variant("(s)", [POWER_PROFILES_INTERFACE]),
         replyType: "(a{sv})",

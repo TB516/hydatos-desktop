@@ -2,7 +2,7 @@ import type * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
 import { Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
-import { booleanProperty, propertyOf, stringProperty } from "../dbus.ts";
+import { booleanProperty, propertyOf, stringProperty } from "../dbus/client.ts";
 
 /** Where a player is in its track, from MPRIS's `PlaybackStatus`. */
 export type MediaPlaybackStatus = "playing" | "paused" | "stopped";

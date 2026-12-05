@@ -19,7 +19,8 @@ import {
   nameOwnerChanged,
   propertiesChanged,
   subscribeDBusSignal,
-} from "../dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "../dbus/client.ts";
 import {
   decodeMenuLayout,
   decodeProperties,
@@ -39,7 +40,6 @@ export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };
 
 const ITEM_INTERFACE = "org.kde.StatusNotifierItem";
 const MENU_INTERFACE = "com.canonical.dbusmenu";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 /** How long a menu gets to prepare itself before it's read anyway. */
 const MENU_PREPARE_TIMEOUT_MS = 1_000;
 

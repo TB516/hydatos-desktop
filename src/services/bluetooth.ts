@@ -8,7 +8,7 @@ import {
   propertiesChanged,
   setDBusProperty,
   subscribeDBusSignal,
-} from "./dbus.ts";
+} from "./dbus/client.ts";
 
 const BLUEZ_BUS_NAME = "org.bluez";
 const OBJECT_MANAGER_INTERFACE = "org.freedesktop.DBus.ObjectManager";

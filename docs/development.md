@@ -8,7 +8,7 @@ The shell is TypeScript on Node 26, using GTKX 2.0 with React, Effect 4, and Ato
 
 Package versions in `package.json` stay pinned exactly.
 
-From milestone 2, system services use the GIR files of libraries the OS image already ships: `Wp-0.5` (WirePlumber), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0` (UPower). Services without a library, like logind, BlueZ and power-profiles-daemon, talk D-Bus directly through `src/services/dbus.ts`, and so does UPower's keyboard backlight, which `UPowerGlib` doesn't cover.
+From milestone 2, system services use the GIR files of libraries the OS image already ships: `Wp-0.5` (WirePlumber), `NM-1.0` (NetworkManager), and `UPowerGlib-1.0` (UPower). Services without a library, like logind, BlueZ and power-profiles-daemon, talk D-Bus directly through `src/services/dbus/client.ts`, and so does UPower's keyboard backlight, which `UPowerGlib` doesn't cover.
 
 The polkit agent runs inside the shell process via `Gio.DBusConnection.registerObjectWithClosures2` and `PolkitAgent.Session`, verified on GTKX 2.0.
 

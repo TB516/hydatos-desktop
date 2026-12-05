@@ -13,7 +13,8 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import { type DBusInterfaceSpec, exportDBusObject, getSystemBus } from "./dbus.ts";
+import { getSystemBus } from "./dbus/client.ts";
+import { type DBusInterfaceSpec, exportDBusObject } from "./dbus/server.ts";
 import { Logind } from "./logind.ts";
 
 const POLKIT_BUS_NAME = "org.freedesktop.PolicyKit1";

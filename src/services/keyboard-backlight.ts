@@ -1,7 +1,7 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Cause, Context, Effect, Layer, Queue, Schema, Stream } from "effect";
-import { callDBus, getSystemBus, nameOwnerChanged, subscribeDBusSignal } from "./dbus.ts";
+import { callDBus, getSystemBus, nameOwnerChanged, subscribeDBusSignal } from "./dbus/client.ts";
 
 const UPOWER_BUS_NAME = "org.freedesktop.UPower";
 const KBD_BACKLIGHT_PATH = "/org/freedesktop/UPower/KbdBacklight";

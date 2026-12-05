@@ -8,7 +8,8 @@ import {
   nameOwnerChanged,
   propertiesChanged,
   subscribeDBusSignal,
-} from "./dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "./dbus/client.ts";
 
 const LOGIND_BUS_NAME = "org.freedesktop.login1";
 const LOGIND_MANAGER_PATH = "/org/freedesktop/login1";
@@ -16,7 +17,6 @@ const LOGIND_MANAGER_INTERFACE = "org.freedesktop.login1.Manager";
 const LOGIND_SESSION_INTERFACE = "org.freedesktop.login1.Session";
 const LOGIND_USER_PATH = "/org/freedesktop/login1/user/self";
 const LOGIND_USER_INTERFACE = "org.freedesktop.login1.User";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 const LOGIND_TIMEOUT_MS = 5_000;
 
 /** The user's active graphical login session from systemd-logind. */

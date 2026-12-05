@@ -1,12 +1,11 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, DateTime, Effect, Layer, Option, Queue, Stream } from "effect";
-import { getSystemBus, subscribeDBusSignal } from "./dbus.ts";
+import { getSystemBus, subscribeDBusSignal, PROPERTIES_INTERFACE } from "./dbus/client.ts";
 
 const TIMEDATE_BUS_NAME = "org.freedesktop.timedate1";
 const TIMEDATE_OBJECT_PATH = "/org/freedesktop/timedate1";
 const TIMEDATE_INTERFACE = "org.freedesktop.timedate1";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 
 /** The system's time zone, updated live when timedated changes it. */
 export class TimeZone extends Context.Service<

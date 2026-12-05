@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { booleanProperty, propertyOf, stringProperty } from "../dbus.ts";
+import { booleanProperty, propertyOf, stringProperty } from "../dbus/client.ts";
 
 /** Where an item lives when it registers with only its bus name. */
 const DEFAULT_ITEM_PATH = "/StatusNotifierItem";

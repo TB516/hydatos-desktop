@@ -10,7 +10,8 @@ import {
   nameOwnerChanged,
   propertiesChanged,
   subscribeDBusSignal,
-} from "../dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "../dbus/client.ts";
 import { makeArtLoader } from "./art.ts";
 import {
   decodeProperties,
@@ -29,7 +30,6 @@ const BUS_NAME_PREFIX = "org.mpris.MediaPlayer2.";
 const MPRIS_PATH = "/org/mpris/MediaPlayer2";
 const ROOT_INTERFACE = "org.mpris.MediaPlayer2";
 const PLAYER_INTERFACE = "org.mpris.MediaPlayer2.Player";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 
 const decodeNames = Schema.decodeUnknownEffect(Schema.Array(Schema.String));
 

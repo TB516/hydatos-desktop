@@ -97,26 +97,29 @@ Each idle step has to come no earlier than the one before it, so a lock after 60
 
 The shell reads your own stylesheet from `~/.config/hydatos-shell/style.css`. Create the file and the shell picks it up right away, and again every time you save it. Delete the file to go back to the default look.
 
-The simplest change is a color or how round the corners are. Set any of these on `:root`:
+The simplest change is a color, how round the corners are or how deep the shadows are. Set any of these on `:root`:
 
-| Variable                  | What it sets                                                                         |
-| ------------------------- | ------------------------------------------------------------------------------------ |
-| `--hydatos-bar-bg`        | The bar's background                                                                 |
-| `--hydatos-bar-fg`        | The bar's text and icons                                                             |
-| `--hydatos-card-bg`       | Menus, panels, the launcher, notification banners, OSD and dialogs                   |
-| `--hydatos-card-fg`       | Text in menus, panels, OSD and dialogs                                               |
-| `--hydatos-card-border`   | The edge around menus, panels and inputs                                             |
-| `--hydatos-row-hover-bg`  | A hovered menu row or button                                                         |
-| `--hydatos-dim-fg`        | Quieter text, like weekdays and hints                                                |
-| `--hydatos-lock-bg`       | The lock screen background, and behind wallpapers that can't be shown                |
-| `--hydatos-error-fg`      | Error text in authentication prompts                                                 |
-| `--hydatos-privacy-bg`    | The privacy pill, shown while an app uses the microphone, camera or screen           |
-| `--hydatos-radius-panel`  | The corners of big panels: the launcher, Quick Settings and the clock panel (`30px`) |
-| `--hydatos-radius-drawer` | The corners of Quick Settings' drawers (`24px`)                                      |
-| `--hydatos-radius-menu`   | The corners of the bar's menus (`20px`)                                              |
-| `--hydatos-radius-card`   | The corners of notifications, the media card and dialogs (`18px`)                    |
-| `--hydatos-radius-row`    | The corners of rows, buttons and inputs in menus, panels and dialogs (`12px`)        |
-| `--hydatos-radius-image`  | The corners of album art and notification pictures (`8px`)                           |
+| Variable                    | What it sets                                                                         |
+| --------------------------- | ------------------------------------------------------------------------------------ |
+| `--hydatos-bar-bg`          | The bar's background                                                                 |
+| `--hydatos-bar-fg`          | The bar's text and icons                                                             |
+| `--hydatos-card-bg`         | Menus, panels, the launcher, notification banners, OSD and dialogs                   |
+| `--hydatos-card-fg`         | Text in menus, panels, OSD and dialogs                                               |
+| `--hydatos-card-border`     | The edge around menus, panels and inputs                                             |
+| `--hydatos-row-hover-bg`    | A hovered menu row or button                                                         |
+| `--hydatos-dim-fg`          | Quieter text, like weekdays and hints                                                |
+| `--hydatos-lock-bg`         | The lock screen background, and behind wallpapers that can't be shown                |
+| `--hydatos-error-fg`        | Error text in authentication prompts                                                 |
+| `--hydatos-privacy-bg`      | The privacy pill, shown while an app uses the microphone, camera or screen           |
+| `--hydatos-radius-panel`    | The corners of big panels: the launcher, Quick Settings and the clock panel (`30px`) |
+| `--hydatos-radius-drawer`   | The corners of Quick Settings' drawers (`24px`)                                      |
+| `--hydatos-radius-menu`     | The corners of the bar's menus (`20px`)                                              |
+| `--hydatos-radius-card`     | The corners of notifications, the media card and dialogs (`18px`)                    |
+| `--hydatos-radius-row`      | The corners of rows, buttons and inputs in menus, panels and dialogs (`12px`)        |
+| `--hydatos-radius-image`    | The corners of album art and notification pictures (`8px`)                           |
+| `--hydatos-shadow-menu`     | The shadow under the bar's menus                                                     |
+| `--hydatos-shadow-floating` | The shadow under notification banners and the OSD                                    |
+| `--hydatos-shadow-dialog`   | The shadow under the launcher and dialogs                                            |
 
 For example, a dark blue bar with softer menus:
 

@@ -26,7 +26,7 @@ const card = css`
     border: 1px solid ${theme.cardBorder};
     background-color: ${theme.cardBg};
     color: ${theme.cardFg};
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    box-shadow: ${theme.shadowMenu};
     opacity: 0;
   }
 `;

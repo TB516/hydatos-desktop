@@ -13,12 +13,13 @@ import {
   GtkGrid,
   GtkGridLayoutChild,
   GtkLabel,
+  GtkRevealer,
   GtkScrolledWindow,
   GtkSearchEntry,
   GtkViewport,
 } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   type AppMatch,
   closeLauncher,
@@ -39,14 +40,19 @@ const LIST_MAX_HEIGHT = 420;
 const SCREEN_ROWS = 5;
 const SCREEN_GAP = 24;
 const ICON_SIZE = 32;
+// Matches Quick Settings' drawers, which roll open and shut the same way.
+const ROLL_MS = 220;
 
 const card = css`
-  padding: 12px;
   border-radius: ${theme.radiusPanel};
   border: 1px solid ${theme.cardBorder};
   background-color: ${theme.cardBg};
   color: ${theme.cardFg};
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
+`;
+
+const cardContent = css`
+  padding: 12px;
 `;
 
 const searchEntry = css`
@@ -69,6 +75,7 @@ const row = css`
   padding: 8px 10px;
   border-radius: ${theme.radiusRow};
   font-weight: normal;
+  transition: background-color 120ms ease-out;
 
   &:hover,
   &.selected {
@@ -92,7 +99,8 @@ const emptyState = css`
 
 /**
  * The app launcher: a search card on the focused monitor, opened with `hydatos-shell launcher
- * toggle`. It fades in and out, and keeps showing its last results while it fades out.
+ * toggle`. It rolls open and shut like Quick Settings' drawers, keeping its last results while it
+ * closes, and its results ease to their new height as the search changes.
  */
 export function LauncherWindow() {
   const open = useAtomValue(launcherOpen);
@@ -128,13 +136,16 @@ function LauncherSurface(props: { opening: number; visible: boolean; onHidden: (
       onHidden={props.onHidden}
       onClose={() => close()}
       closeOnFocusLoss
+      transitionDuration={ROLL_MS}
     >
-      <LauncherCard key={props.opening} onClose={() => close()} />
+      <LauncherCard key={props.opening} visible={props.visible} onClose={() => close()} />
     </OverlayWindow>
   );
 }
 
-function LauncherCard(props: { onClose: () => void }) {
+function LauncherCard(props: { visible: boolean; onClose: () => void }) {
+  // A revealer that's revealed before it maps skips its animation, so the card waits to roll open.
+  const [mapped, setMapped] = useState(false);
   const catalog = AsyncResult.getOrElse(useAtomValue(launcherCatalog), () => null);
   const launch = useAtomSet(launchDesktopApp);
   const [query, setQuery] = useState("");
@@ -142,6 +153,11 @@ function LauncherCard(props: { onClose: () => void }) {
   const cardRef = useRef<Gtk.Box | null>(null);
   const viewportRef = useRef<Gtk.Viewport | null>(null);
   const listRef = useRef<Gtk.Box | null>(null);
+  const scrollRef = useRef<Gtk.ScrolledWindow | null>(null);
+  const contentRef = useRef<Gtk.Box | null>(null);
+  const resizeRef = useRef<Adw.TimedAnimation | null>(null);
+  // The list's height when the search last changed, which the next resize eases from.
+  const resizeFrom = useRef<number | null>(null);
 
   const results = useMemo(
     () => (catalog === null ? [] : searchApps(catalog.apps, query, catalog.scores)),
@@ -150,6 +166,58 @@ function LauncherCard(props: { onClose: () => void }) {
   const selectedIndex = Math.min(selected, results.length - 1);
   const highlight = useMemo(accentHex, []);
   const pointerCursor = useMemo(() => Gdk.Cursor.newFromName("pointer", null), []);
+
+  // Eases the list from its old height to the new results' height, like the card's roll, rather
+  // than jumping. The scrolled window's content height is pinned for each frame, then let go.
+  useLayoutEffect(() => {
+    const scroll = scrollRef.current;
+    const content = contentRef.current;
+    const from = resizeFrom.current;
+    resizeFrom.current = null;
+
+    if (scroll === null || content === null || from === null || from <= 0) {
+      return;
+    }
+
+    const to = Math.min(
+      content.measure(Gtk.Orientation.VERTICAL, content.getWidth())[1],
+      LIST_MAX_HEIGHT,
+    );
+
+    resizeRef.current?.pause();
+
+    // Also lets go of a resize this one interrupted.
+    if (to === from) {
+      scroll.setMinContentHeight(-1);
+      scroll.setMaxContentHeight(LIST_MAX_HEIGHT);
+      return;
+    }
+
+    const pin = (height: number) => {
+      scroll.setMaxContentHeight(-1);
+      scroll.setMinContentHeight(Math.round(height));
+      scroll.setMaxContentHeight(Math.round(height));
+    };
+
+    pin(from);
+
+    const animation = Adw.TimedAnimation.new(
+      scroll,
+      from,
+      to,
+      ROLL_MS,
+      Adw.CallbackAnimationTarget.new((value) => pin(value)),
+    );
+    animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
+    animation.connect("done", () => {
+      scroll.setMinContentHeight(-1);
+      scroll.setMaxContentHeight(LIST_MAX_HEIGHT);
+    });
+    resizeRef.current = animation;
+    animation.play();
+  }, [results]);
+
+  useEffect(() => () => resizeRef.current?.pause(), []);
 
   const focusEntry = useCallback((entry: Gtk.SearchEntry | null) => {
     if (entry !== null) {
@@ -230,57 +298,71 @@ function LauncherCard(props: { onClose: () => void }) {
         <GtkBox />
       </GtkGridLayoutChild>
       <GtkGridLayoutChild row={1} rowSpan={SCREEN_ROWS - 1}>
-        <GtkBox
-          ref={cardRef}
-          orientation={Gtk.Orientation.VERTICAL}
+        <GtkRevealer
+          revealChild={props.visible && mapped}
+          onMap={() => setMapped(true)}
+          transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
+          transitionDuration={ROLL_MS}
+          overflow={Gtk.Overflow.HIDDEN}
           hexpand
           halign={Gtk.Align.CENTER}
           valign={Gtk.Align.START}
           marginBottom={SCREEN_GAP}
           widthRequest={CARD_WIDTH}
-          spacing={8}
           cssClasses={["hydatos-launcher", card]}
         >
-          <GtkSearchEntry
-            ref={focusEntry}
-            placeholderText="Search apps…"
-            cssClasses={["hydatos-launcher-entry", searchEntry]}
-            // Filters on every keystroke, rather than after the entry's search-changed delay.
-            onChanged={(entry) => {
-              setQuery(entry.getText());
-              setSelected(0);
-              viewportRef.current?.getVadjustment()?.setValue(0);
-            }}
-            onActivate={launchSelected}
-          />
+          <GtkBox
+            ref={cardRef}
+            orientation={Gtk.Orientation.VERTICAL}
+            spacing={8}
+            cssClasses={[cardContent]}
+          >
+            <GtkSearchEntry
+              ref={focusEntry}
+              placeholderText="Search apps…"
+              cssClasses={["hydatos-launcher-entry", searchEntry]}
+              // Filters on every keystroke, rather than after the entry's search-changed delay.
+              onChanged={(entry) => {
+                resizeFrom.current = scrollRef.current?.getHeight() ?? null;
+                setQuery(entry.getText());
+                setSelected(0);
+                viewportRef.current?.getVadjustment()?.setValue(0);
+              }}
+              onActivate={launchSelected}
+            />
 
-          {results.length > 0 && (
-            <GtkScrolledWindow
-              hscrollbarPolicy={Gtk.PolicyType.NEVER}
-              propagateNaturalHeight
-              maxContentHeight={LIST_MAX_HEIGHT}
-            >
-              <GtkViewport ref={viewportRef}>
-                <GtkBox ref={listRef} orientation={Gtk.Orientation.VERTICAL} spacing={2}>
-                  {results.map((match, index) => (
-                    <AppRow
-                      key={match.app.appId}
-                      match={match}
-                      selected={index === selectedIndex}
-                      highlight={highlight}
-                      cursor={pointerCursor}
-                      onLaunch={() => launch(match.app)}
-                    />
-                  ))}
-                </GtkBox>
-              </GtkViewport>
-            </GtkScrolledWindow>
-          )}
-
-          {results.length === 0 && query.trim() !== "" && (
-            <GtkLabel label="No matching apps" cssClasses={[emptyState]} />
-          )}
-        </GtkBox>
+            {/* "No matching apps" sits in the scrolled window too, so going to and from it eases. */}
+            {(results.length > 0 || query.trim() !== "") && (
+              <GtkScrolledWindow
+                ref={scrollRef}
+                hscrollbarPolicy={Gtk.PolicyType.NEVER}
+                propagateNaturalHeight
+                maxContentHeight={LIST_MAX_HEIGHT}
+              >
+                <GtkViewport ref={viewportRef}>
+                  <GtkBox ref={contentRef} orientation={Gtk.Orientation.VERTICAL}>
+                    {results.length > 0 ? (
+                      <GtkBox ref={listRef} orientation={Gtk.Orientation.VERTICAL} spacing={2}>
+                        {results.map((match, index) => (
+                          <AppRow
+                            key={match.app.appId}
+                            match={match}
+                            selected={index === selectedIndex}
+                            highlight={highlight}
+                            cursor={pointerCursor}
+                            onLaunch={() => launch(match.app)}
+                          />
+                        ))}
+                      </GtkBox>
+                    ) : (
+                      <GtkLabel label="No matching apps" cssClasses={[emptyState]} />
+                    )}
+                  </GtkBox>
+                </GtkViewport>
+              </GtkScrolledWindow>
+            )}
+          </GtkBox>
+        </GtkRevealer>
       </GtkGridLayoutChild>
     </GtkGrid>
   );

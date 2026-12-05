@@ -14,6 +14,8 @@ const transparentWindow = css`
  * gone, which is when to unmount it. Setting `visible` again mid-fade turns it back around.
  * `onClose` runs when the window is asked to close, which never closes it on its own. With
  * `closeOnFocusLoss`, losing keyboard focus (such as clicking another monitor) also asks to close.
+ * `transitionDuration` sets the fade's length in milliseconds, 100 by default, so children that
+ * animate in and out themselves can finish before it's gone.
  */
 export function OverlayWindow(props: {
   namespace: string;
@@ -21,6 +23,7 @@ export function OverlayWindow(props: {
   onHidden: () => void;
   onClose: () => void;
   closeOnFocusLoss?: boolean;
+  transitionDuration?: number;
   controllers?: ReactNode;
   children: ReactNode;
 }) {
@@ -95,7 +98,7 @@ export function OverlayWindow(props: {
     >
       <GtkRevealer
         transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={100}
+        transitionDuration={props.transitionDuration ?? 100}
         revealChild={reveal}
         onMap={() => setIsMapped(true)}
         // Only a finished fade-out hides it. Showing it again mid-fade turns it back around.

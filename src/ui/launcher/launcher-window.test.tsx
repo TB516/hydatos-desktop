@@ -197,7 +197,8 @@ test("typing filters the apps and highlights the matched letters, with a quiet e
   await userEvent.type(entry, "web browser");
   await waitFor(() => expect(listedApps()).toEqual(["Firefox"]));
 
-  const card = entry.getParent();
+  // The entry sits in the card's padded box, inside the revealer that is the card.
+  const card = entry.getParent()?.getParent() ?? null;
   const backdrop = card?.getParent() ?? null;
   const [, boundsWithResults] =
     card !== null && backdrop !== null ? card.computeBounds(backdrop) : [];
@@ -212,6 +213,42 @@ test("typing filters the apps and highlights the matched letters, with a quiet e
       card !== null && backdrop !== null ? card.computeBounds(backdrop) : [];
     expect(boundsWithResults?.getX()).toBeGreaterThan(0);
     expect(boundsWhenEmpty?.getX()).toBe(boundsWithResults?.getX());
+  });
+});
+
+test("the list eases to each search's height, then lets go of it", async () => {
+  await renderLauncher();
+  const entry = await openLauncher();
+
+  let scroll: Gtk.Widget | null = row("Files");
+
+  while (scroll !== null && !(scroll instanceof Gtk.ScrolledWindow)) {
+    scroll = scroll.getParent();
+  }
+
+  if (!(scroll instanceof Gtk.ScrolledWindow)) {
+    throw new Error("The launcher's list isn't scrolled");
+  }
+
+  const list = scroll;
+  const settled = () => {
+    expect(list.getMinContentHeight()).toBe(-1);
+    expect(list.getMaxContentHeight()).toBe(420);
+  };
+  const fullHeight = list.getHeight();
+
+  await userEvent.type(entry, "web browser");
+  await waitFor(() => {
+    expect(listedApps()).toEqual(["Firefox"]);
+    settled();
+    expect(list.getHeight()).toBeLessThan(fullHeight);
+  });
+
+  await userEvent.clear(entry);
+  await waitFor(() => {
+    expect(listedApps()).toHaveLength(4);
+    settled();
+    expect(list.getHeight()).toBe(fullHeight);
   });
 });
 
@@ -291,7 +328,8 @@ test("Escape and clicks outside the card close it, and clicks inside it don't", 
   await waitForClosed();
 
   entry = await openLauncher();
-  const card = entry.getParent();
+  // The entry sits in the card's padded box, inside the revealer that is the card.
+  const card = entry.getParent()?.getParent() ?? null;
   const backdrop = card?.getParent() ?? null;
   const click = backdrop === null ? null : queryController(backdrop, Gtk.GestureClick);
   const [, cardBounds] = card !== null && backdrop !== null ? card.computeBounds(backdrop) : [];

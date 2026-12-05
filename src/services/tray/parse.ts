@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
+import { booleanProperty, propertyOf, stringProperty } from "../dbus.ts";
 
 /** Where an item lives when it registers with only its bus name. */
 const DEFAULT_ITEM_PATH = "/StatusNotifierItem";
@@ -54,14 +55,6 @@ export type TrayMenuItem = {
   readonly children: ReadonlyArray<TrayMenuItem>;
 };
 
-/** Reads one property, or undefined when it's missing or isn't the shape the spec gives it. */
-function propertyOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
-  const decode = Schema.decodeUnknownOption(schema);
-  return (value: unknown): S["Type"] | undefined => Option.getOrUndefined(decode(value));
-}
-
-const stringProperty = propertyOf(Schema.String);
-const booleanProperty = propertyOf(Schema.Boolean);
 const pixmapsProperty = propertyOf(
   Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.Uint8Array])),
 );

@@ -1,9 +1,24 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Effect, Schema, type Scope } from "effect";
+import { Effect, Option, Schema, type Scope } from "effect";
 
 const DBUS_BUS_NAME = "org.freedesktop.DBus";
 const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+
+/**
+ * Makes a reader for one property in a D-Bus property map, which gives undefined when the property
+ * is missing or isn't the shape the spec gives it, since apps often leave some out or get them wrong.
+ */
+export function propertyOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
+  const decode = Schema.decodeUnknownOption(schema);
+  return (value: unknown): S["Type"] | undefined => Option.getOrUndefined(decode(value));
+}
+
+/** Reads a string property. */
+export const stringProperty = propertyOf(Schema.String);
+
+/** Reads a boolean property. */
+export const booleanProperty = propertyOf(Schema.Boolean);
 
 /** Common D-Bus type signatures accepted by our exported interfaces. */
 export type DBusSignature =

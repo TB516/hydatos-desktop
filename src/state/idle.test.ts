@@ -8,7 +8,7 @@ import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtu
 import { IdleMonitor, type IdleEvent } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
-import { defaultSettings } from "../services/settings/schema.ts";
+import { defaultSettings } from "../services/settings/resolve.ts";
 import { type IdleProfile, runIdle } from "./idle.ts";
 
 /** An idle notification idle asked for, with a queue to send its events. */

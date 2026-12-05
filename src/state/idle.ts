@@ -7,7 +7,7 @@ import { Brightness } from "../services/brightness.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
-import type { IdleProfile, IdleSettings } from "../services/settings/schema.ts";
+import type { IdleProfile, IdleSettings } from "../services/settings/resolve.ts";
 import { shellRuntime } from "./runtime.ts";
 import { moduleEnabled, shellSettings } from "./settings.ts";
 

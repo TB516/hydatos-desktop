@@ -1,7 +1,7 @@
 import type * as Gdk from "@gtkx/gi/gdk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import type { Wallpaper, WallpaperFit } from "../services/settings/schema.ts";
+import type { Wallpaper, WallpaperFit } from "../services/settings/resolve.ts";
 import { loadWallpaperTexture } from "../services/wallpaper.ts";
 import type { ShellSettings } from "./settings.ts";
 

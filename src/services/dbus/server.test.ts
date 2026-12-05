@@ -1,6 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { Effect } from "effect";
-import { polkitAgentInterface } from "../polkit.ts";
+import { polkitAgentInterface } from "../polkit/polkit.ts";
 import { buildDBusInterfaceInfo } from "./server.ts";
 
 it.effect("builds valid GIO introspection metadata for the Polkit agent interface", () =>

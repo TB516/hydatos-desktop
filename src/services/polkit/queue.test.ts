@@ -5,7 +5,7 @@ import {
   enqueuePolkitPrompt,
   removePolkitPrompt,
   updatePolkitPrompt,
-} from "./polkit.ts";
+} from "./queue.ts";
 
 const first = {
   cookie: "cookie-1",

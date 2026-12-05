@@ -20,7 +20,7 @@ import { Media } from "../services/media/media.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Network } from "../services/network/network.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
-import { Polkit } from "../services/polkit.ts";
+import { Polkit } from "../services/polkit/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { Settings } from "../services/settings/settings.ts";

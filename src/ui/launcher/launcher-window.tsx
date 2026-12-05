@@ -42,7 +42,7 @@ const ICON_SIZE = 32;
 
 const card = css`
   padding: 12px;
-  border-radius: 18px;
+  border-radius: ${theme.radiusPanel};
   border: 1px solid ${theme.cardBorder};
   background-color: ${theme.cardBg};
   color: ${theme.cardFg};
@@ -67,7 +67,7 @@ const searchEntry = css`
 const row = css`
   min-height: 0;
   padding: 8px 10px;
-  border-radius: 12px;
+  border-radius: ${theme.radiusRow};
   font-weight: normal;
 
   &:hover,

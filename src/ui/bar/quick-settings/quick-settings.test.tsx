@@ -26,6 +26,7 @@ import { shellRuntime } from "../../../state/runtime.ts";
 import { Osd } from "../../osd/osd.tsx";
 import { WifiPasswordDialog } from "../../network/wifi-password-dialog.tsx";
 import { PowerDialog } from "../../power/power-dialog.tsx";
+import { networkIconName } from "./network.tsx";
 import { QuickSettings } from "./quick-settings.tsx";
 import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 
@@ -452,7 +453,7 @@ function barIcons(): ReadonlyArray<string> {
   return names;
 }
 
-test("keeps the bar button to the volume, the machine's own battery and power", async () => {
+test("keeps the bar button to the volume, the network, the machine's own battery and power", async () => {
   await renderQuickSettings({
     ...laptop,
     network: { ...laptop.network, vpns: [{ ...homeVpn, status: "connected" }] },
@@ -466,6 +467,7 @@ test("keeps the bar button to the volume, the machine's own battery and power", 
   await waitFor(() =>
     expect(barIcons()).toEqual([
       "audio-volume-medium-symbolic",
+      "network-wireless-signal-excellent-symbolic",
       "battery-good-symbolic",
       "system-shutdown-symbolic",
     ]),
@@ -473,9 +475,32 @@ test("keeps the bar button to the volume, the machine's own battery and power", 
 });
 
 test("always shows power in the bar, even with nothing else to show", async () => {
-  await renderQuickSettings({ ...desktop, audio: { ...desktop.audio, speaker: null } });
+  await renderQuickSettings({
+    ...desktop,
+    audio: { ...desktop.audio, speaker: null },
+    network: { ...desktop.network, available: false },
+  });
 
   await waitFor(() => expect(barIcons()).toEqual(["system-shutdown-symbolic"]));
+});
+
+test("shows why the bar's network icon isn't connected, and hides it without NetworkManager", () => {
+  const offline = { ...laptop.network, primary: { type: "none" }, wifiNetworks: [] } as const;
+
+  expect(networkIconName({ ...desktop.network, available: false })).toBeNull();
+  expect(networkIconName({ ...offline, wired: { status: "connecting", name: "Wired" } })).toBe(
+    "network-wired-acquiring-symbolic",
+  );
+  expect(networkIconName({ ...offline, wired: { status: "disconnected", name: "eth0" } })).toBe(
+    "network-wired-disconnected-symbolic",
+  );
+  expect(networkIconName({ ...desktop.network, primary: { type: "none" }, wired: null })).toBe(
+    "network-wired-disconnected-symbolic",
+  );
+  expect(networkIconName({ ...offline, wifiEnabled: false })).toBe(
+    "network-wireless-disabled-symbolic",
+  );
+  expect(networkIconName(offline)).toBe("network-wireless-offline-symbolic");
 });
 
 test("hides the controls for hardware and services the machine doesn't have", async () => {
@@ -796,6 +821,28 @@ test("counts the batteries the capsule has no room for, and lists them all in th
     "Fully charged",
   ]);
   expect(screen.queryByText("Laptop Battery")).toBeNull();
+});
+
+test("ends every slider's track on one line, with or without a picker arrow", async () => {
+  await renderQuickSettings({ ...laptop, audio: { ...laptop.audio, inputs: [internalMic] } });
+  await openPanel();
+
+  const volume = await screen.findByRole(Gtk.AccessibleRole.SLIDER, { name: "Volume" });
+  const panel = volume.getRoot();
+  const trackEnd = (name: string) => {
+    const slider = screen.getByRole(Gtk.AccessibleRole.SLIDER, { name });
+    const [, bounds] = panel === null ? [] : slider.computeBounds(panel);
+    return bounds === undefined ? null : bounds.getX() + bounds.getWidth();
+  };
+
+  expect(await button("Sound Output")).toBeVisible();
+  expect(screen.queryByRole(Gtk.AccessibleRole.BUTTON, { name: "Sound Input" })).toBeNull();
+  await waitFor(() => {
+    const volumeEnd = trackEnd("Volume");
+    expect(volumeEnd).toBeGreaterThan(0);
+    expect(trackEnd("Microphone")).toBe(volumeEnd);
+    expect(trackEnd("Brightness")).toBe(volumeEnd);
+  });
 });
 
 test("controls the microphone and picks the default input", async () => {

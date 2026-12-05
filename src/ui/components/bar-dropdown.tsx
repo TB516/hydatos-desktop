@@ -22,7 +22,7 @@ const card = css`
   & > contents {
     margin-top: 6px;
     padding: 6px;
-    border-radius: 20px;
+    border-radius: ${theme.radiusMenu};
     border: 1px solid ${theme.cardBorder};
     background-color: ${theme.cardBg};
     color: ${theme.cardFg};
@@ -70,7 +70,7 @@ const mappedBottomCard = css`
 const panel = css`
   & > contents {
     padding: 12px;
-    border-radius: 30px;
+    border-radius: ${theme.radiusPanel};
   }
 `;
 

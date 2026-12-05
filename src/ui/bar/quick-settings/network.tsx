@@ -45,6 +45,43 @@ function wifiSignalIconName(strength: number): string {
 }
 
 /**
+ * The bar's network icon, shared by Wi-Fi and the wired network, or null while NetworkManager
+ * isn't running. A connected network shows first, the wired one ahead of Wi-Fi, then a plugged-in
+ * cable, then Wi-Fi being off or not joined. A VPN routing traffic shows the network under it.
+ */
+export function networkIconName(network: NetworkState): string | null {
+  if (!network.available) {
+    return null;
+  }
+
+  if (network.primary.type === "ethernet" || network.wired?.status === "connected") {
+    return "network-wired-symbolic";
+  }
+
+  if (network.primary.type === "wifi") {
+    return wifiSignalIconName(network.primary.strength);
+  }
+
+  const connectedWifi = network.wifiNetworks.find((wifi) => wifi.connected);
+
+  if (connectedWifi !== undefined) {
+    return wifiSignalIconName(connectedWifi.strength);
+  }
+
+  if (network.wired?.status === "connecting") {
+    return "network-wired-acquiring-symbolic";
+  }
+
+  if (network.wired !== null || !network.wifiAvailable) {
+    return "network-wired-disconnected-symbolic";
+  }
+
+  return network.wifiEnabled
+    ? "network-wireless-offline-symbolic"
+    : "network-wireless-disabled-symbolic";
+}
+
+/**
  * The Wi-Fi quick toggle, with networks in range in its drawer. Picking a new personal network
  * closes the panel with `onClosePanel` and asks for its password. Hidden without a Wi-Fi device.
  */

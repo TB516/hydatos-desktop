@@ -15,7 +15,7 @@ const ICON_SIZE = 16;
 const row = css`
   min-height: 0;
   padding: 9px 12px;
-  border-radius: 12px;
+  border-radius: ${theme.radiusRow};
   font-weight: normal;
 
   &:hover,

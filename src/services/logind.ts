@@ -43,30 +43,31 @@ const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(fu
     return fallbackSessionFromEnv();
   }
 
-  const reply = yield* callDBus(bus, {
-    busName: LOGIND_BUS_NAME,
-    objectPath: LOGIND_USER_PATH,
-    interfaceName: PROPERTIES_INTERFACE,
-    method: "Get",
-    parameters: new GLib.Variant("(ss)", [LOGIND_USER_INTERFACE, "Display"]),
-    replyType: "(v)",
-    timeoutMs: LOGIND_TIMEOUT_MS,
-  });
-  const displayTuple = reply.getChildValue(0).getVariant();
-  const [sessionId] = displayTuple.getChildValue(0).getString();
-  const [objectPath] = displayTuple.getChildValue(1).getString();
+  const { sessionId, objectPath } = yield* callDBus(
+    bus,
+    {
+      busName: LOGIND_BUS_NAME,
+      objectPath: LOGIND_USER_PATH,
+      interfaceName: PROPERTIES_INTERFACE,
+      method: "Get",
+      parameters: new GLib.Variant("(ss)", [LOGIND_USER_INTERFACE, "Display"]),
+      replyType: "(v)",
+      timeoutMs: LOGIND_TIMEOUT_MS,
+    },
+    (reply) => {
+      const display = reply.getChildValue(0).getVariant();
+      const [sessionId] = display.getChildValue(0).getString();
+      const [objectPath] = display.getChildValue(1).getString();
+      return { sessionId, objectPath };
+    },
+  );
 
   if (sessionId.length === 0 || objectPath.length === 0) {
     return null;
   }
 
   return { sessionId, objectPath };
-}).pipe(
-  Effect.orElseSucceed(fallbackSessionFromEnv),
-  // A GTKX binding that throws while reading the reply is a defect.
-  Effect.catchDefect(() => Effect.sync(fallbackSessionFromEnv)),
-  Effect.withSpan("Logind.session"),
-);
+}).pipe(Effect.orElseSucceed(fallbackSessionFromEnv), Effect.withSpan("Logind.session"));
 
 const setBrightness = Effect.fn("Logind.setBrightness")(function* (
   subsystem: string,
@@ -286,30 +287,27 @@ export function watchSleepInhibited(
         return Stream.succeed(false);
       }
 
-      const readBlockInhibited = callDBus(bus, {
-        busName: LOGIND_BUS_NAME,
-        objectPath: LOGIND_MANAGER_PATH,
-        interfaceName: PROPERTIES_INTERFACE,
-        method: "Get",
-        parameters: new GLib.Variant("(ss)", [LOGIND_MANAGER_INTERFACE, "BlockInhibited"]),
-        replyType: "(v)",
-        timeoutMs: LOGIND_TIMEOUT_MS,
-      }).pipe(
-        Effect.map((reply) => {
+      const readBlockInhibited = callDBus(
+        bus,
+        {
+          busName: LOGIND_BUS_NAME,
+          objectPath: LOGIND_MANAGER_PATH,
+          interfaceName: PROPERTIES_INTERFACE,
+          method: "Get",
+          parameters: new GLib.Variant("(ss)", [LOGIND_MANAGER_INTERFACE, "BlockInhibited"]),
+          replyType: "(v)",
+          timeoutMs: LOGIND_TIMEOUT_MS,
+        },
+        (reply) => {
           const value = reply.getChildValue(0).getVariant();
 
           return (
             value.isOfType(new GLib.VariantType("s")) && hasSleepInhibitor(value.getString()[0])
           );
-        }),
+        },
+      ).pipe(
         Effect.catch((error) =>
           Effect.logDebug("Reading logind's inhibitors failed", Cause.fail(error)).pipe(
-            Effect.as(false),
-          ),
-        ),
-        // A GTKX binding that throws while reading the reply is a defect.
-        Effect.catchDefect((defect) =>
-          Effect.logWarning("Reading logind's inhibitors failed", Cause.die(defect)).pipe(
             Effect.as(false),
           ),
         ),

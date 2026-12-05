@@ -126,13 +126,9 @@ const makeNotifications = Effect.fnUntraced(function* (
   const emit = Effect.fnUntraced(function* (signal: string, parameters: GLib.Variant) {
     const bus = yield* connect;
 
-    yield* Effect.sync(() =>
+    yield* Effect.try(() =>
       bus?.emitSignal(null, NOTIFICATIONS_PATH, NOTIFICATIONS_BUS_NAME, signal, parameters),
-    ).pipe(
-      Effect.catchDefect((defect) =>
-        Effect.logWarning(`Sending ${signal} failed`, Cause.die(defect)),
-      ),
-    );
+    ).pipe(Effect.ignore({ log: "Warn", message: `Sending ${signal} failed` }));
   });
 
   // The daemon serves while anything follows the notifications, shared by every follower.

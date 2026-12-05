@@ -41,8 +41,8 @@ const makeKeyboardBacklight = Effect.fnUntraced(function* (
 
   /** Calls one of the backlight's methods that return a brightness, like `GetBrightness`. */
   const readBrightness = (bus: Gio.DBusConnection, method: "GetBrightness" | "GetMaxBrightness") =>
-    callDBus(bus, { ...kbdBacklight, method, replyType: "(i)" }).pipe(
-      Effect.map((reply) => reply.getChildValue(0).getInt32()),
+    callDBus(bus, { ...kbdBacklight, method, replyType: "(i)" }, (reply) =>
+      reply.getChildValue(0).getInt32(),
     );
 
   // UPower only has the object on machines with a keyboard backlight.
@@ -60,12 +60,6 @@ const makeKeyboardBacklight = Effect.fnUntraced(function* (
     }).pipe(
       Effect.catch((error) =>
         Effect.logDebug("The keyboard backlight is unavailable", Cause.fail(error)).pipe(
-          Effect.as(unavailableState),
-        ),
-      ),
-      // A GTKX binding that throws is a defect, which would otherwise end the stream.
-      Effect.catchDefect((defect) =>
-        Effect.logWarning("The keyboard backlight is unavailable", Cause.die(defect)).pipe(
           Effect.as(unavailableState),
         ),
       ),

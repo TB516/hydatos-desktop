@@ -64,23 +64,21 @@ const makePowerProfiles = Effect.fnUntraced(function* (
   const getBus = yield* Effect.cached(connect);
 
   const readState = (bus: Gio.DBusConnection) =>
-    callDBus(bus, {
-      busName: POWER_PROFILES_BUS_NAME,
-      objectPath: POWER_PROFILES_PATH,
-      interfaceName: "org.freedesktop.DBus.Properties",
-      method: "GetAll",
-      parameters: new GLib.Variant("(s)", [POWER_PROFILES_INTERFACE]),
-      replyType: "(a{sv})",
-    }).pipe(
-      Effect.map((reply) => powerProfilesState(reply.getChildValue(0).recursiveUnpack())),
+    callDBus(
+      bus,
+      {
+        busName: POWER_PROFILES_BUS_NAME,
+        objectPath: POWER_PROFILES_PATH,
+        interfaceName: "org.freedesktop.DBus.Properties",
+        method: "GetAll",
+        parameters: new GLib.Variant("(s)", [POWER_PROFILES_INTERFACE]),
+        replyType: "(a{sv})",
+      },
+      (reply) => reply.getChildValue(0).recursiveUnpack(),
+    ).pipe(
+      Effect.map(powerProfilesState),
       Effect.catch((error) =>
         Effect.logWarning("power-profiles-daemon is unavailable", Cause.fail(error)).pipe(
-          Effect.as(unavailableState),
-        ),
-      ),
-      // A GTKX binding that throws is a defect, which would otherwise end the stream.
-      Effect.catchDefect((defect) =>
-        Effect.logWarning("power-profiles-daemon is unavailable", Cause.die(defect)).pipe(
           Effect.as(unavailableState),
         ),
       ),

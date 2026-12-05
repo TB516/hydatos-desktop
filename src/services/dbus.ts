@@ -139,24 +139,38 @@ export const getSessionBus: Effect.Effect<Gio.DBusConnection | null> = Effect.tr
 ).pipe(Effect.orElseSucceed(() => null));
 
 /**
- * Calls a D-Bus method and returns its reply. It never starts a service that isn't running:
- * optional services report themselves unavailable instead of the shell activating them.
+ * Calls a D-Bus method and returns its reply, or what `read` takes from it. It never starts a
+ * service that isn't running: optional services report themselves unavailable instead of the shell
+ * activating them. Reading a reply can throw, from a GTKX binding or a value that isn't there, so
+ * `read` runs as part of the call, and a reply it can't read fails the call like any other.
  */
 export function callDBus(
   bus: Gio.DBusConnection,
   call: DBusCall,
-): Effect.Effect<GLib.Variant, DBusCallFailed> {
+): Effect.Effect<GLib.Variant, DBusCallFailed>;
+export function callDBus<A>(
+  bus: Gio.DBusConnection,
+  call: DBusCall,
+  read: (reply: GLib.Variant) => A,
+): Effect.Effect<A, DBusCallFailed>;
+export function callDBus(
+  bus: Gio.DBusConnection,
+  call: DBusCall,
+  read: (reply: GLib.Variant) => unknown = (reply) => reply,
+): Effect.Effect<unknown, DBusCallFailed> {
   return Effect.tryPromise({
-    try: () =>
-      bus.call(
-        call.busName,
-        call.objectPath,
-        call.interfaceName,
-        call.method,
-        call.parameters ?? null,
-        call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
-        Gio.DBusCallFlags.NO_AUTO_START,
-        call.timeoutMs ?? -1,
+    try: async () =>
+      read(
+        await bus.call(
+          call.busName,
+          call.objectPath,
+          call.interfaceName,
+          call.method,
+          call.parameters ?? null,
+          call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
+          Gio.DBusCallFlags.NO_AUTO_START,
+          call.timeoutMs ?? -1,
+        ),
       ),
     catch: (error) =>
       new DBusCallFailed({ message: error instanceof Error ? error.message : String(error) }),

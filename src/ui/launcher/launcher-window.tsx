@@ -128,24 +128,50 @@ export function LauncherWindow() {
 
 function LauncherSurface(props: { opening: number; visible: boolean; onHidden: () => void }) {
   const close = useAtomSet(closeLauncher);
+  // The window fades in with the roll, but it stays up until the card has rolled shut and then
+  // goes at once: fading it out with the roll would hide the roll, unlike the drawers'.
+  const [shown, setShown] = useState(props.visible);
+
+  if (props.visible && !shown) {
+    setShown(true);
+  }
 
   return (
     <OverlayWindow
       namespace="hydatos-launcher"
-      visible={props.visible}
+      visible={shown}
       onHidden={props.onHidden}
       onClose={() => close()}
       closeOnFocusLoss
-      transitionDuration={ROLL_MS}
+      transitionDuration={props.visible ? ROLL_MS : 0}
     >
-      <LauncherCard key={props.opening} visible={props.visible} onClose={() => close()} />
+      <LauncherCard
+        key={props.opening}
+        visible={props.visible}
+        onClose={() => close()}
+        onRolledShut={() => setShown(false)}
+      />
     </OverlayWindow>
   );
 }
 
-function LauncherCard(props: { visible: boolean; onClose: () => void }) {
+function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledShut: () => void }) {
   // A revealer that's revealed before it maps skips its animation, so the card waits to roll open.
   const [mapped, setMapped] = useState(false);
+  const rollOpen = props.visible && mapped;
+  // Whether the card ever started rolling open. If it never did, closing has no roll to wait for.
+  const [rolled, setRolled] = useState(false);
+
+  if (rollOpen && !rolled) {
+    setRolled(true);
+  }
+
+  useEffect(() => {
+    if (!props.visible && !rolled) {
+      props.onRolledShut();
+    }
+  }, [props.visible, rolled, props.onRolledShut]);
+
   const catalog = AsyncResult.getOrElse(useAtomValue(launcherCatalog), () => null);
   const launch = useAtomSet(launchDesktopApp);
   const [query, setQuery] = useState("");
@@ -299,8 +325,13 @@ function LauncherCard(props: { visible: boolean; onClose: () => void }) {
       </GtkGridLayoutChild>
       <GtkGridLayoutChild row={1} rowSpan={SCREEN_ROWS - 1}>
         <GtkRevealer
-          revealChild={props.visible && mapped}
+          revealChild={rollOpen}
           onMap={() => setMapped(true)}
+          onNotifyChildRevealed={(revealed, revealer) => {
+            if (!revealed && !revealer.getRevealChild()) {
+              props.onRolledShut();
+            }
+          }}
           transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
           transitionDuration={ROLL_MS}
           overflow={Gtk.Overflow.HIDDEN}

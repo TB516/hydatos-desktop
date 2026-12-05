@@ -1,9 +1,9 @@
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import * as GObject from "@gtkx/gi/gobject";
 import * as Gtk from "@gtkx/gi/gtk";
 import { Effect, Queue, Stream } from "effect";
+import { connectScoped } from "./gobject.ts";
 
 /** The user's stylesheet, `~/.config/hydatos-shell/style.css` unless XDG says otherwise. */
 export const userStylesheetPath = GLib.buildFilenamev([
@@ -60,14 +60,11 @@ function fileChanges(file: Gio.File): Stream.Stream<Gio.FileMonitorEvent> {
   return Stream.callback<Gio.FileMonitorEvent>((queue) =>
     Effect.gen(function* () {
       const monitor = file.monitorFile(Gio.FileMonitorFlags.WATCH_MOVES, null);
-      const handlerId = monitor.connect("changed", (_file, _otherFile, event) => {
-        Queue.offerUnsafe(queue, event);
-      });
+      yield* Effect.addFinalizer(() => Effect.sync(() => monitor.cancel()));
 
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => {
-          GObject.signalHandlerDisconnect(monitor, handlerId);
-          monitor.cancel();
+      yield* connectScoped(monitor, () =>
+        monitor.connect("changed", (_file, _otherFile, event) => {
+          Queue.offerUnsafe(queue, event);
         }),
       );
     }),
@@ -78,12 +75,10 @@ function fileChanges(file: Gio.File): Stream.Stream<Gio.FileMonitorEvent> {
 function parsingErrors(provider: Gtk.CssProvider): Stream.Stream<string> {
   return Stream.callback<string>((queue) =>
     Effect.gen(function* () {
-      const handlerId = provider.connect("parsing-error", (section, error) => {
-        Queue.offerUnsafe(queue, `${section.toString()}: ${error.message}`);
-      });
-
-      yield* Effect.addFinalizer(() =>
-        Effect.sync(() => GObject.signalHandlerDisconnect(provider, handlerId)),
+      yield* connectScoped(provider, () =>
+        provider.connect("parsing-error", (section, error) => {
+          Queue.offerUnsafe(queue, `${section.toString()}: ${error.message}`);
+        }),
       );
     }),
   );

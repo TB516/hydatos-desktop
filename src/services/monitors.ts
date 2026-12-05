@@ -1,7 +1,7 @@
 import * as Gdk from "@gtkx/gi/gdk";
 import type * as Gio from "@gtkx/gi/gio";
-import * as GObject from "@gtkx/gi/gobject";
 import { Context, Effect, Layer, Queue, Stream } from "effect";
+import { connectScoped } from "./gobject.ts";
 
 /** The monitors GDK knows about, updated as they are plugged in and unplugged. */
 export class Monitors extends Context.Service<
@@ -26,11 +26,10 @@ export class Monitors extends Context.Service<
           const model = display.getMonitors();
           Queue.offerUnsafe(queue, listMonitors(model));
 
-          const handlerId = model.connect("items-changed", () => {
-            Queue.offerUnsafe(queue, listMonitors(model));
-          });
-          yield* Effect.addFinalizer(() =>
-            Effect.sync(() => GObject.signalHandlerDisconnect(model, handlerId)),
+          yield* connectScoped(model, () =>
+            model.connect("items-changed", () => {
+              Queue.offerUnsafe(queue, listMonitors(model));
+            }),
           );
         }),
       ),

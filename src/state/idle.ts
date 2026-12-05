@@ -84,11 +84,7 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings, l
 
       return brightness
         .restore(dimmed)
-        .pipe(
-          Effect.catchTag("LogindCallFailed", (error) =>
-            Effect.logWarning("Restoring the brightness failed", Cause.fail(error)),
-          ),
-        );
+        .pipe(Effect.ignore({ log: "Warn", message: "Restoring the brightness failed" }));
     },
   );
 
@@ -116,11 +112,7 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings, l
       if (profile.suspendAfter !== null) {
         yield* Effect.sleep(Duration.subtract(profile.suspendAfter, profile.lockAfter ?? idleFor));
         yield* sleepAllowed;
-        yield* logind.suspend.pipe(
-          Effect.catchTag("LogindCallFailed", (error) =>
-            Effect.logWarning("Suspending failed", Cause.fail(error)),
-          ),
-        );
+        yield* logind.suspend.pipe(Effect.ignore({ log: "Warn", message: "Suspending failed" }));
       }
 
       return yield* Effect.never;

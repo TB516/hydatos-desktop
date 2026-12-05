@@ -74,12 +74,10 @@ function fileChanges(file: Gio.File): Stream.Stream<Gio.FileMonitorEvent> {
 /** The provider's parsing errors, with their place in the file. */
 function parsingErrors(provider: Gtk.CssProvider): Stream.Stream<string> {
   return Stream.callback<string>((queue) =>
-    Effect.gen(function* () {
-      yield* connectScoped(provider, () =>
-        provider.connect("parsing-error", (section, error) => {
-          Queue.offerUnsafe(queue, `${section.toString()}: ${error.message}`);
-        }),
-      );
-    }),
+    connectScoped(provider, () =>
+      provider.connect("parsing-error", (section, error) => {
+        Queue.offerUnsafe(queue, `${section.toString()}: ${error.message}`);
+      }),
+    ),
   );
 }

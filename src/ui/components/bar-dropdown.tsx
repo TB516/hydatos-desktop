@@ -33,6 +33,19 @@ const card = css`
 
 // Smooth 160ms glide out from the bar edge (fast start so clicks feel instant, soft settle at the
 // end), without scale blur on text. Removing the class on unmap resets it for the next open.
+/** A clickable row in a bar menu, like a tray menu item or a command. */
+export const menuRow = css`
+  min-height: 0;
+  padding: 9px 12px;
+  border-radius: ${theme.radiusRow};
+  font-weight: normal;
+
+  &:hover,
+  &:focus-visible {
+    background-color: ${theme.rowHoverBg};
+  }
+`;
+
 const mappedCard = css`
   & > contents {
     opacity: 1;

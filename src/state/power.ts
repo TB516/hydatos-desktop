@@ -40,9 +40,9 @@ const callLogind = Effect.fnUntraced(function* (action: PowerAction) {
 });
 
 /**
- * Suspends, restarts or powers off the machine, or logs out, through logind. Failures go to the
- * journal. Kept alive because the confirmation dialog unmounts as soon as it starts this, and an
- * unmounted run would be interrupted before its D-Bus call finishes.
+ * Suspends, restarts or powers off the machine, or logs out, through the `Logind` service.
+ * Failures go to the journal. Kept alive because the confirmation dialog unmounts as soon as it
+ * starts this, and an unmounted run would be interrupted before its D-Bus call finishes.
  */
 export const runPowerAction = shellRuntime
   .fn(

@@ -351,6 +351,17 @@ test("Escape and clicks outside the card close it, and clicks inside it don't", 
   await waitForClosed();
 });
 
+test("Escape closes it once let go, so the window under it never gets the key", async () => {
+  await renderLauncher();
+  await openLauncher();
+
+  await userEvent.keyboard("{Escape>}");
+  expect(screen.getByPlaceholderText(placeholder)).toBeVisible();
+
+  await userEvent.keyboard("{/Escape}");
+  await waitForClosed();
+});
+
 test("each opening starts with an empty search", async () => {
   await renderLauncher();
   const entry = await openLauncher();

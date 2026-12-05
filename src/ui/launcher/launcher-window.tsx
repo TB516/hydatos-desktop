@@ -293,11 +293,6 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
               return true;
             }
 
-            if (keyval === Gdk.KEY_Escape) {
-              props.onClose();
-              return true;
-            }
-
             return false;
           }}
         />,

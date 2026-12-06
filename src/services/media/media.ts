@@ -1,6 +1,5 @@
 import type * as Gdk from "@gtkx/gi/gdk";
 import type * as Gio from "@gtkx/gi/gio";
-import * as GioUnix from "@gtkx/gi/giounix";
 import * as GLib from "@gtkx/gi/glib";
 import { Cause, Clock, Context, Effect, Exit, Layer, Queue, Schema, Scope, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
@@ -12,17 +11,17 @@ import {
   subscribeDBusSignal,
   PROPERTIES_INTERFACE,
 } from "../dbus/client.ts";
+import { readDesktopEntry } from "../desktop-entry.ts";
 import { makeArtLoader } from "./art.ts";
 import {
   decodeProperties,
   isShown,
-  type MediaPlaybackStatus,
-  type MediaPlayer,
   mediaPlayer,
   playerProperties,
   rootProperties,
   sortPlayers,
 } from "./parse.ts";
+import type { MediaPlaybackStatus, MediaPlayer } from "./parse.ts";
 
 export type { MediaPlaybackStatus, MediaPlayer };
 
@@ -348,14 +347,5 @@ function readPlayer(bus: Gio.DBusConnection, busName: string): Effect.Effect<Pla
 
 /** The icon from a player's desktop entry, or null when it isn't installed or has none. */
 function appIcon(desktopEntry: string): Effect.Effect<string | null> {
-  return Effect.try(() => {
-    const icon = GioUnix.DesktopAppInfo.new(`${desktopEntry}.desktop`)?.getIcon()?.toString();
-    return icon === undefined || icon === "" ? null : icon;
-  }).pipe(
-    Effect.catch((error) =>
-      Effect.logDebug("A media player's desktop entry is unreadable", Cause.fail(error)).pipe(
-        Effect.as(null),
-      ),
-    ),
-  );
+  return readDesktopEntry(desktopEntry).pipe(Effect.map((entry) => entry?.icon ?? null));
 }

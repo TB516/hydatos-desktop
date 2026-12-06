@@ -1,31 +1,22 @@
-import * as Gio from "@gtkx/gi/gio";
+import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import * as GObject from "@gtkx/gi/gobject";
 import * as PolkitGi from "@gtkx/gi/polkit";
 import * as PolkitAgent from "@gtkx/gi/polkitagent";
-import {
-  Context,
-  Effect,
-  FiberHandle,
-  FiberSet,
-  Layer,
-  type Scope,
-  Stream,
-  SubscriptionRef,
-} from "effect";
-import { getSystemBus } from "../dbus/client.ts";
-import { type DBusInterfaceSpec, exportDBusObject } from "../dbus/server.ts";
+import { Context, Effect, FiberHandle, FiberSet, Layer, Stream, SubscriptionRef } from "effect";
+import type { Scope } from "effect";
+import { callDBus, getSystemBus, startDBusService } from "../dbus/client.ts";
+import { exportDBusObject } from "../dbus/server.ts";
+import type { DBusInterfaceSpec } from "../dbus/server.ts";
 import { Logind } from "../logind.ts";
 import {
   activePolkitPrompt,
   emptyPolkitQueue,
   enqueuePolkitPrompt,
-  type PolkitIdentityOption,
-  type PolkitPrompt,
-  type PolkitQueueState,
   removePolkitPrompt,
   updatePolkitPrompt,
 } from "./queue.ts";
+import type { PolkitIdentityOption, PolkitPrompt, PolkitQueueState } from "./queue.ts";
 
 const POLKIT_BUS_NAME = "org.freedesktop.PolicyKit1";
 const POLKIT_AUTHORITY_PATH = "/org/freedesktop/PolicyKit1/Authority";
@@ -221,6 +212,14 @@ export class Polkit extends Context.Service<
   );
 }
 
+/** polkit's authority, which the shell registers its agent with. */
+const polkitAuthority = {
+  busName: POLKIT_BUS_NAME,
+  objectPath: POLKIT_AUTHORITY_PATH,
+  interfaceName: POLKIT_AUTHORITY_INTERFACE,
+  timeoutMs: 5000,
+} as const;
+
 const registerPolkitAgent = Effect.fn("Polkit.registerAgent")(function* (
   bus: Gio.DBusConnection,
   sessionId: string,
@@ -229,22 +228,21 @@ const registerPolkitAgent = Effect.fn("Polkit.registerAgent")(function* (
   const subject = makeUnixSessionSubject(sessionId);
 
   return yield* Effect.acquireRelease(
-    Effect.tryPromise(() =>
-      bus.call(
-        POLKIT_BUS_NAME,
-        POLKIT_AUTHORITY_PATH,
-        POLKIT_AUTHORITY_INTERFACE,
-        "RegisterAuthenticationAgent",
-        GLib.Variant.newTuple([
-          subject,
-          GLib.Variant.newString(locale),
-          GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
-        ]),
-        null,
-        Gio.DBusCallFlags.NONE,
-        5_000,
+    // The bus starts polkitd on demand, and the agent can only register with it running. A
+    // polkitd started some other way registers the agent all the same.
+    startDBusService(bus, POLKIT_BUS_NAME).pipe(
+      Effect.ignore,
+      Effect.andThen(
+        callDBus(bus, {
+          ...polkitAuthority,
+          method: "RegisterAuthenticationAgent",
+          parameters: GLib.Variant.newTuple([
+            subject,
+            GLib.Variant.newString(locale),
+            GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
+          ]),
+        }),
       ),
-    ).pipe(
       Effect.as(true),
       Effect.catch((error) =>
         Effect.logDebug(
@@ -258,21 +256,14 @@ const registerPolkitAgent = Effect.fn("Polkit.registerAgent")(function* (
         return Effect.void;
       }
 
-      return Effect.tryPromise(() =>
-        bus.call(
-          POLKIT_BUS_NAME,
-          POLKIT_AUTHORITY_PATH,
-          POLKIT_AUTHORITY_INTERFACE,
-          "UnregisterAuthenticationAgent",
-          GLib.Variant.newTuple([
-            makeUnixSessionSubject(sessionId),
-            GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
-          ]),
-          null,
-          Gio.DBusCallFlags.NONE,
-          5_000,
-        ),
-      ).pipe(Effect.ignore);
+      return callDBus(bus, {
+        ...polkitAuthority,
+        method: "UnregisterAuthenticationAgent",
+        parameters: GLib.Variant.newTuple([
+          makeUnixSessionSubject(sessionId),
+          GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
+        ]),
+      }).pipe(Effect.ignore);
     },
   );
 });

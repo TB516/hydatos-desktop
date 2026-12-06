@@ -1,6 +1,7 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, Effect, Layer, Schema } from "effect";
+import { callDBus, getSessionBus } from "./dbus/client.ts";
 
 const SHELL_APP_ID = "io.github.TB516.HydatosShell";
 const SHELL_OBJECT_PATH = "/io/github/TB516/HydatosShell";
@@ -57,31 +58,26 @@ export class ShellActions extends Context.Service<
     ShellActions,
     ShellActions.of({
       invoke: Effect.fn("ShellActions.invoke")(function* (name: ShellActionName) {
-        yield* Effect.tryPromise({
-          try: async () => {
-            const bus = Gio.busGetSync(Gio.BusType.SESSION, null);
-            const parameters = GLib.Variant.newTuple([
-              GLib.Variant.newString(name),
-              GLib.Variant.newArray(new GLib.VariantType("v"), []),
-              GLib.Variant.newArray(new GLib.VariantType("{sv}"), []),
-            ]);
+        const bus = yield* getSessionBus;
 
-            await bus.call(
-              SHELL_APP_ID,
-              SHELL_OBJECT_PATH,
-              GTK_ACTIONS_INTERFACE,
-              "Activate",
-              parameters,
-              null,
-              Gio.DBusCallFlags.NO_AUTO_START,
-              5_000,
-            );
-          },
-          catch: (error) =>
-            new ShellActionError({
-              message: error instanceof Error ? error.message : String(error),
-            }),
-        });
+        if (bus === null) {
+          return yield* new ShellActionError({
+            message: "No session bus to reach the shell through",
+          });
+        }
+
+        yield* callDBus(bus, {
+          busName: SHELL_APP_ID,
+          objectPath: SHELL_OBJECT_PATH,
+          interfaceName: GTK_ACTIONS_INTERFACE,
+          method: "Activate",
+          parameters: GLib.Variant.newTuple([
+            GLib.Variant.newString(name),
+            GLib.Variant.newArray(new GLib.VariantType("v"), []),
+            GLib.Variant.newArray(new GLib.VariantType("{sv}"), []),
+          ]),
+          timeoutMs: 5000,
+        }).pipe(Effect.mapError((error) => new ShellActionError({ message: error.message })));
       }),
     }),
   );

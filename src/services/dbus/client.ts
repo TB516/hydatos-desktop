@@ -1,6 +1,7 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Effect, Option, Schema, type Scope } from "effect";
+import { Effect, Option, Schema } from "effect";
+import type { Scope } from "effect";
 
 const DBUS_BUS_NAME = "org.freedesktop.DBus";
 
@@ -52,21 +53,34 @@ export type DBusCall = {
   readonly timeoutMs?: number;
 };
 
+/** GIO couldn't connect to a bus. */
+class BusUnavailable extends Schema.TaggedError<
+  BusUnavailable,
+  { readonly brand: unique symbol }
+>()("BusUnavailable", {
+  cause: Schema.Defect(),
+}) {}
+
+function connectBus(type: Gio.BusType): Effect.Effect<Gio.DBusConnection | null> {
+  return Effect.try({
+    // oxlint-disable-next-line no-restricted-properties -- the one place the shell connects to a bus
+    try: () => Gio.busGetSync(type, null),
+    catch: (cause) => new BusUnavailable({ cause }),
+  }).pipe(Effect.orElseSucceed(() => null));
+}
+
 /** Connects to the system D-Bus, returning null when the system bus is unavailable. */
-export const getSystemBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
-  Gio.busGetSync(Gio.BusType.SYSTEM, null),
-).pipe(Effect.orElseSucceed(() => null));
+export const getSystemBus = connectBus(Gio.BusType.SYSTEM);
 
 /** Connects to the session D-Bus, returning null when the session bus is unavailable. */
-export const getSessionBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
-  Gio.busGetSync(Gio.BusType.SESSION, null),
-).pipe(Effect.orElseSucceed(() => null));
+export const getSessionBus = connectBus(Gio.BusType.SESSION);
 
 /**
  * Calls a D-Bus method and returns its reply, or what `read` takes from it. It never starts a
  * service that isn't running: optional services report themselves unavailable instead of the shell
- * activating them. Reading a reply can throw, from a GTKX binding or a value that isn't there, so
- * `read` runs as part of the call, and a reply it can't read fails the call like any other.
+ * activating them, and a service the shell needs is started with `startDBusService`. Reading a reply can throw, from a
+ * GTKX binding or a value that isn't there, so `read` runs as part of the call, and a reply it
+ * can't read fails the call like any other.
  */
 export function callDBus(
   bus: Gio.DBusConnection,
@@ -80,6 +94,7 @@ export function callDBus<A>(
 export function callDBus(
   bus: Gio.DBusConnection,
   call: DBusCall,
+  // oxlint-disable-next-line quality/no-unknown-returns -- the overloads above give callers the reply's real type
   read: (reply: GLib.Variant) => unknown = (reply) => reply,
 ): Effect.Effect<unknown, DBusCallFailed> {
   return Effect.tryPromise({
@@ -99,6 +114,24 @@ export function callDBus(
     catch: (error) =>
       new DBusCallFailed({ message: error instanceof Error ? error.message : String(error) }),
   });
+}
+
+/**
+ * Asks the bus to start `name` if it isn't running, and waits until it is. Only for a service the
+ * shell needs that the bus starts on demand, like polkitd.
+ */
+export function startDBusService(
+  bus: Gio.DBusConnection,
+  name: string,
+): Effect.Effect<void, DBusCallFailed> {
+  return callDBus(bus, {
+    busName: DBUS_BUS_NAME,
+    objectPath: "/org/freedesktop/DBus",
+    interfaceName: DBUS_BUS_NAME,
+    method: "StartServiceByName",
+    parameters: GLib.Variant.newTuple([GLib.Variant.newString(name), GLib.Variant.newUint32(0)]),
+    replyType: "(u)",
+  }).pipe(Effect.asVoid);
 }
 
 /** Sets one property through `org.freedesktop.DBus.Properties.Set`. */

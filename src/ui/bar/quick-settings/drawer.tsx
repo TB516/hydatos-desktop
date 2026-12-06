@@ -12,7 +12,7 @@ import { theme } from "../../theme.ts";
 // sliver. Its gap above closes with it, so a closed drawer takes no room.
 const card = css`
   margin-top: 12px;
-  border-radius: 24px;
+  border-radius: ${theme.radiusDrawer};
   background-color: alpha(${theme.cardFg}, 0.08);
   transition:
     margin-top 220ms ease-out,
@@ -62,7 +62,7 @@ const title = css`
 export const drawerItem = css`
   min-height: 0;
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: ${theme.radiusRow};
   font-weight: normal;
 `;
 

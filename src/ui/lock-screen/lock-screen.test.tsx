@@ -185,17 +185,19 @@ test("wakes on the first key without a click, leaving the password empty, and ag
   expect(await screen.findByPlaceholderText("Password")).toHaveValue("");
 });
 
-test("a shortcut leaves the shield up", async () => {
+test("a shortcut, a bare modifier or Escape leaves the shield up, and an arrow key wakes it", async () => {
   await renderLockScreen(<LockScreenContent />, { authenticate: () => Effect.succeed(false) });
   await screen.findByText(shieldHint);
 
   await userEvent.keyboard("{Control>}c{/Control}");
+  await userEvent.keyboard("{Shift>}{/Shift}");
+  await userEvent.keyboard("{Escape}");
 
   expect(screen.getByText(shieldHint)).toBeVisible();
   expect(screen.queryByPlaceholderText("Password")).toBeNull();
 
-  // Proves the shield actually had keyboard focus while ignoring the shortcut above.
-  await userEvent.keyboard("a");
+  // Proves the shield actually had keyboard focus while ignoring the keys above.
+  await userEvent.keyboard("{ArrowRight}");
   expect(await screen.findByPlaceholderText("Password")).toHaveValue("");
 });
 

@@ -33,9 +33,9 @@ const FALLBACK_ICON = "preferences-system-notifications-symbolic";
 
 // The card's edge, which clips what's inside it to its rounded corners, like the expiry bar.
 const card = css`
-  border-radius: 18px;
+  border-radius: ${theme.radiusCard};
   border: 1px solid transparent;
-  transition: background-color 150ms;
+  transition: background-image 150ms;
 `;
 
 // A banner floats on its own, so it gets the menus' card and a shadow.
@@ -51,9 +51,10 @@ const listedCard = css`
   background-color: alpha(${theme.cardFg}, 0.08);
 `;
 
+// A tint over the card's own background, so a banner stays opaque under the pointer.
 const clickableCard = css`
   &:hover {
-    background-color: alpha(${theme.cardFg}, 0.14);
+    background-image: image(alpha(${theme.cardFg}, 0.06));
   }
 `;
 
@@ -98,7 +99,7 @@ const dismissButton = css`
 `;
 
 const image = css`
-  border-radius: 8px;
+  border-radius: ${theme.radiusImage};
 `;
 
 const summaryLabel = css`

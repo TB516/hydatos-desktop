@@ -36,7 +36,7 @@ const backdrop = css`
 
 const card = css`
   padding: 24px;
-  border-radius: 18px;
+  border-radius: ${theme.radiusCard};
   border: 1px solid ${theme.cardBorder};
   background-color: ${theme.cardBg};
   color: ${theme.cardFg};
@@ -57,7 +57,7 @@ const body = css`
 // GNOME's end-session buttons are both neutral, with no destructive red.
 const dialogButton = css`
   min-height: 40px;
-  border-radius: 999px;
+  border-radius: ${theme.radiusRow};
   background-color: alpha(${theme.cardFg}, 0.1);
   color: ${theme.cardFg};
   font-weight: bold;

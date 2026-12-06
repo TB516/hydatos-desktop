@@ -1,8 +1,9 @@
 import { injectGlobal } from "@gtkx/css";
 
-// The shell's colors as CSS variables, defaulting to GNOME Shell's dark palette. The user
-// stylesheet can set any of them on `:root`. The accent comes from Adwaita's
-// `--accent-bg-color`, which follows the system accent.
+// The shell's colors and corner radii as CSS variables, the colors defaulting to GNOME Shell's
+// dark palette. The user stylesheet can set any of them on `:root`. The accent comes from
+// Adwaita's `--accent-bg-color`, which follows the system accent. Pills stay fully round, at
+// 999px, rather than taking a radius from here.
 injectGlobal(`
   :root {
     --hydatos-bar-bg: #000000;
@@ -15,10 +16,16 @@ injectGlobal(`
     --hydatos-lock-bg: #141418;
     --hydatos-error-fg: #ff7b63;
     --hydatos-privacy-bg: #e66100;
+    --hydatos-radius-panel: 30px;
+    --hydatos-radius-drawer: 24px;
+    --hydatos-radius-menu: 20px;
+    --hydatos-radius-card: 18px;
+    --hydatos-radius-row: 12px;
+    --hydatos-radius-image: 8px;
   }
 `);
 
-/** The shell's theme colors, for use in its styles. */
+/** The shell's theme colors and corner radii, for use in its styles. */
 export const theme = {
   barBg: "var(--hydatos-bar-bg)",
   barFg: "var(--hydatos-bar-fg)",
@@ -30,4 +37,16 @@ export const theme = {
   lockBg: "var(--hydatos-lock-bg)",
   errorFg: "var(--hydatos-error-fg)",
   privacyBg: "var(--hydatos-privacy-bg)",
+  /** Big panels: the launcher, Quick Settings and the clock panel. */
+  radiusPanel: "var(--hydatos-radius-panel)",
+  /** Quick Settings' drawers. */
+  radiusDrawer: "var(--hydatos-radius-drawer)",
+  /** The bar's menus. */
+  radiusMenu: "var(--hydatos-radius-menu)",
+  /** Cards: notifications, the media card and dialogs. */
+  radiusCard: "var(--hydatos-radius-card)",
+  /** Rows, buttons and entries inside menus, panels and dialogs. */
+  radiusRow: "var(--hydatos-radius-row)",
+  /** Pictures, like album art and notification images. */
+  radiusImage: "var(--hydatos-radius-image)",
 } as const;

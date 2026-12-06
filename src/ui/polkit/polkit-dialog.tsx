@@ -29,7 +29,7 @@ const backdrop = css`
 
 const card = css`
   padding: 24px;
-  border-radius: 20px;
+  border-radius: ${theme.radiusCard};
   border: 1px solid ${theme.cardBorder};
   background-color: ${theme.cardBg};
   color: ${theme.cardFg};
@@ -53,7 +53,7 @@ const usernameLabel = css`
 const identityDropdown = css`
   & > button {
     min-height: 36px;
-    border-radius: 12px;
+    border-radius: ${theme.radiusRow};
     background-color: alpha(${theme.cardFg}, 0.08);
   }
 
@@ -65,7 +65,7 @@ const identityDropdown = css`
 const passwordEntry = css`
   min-height: 38px;
   padding: 0 6px;
-  border-radius: 12px;
+  border-radius: ${theme.radiusRow};
   border: 1px solid ${theme.cardBorder};
   background-color: alpha(${theme.cardFg}, 0.08);
   color: ${theme.cardFg};
@@ -82,7 +82,7 @@ const errorLabel = css`
 
 const dialogButton = css`
   min-height: 38px;
-  border-radius: 12px;
+  border-radius: ${theme.radiusRow};
   font-weight: bold;
 `;
 

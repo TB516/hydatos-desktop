@@ -118,6 +118,34 @@ const shortcutModifiers =
   Gdk.ModifierType.SUPER_MASK |
   Gdk.ModifierType.META_MASK;
 
+// Keys that leave the shield up on their own: Escape, and the volume, brightness and media keys,
+// which only change the volume, brightness or playback. Bare modifiers are `isModifierKey`.
+const nonWakingKeys = new Set<number>([
+  Gdk.KEY_Escape,
+  Gdk.KEY_AudioLowerVolume,
+  Gdk.KEY_AudioRaiseVolume,
+  Gdk.KEY_AudioMute,
+  Gdk.KEY_AudioMicMute,
+  Gdk.KEY_AudioPlay,
+  Gdk.KEY_AudioPause,
+  Gdk.KEY_AudioStop,
+  Gdk.KEY_AudioPrev,
+  Gdk.KEY_AudioNext,
+  Gdk.KEY_AudioRewind,
+  Gdk.KEY_AudioForward,
+  Gdk.KEY_AudioMedia,
+  Gdk.KEY_AudioRecord,
+  Gdk.KEY_AudioRandomPlay,
+  Gdk.KEY_AudioRepeat,
+  Gdk.KEY_AudioCycleTrack,
+  Gdk.KEY_MonBrightnessUp,
+  Gdk.KEY_MonBrightnessDown,
+  Gdk.KEY_MonBrightnessCycle,
+  Gdk.KEY_KbdBrightnessUp,
+  Gdk.KEY_KbdBrightnessDown,
+  Gdk.KEY_KbdLightOnOff,
+]);
+
 /** Wayland session-lock overlay across every monitor, with GNOME's shield → unlock flow. */
 export function LockScreen() {
   useAtomMount(logindLockWatcher);
@@ -279,13 +307,13 @@ export function LockScreenContent() {
               return false;
             }
 
-            // The key only wakes the shield, so the prompt opens empty. Space is printable.
-            if (isPrintable(keyval) || keyval === Gdk.KEY_Return || keyval === Gdk.KEY_KP_Enter) {
-              revealUnlock();
-              return true;
+            if (isModifierKey(keyval) || nonWakingKeys.has(keyval)) {
+              return false;
             }
 
-            return false;
+            // The key only wakes the shield, so the prompt opens empty.
+            revealUnlock();
+            return true;
           }}
         />,
         <GtkGestureClick
@@ -457,9 +485,17 @@ function formatLockClock(timeResult: AsyncResult.AsyncResult<DateTime.Zoned, unk
   };
 }
 
-function isPrintable(keyval: number): boolean {
-  const codePoint = Gdk.keyvalToUnicode(keyval);
-
-  // Exclude control characters (0x00–0x1F, 0x7F) and non-printable keys (0).
-  return codePoint >= 0x20 && codePoint !== 0x7f;
+/**
+ * Whether `keyval` is a modifier or lock key on its own: Shift, Ctrl, Caps Lock, Alt, Super and
+ * the rest of X11's modifier block, AltGr and the other ISO level and group shifts, Num Lock and
+ * Scroll Lock.
+ */
+function isModifierKey(keyval: number): boolean {
+  return (
+    (keyval >= Gdk.KEY_Shift_L && keyval <= Gdk.KEY_Hyper_R) ||
+    (keyval >= Gdk.KEY_ISO_Lock && keyval <= Gdk.KEY_ISO_Level5_Lock) ||
+    keyval === Gdk.KEY_Mode_switch ||
+    keyval === Gdk.KEY_Num_Lock ||
+    keyval === Gdk.KEY_Scroll_Lock
+  );
 }

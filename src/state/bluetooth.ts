@@ -1,32 +1,22 @@
-import { Cause, Effect, Stream } from "effect";
-import {
-  Bluetooth,
-  type BluetoothCallFailed,
-  type BluetoothDevice,
-  type BluetoothState,
-} from "../services/bluetooth.ts";
+import { Effect, Stream } from "effect";
+import { Bluetooth, type BluetoothDevice, type BluetoothState } from "../services/bluetooth.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { BluetoothDevice, BluetoothState };
+
+/** Sends a failed control to the journal, as the controls show nothing of their own. */
+const logFailure = { log: "Error", message: "Changing Bluetooth failed" } as const;
 
 /** The Bluetooth adapter and its paired devices, updated as they change. */
 export const bluetoothState = shellRuntime.atom(
   Stream.unwrap(Bluetooth.useSync((bluetooth) => bluetooth.changes)),
 );
 
-function logFailure(control: Effect.Effect<void, BluetoothCallFailed>) {
-  return control.pipe(
-    Effect.catchTag("BluetoothCallFailed", (error) =>
-      Effect.logError("Changing Bluetooth failed", Cause.fail(error)),
-    ),
-  );
-}
-
 /** Turns the Bluetooth adapter on or off. Failures go to the journal. */
 export const setBluetoothPowered = shellRuntime.fn(
   Effect.fn("setBluetoothPowered")(function* (powered: boolean) {
     const bluetooth = yield* Bluetooth;
-    yield* logFailure(bluetooth.setPowered(powered));
+    yield* bluetooth.setPowered(powered).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -40,7 +30,9 @@ export const setBluetoothDeviceConnected = shellRuntime.fn(
     readonly connected: boolean;
   }) {
     const bluetooth = yield* Bluetooth;
-    yield* logFailure(bluetooth.setDeviceConnected(input.path, input.connected));
+    yield* bluetooth
+      .setDeviceConnected(input.path, input.connected)
+      .pipe(Effect.ignore(logFailure));
   }),
   { concurrent: true },
 );

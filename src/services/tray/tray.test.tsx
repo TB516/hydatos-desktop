@@ -10,7 +10,7 @@ import {
   fakeExternalWatcher,
   fakeTrayApp,
 } from "../../../tests/fixtures/tray.ts";
-import { callDBus } from "../dbus.ts";
+import { callDBus } from "../dbus/client.ts";
 import { Tray, type TrayItem, type TrayMenuItem } from "./tray.ts";
 
 const pixmap = { width: 2, height: 1, bytes: new Uint8Array([255, 0, 0, 255, 255, 255, 0, 0]) };

@@ -3,7 +3,7 @@ import { Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Monitors } from "../services/monitors.ts";
-import type { BarMonitors } from "../services/settings/schema.ts";
+import type { BarMonitors } from "../services/settings/resolve.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";
 

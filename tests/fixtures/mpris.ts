@@ -5,7 +5,7 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect, Queue } from "effect";
-import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus.ts";
+import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus/server.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 
 const MPRIS_PATH = "/org/mpris/MediaPlayer2";

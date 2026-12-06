@@ -91,23 +91,35 @@ const WP_INIT_FLAGS = Wp.InitFlags.PIPEWIRE | Wp.InitFlags.SPA_TYPES;
 /** The cubic value of `mixer-api`'s `scale` property, the scale `wpctl` and pavucontrol use. */
 const CUBIC_VOLUME_SCALE = 1;
 
+/** Runs WirePlumber calls, which GTKX throws from when one fails, as a failed connection. */
+function wireplumber<A>(run: () => A) {
+  return Effect.try({
+    try: run,
+    catch: (error) =>
+      new PipewireUnavailable({ message: error instanceof Error ? error.message : String(error) }),
+  });
+}
+
 export const connect = Effect.fnUntraced(function* (remote: string | null) {
-  Wp.init(WP_INIT_FLAGS);
+  const properties = yield* wireplumber(() => {
+    Wp.init(WP_INIT_FLAGS);
+    const properties = Wp.Properties.newEmpty();
 
-  const properties = Wp.Properties.newEmpty();
+    if (remote !== null) {
+      properties.set("remote.name", remote);
+    }
 
-  if (remote !== null) {
-    properties.set("remote.name", remote);
-  }
+    return properties;
+  });
 
   // Effect resumes a waiting fiber right inside the signal that woke it, so closing can start
   // inside a plugin's signal. Yielding first lets the signal finish before the plugin is freed.
   const core = yield* Effect.acquireRelease(
-    Effect.sync(() => Wp.Core.new(null, null, properties)),
+    wireplumber(() => Wp.Core.new(null, null, properties)),
     (core) => Effect.yieldNow.pipe(Effect.andThen(Effect.sync(() => core.disconnect()))),
   );
 
-  if (!core.connect()) {
+  if (!(yield* wireplumber(() => core.connect()))) {
     return yield* new PipewireUnavailable({ message: "Couldn't connect to PipeWire" });
   }
 
@@ -118,24 +130,27 @@ export const connect = Effect.fnUntraced(function* (remote: string | null) {
     "default-nodes-api",
   );
 
-  const scale = new GObject.Value();
-  scale.init(typeFromName("WpMixerApiVolumeScale"));
-  scale.setEnum(CUBIC_VOLUME_SCALE);
-  mixer.setProperty("scale", scale);
+  const objects = yield* wireplumber(() => {
+    const scale = new GObject.Value();
+    scale.init(typeFromName("WpMixerApiVolumeScale"));
+    scale.setEnum(CUBIC_VOLUME_SCALE);
+    mixer.setProperty("scale", scale);
 
-  const objects = Wp.ObjectManager.new();
-  objects.addInterestFull(Wp.ObjectInterest.newType(Wp.Node));
-  objects.addInterestFull(Wp.ObjectInterest.newType(Wp.Link));
-  // Properties, node states and link ends all come with the objects' info.
-  objects.requestObjectFeatures(Wp.Node, Wp.ProxyFeatures.PIPEWIRE_OBJECT_FEATURES_MINIMAL);
-  objects.requestObjectFeatures(Wp.Link, Wp.ProxyFeatures.PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+    const objects = Wp.ObjectManager.new();
+    objects.addInterestFull(Wp.ObjectInterest.newType(Wp.Node));
+    objects.addInterestFull(Wp.ObjectInterest.newType(Wp.Link));
+    // Properties, node states and link ends all come with the objects' info.
+    objects.requestObjectFeatures(Wp.Node, Wp.ProxyFeatures.PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+    objects.requestObjectFeatures(Wp.Link, Wp.ProxyFeatures.PIPEWIRE_OBJECT_FEATURES_MINIMAL);
+    return objects;
+  });
 
   yield* Effect.gen(function* () {
     const installed = yield* Deferred.make<void>();
     yield* connectScoped(objects, () =>
       objects.connect("installed", () => Deferred.doneUnsafe(installed, Effect.void)),
     );
-    core.installObjectManager(objects);
+    yield* wireplumber(() => core.installObjectManager(objects));
     yield* Deferred.await(installed);
   }).pipe(Effect.scoped);
 
@@ -144,7 +159,7 @@ export const connect = Effect.fnUntraced(function* (remote: string | null) {
 
 const loadPlugin = Effect.fnUntraced(function* (core: Wp.Core, module: string, name: string) {
   yield* Effect.tryPromise(() => core.loadComponent(module, "module", null, name));
-  const plugin = Wp.Plugin.find(core, name);
+  const plugin = yield* wireplumber(() => Wp.Plugin.find(core, name));
 
   if (plugin === null) {
     return yield* new PipewireUnavailable({ message: `WirePlumber has no ${name} plugin` });

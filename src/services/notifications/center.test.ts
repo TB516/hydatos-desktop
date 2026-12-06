@@ -1,14 +1,14 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
-import { watchStates } from "../../tests/fixtures/streams.ts";
-import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
+import { watchStates } from "../../../tests/fixtures/streams.ts";
+import { DoNotDisturb } from "./do-not-disturb.ts";
+import { type Notification, type NotificationEvent, Notifications } from "./notifications.ts";
 import {
-  type Notification,
-  type NotificationEvent,
-  Notifications,
-} from "../services/notifications/notifications.ts";
-import { makeNotificationCenter, type NotificationCenterState } from "./notifications.ts";
+  makeNotificationCenter,
+  NotificationCenter,
+  type NotificationCenterState,
+} from "./center.ts";
 
 /**
  * Starts the notification center for the test's scope, with Do Not Disturb starting as `dnd`.
@@ -251,4 +251,47 @@ it.effect(
       expect(listedIds(closed)).toEqual([3]);
       expect(told).toEqual(["action 1 default", "closed 1 dismissed", "action 2 mute"]);
     }),
+);
+
+it.effect("runs the center, and with it the daemon, only while something follows its state", () =>
+  Effect.gen(function* () {
+    // The daemon serves while its events are followed, so this counts the followers.
+    let following = 0;
+    const events = Stream.unwrap(
+      Effect.acquireRelease(
+        Effect.sync(() => following++),
+        () => Effect.sync(() => following--),
+      ).pipe(Effect.as(Stream.never)),
+    );
+    const daemon = Layer.succeed(
+      Notifications,
+      Notifications.of({
+        events,
+        close: () => Effect.void,
+        invokeAction: () => Effect.void,
+        send: () => Effect.void,
+      }),
+    );
+    const doNotDisturb = Layer.succeed(
+      DoNotDisturb,
+      DoNotDisturb.of({ changes: Stream.make(false), setEnabled: () => Effect.void }),
+    );
+
+    yield* Effect.gen(function* () {
+      const center = yield* NotificationCenter;
+      expect(following).toBe(0);
+
+      const watching = yield* Scope.make();
+      const nextState = yield* watchStates(center.state).pipe(Scope.provide(watching));
+      yield* nextState(() => true);
+      expect(following).toBe(1);
+
+      yield* Scope.close(watching, Exit.void);
+      expect(following).toBe(0);
+    }).pipe(
+      Effect.provide(
+        NotificationCenter.layer.pipe(Layer.provide(Layer.merge(daemon, doNotDisturb))),
+      ),
+    );
+  }).pipe(Effect.scoped),
 );

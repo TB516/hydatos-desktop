@@ -8,7 +8,7 @@ import {
   propertiesChanged,
   setDBusProperty,
   subscribeDBusSignal,
-} from "./dbus.ts";
+} from "./dbus/client.ts";
 
 const BLUEZ_BUS_NAME = "org.bluez";
 const OBJECT_MANAGER_INTERFACE = "org.freedesktop.DBus.ObjectManager";
@@ -91,28 +91,23 @@ const makeBluetooth = Effect.fnUntraced(function* (
 
   /** The unpacked reply of BlueZ's `GetManagedObjects`, or a failure when BlueZ isn't running. */
   const getManagedObjects = (bus: Gio.DBusConnection) =>
-    callDBus(bus, {
-      busName: BLUEZ_BUS_NAME,
-      objectPath: "/",
-      interfaceName: OBJECT_MANAGER_INTERFACE,
-      method: "GetManagedObjects",
-      replyType: "(a{oa{sa{sv}}})",
-    }).pipe(
-      Effect.map((reply) => reply.getChildValue(0).recursiveUnpack()),
-      Effect.mapError((error) => new BluetoothCallFailed({ message: error.message })),
-    );
+    callDBus(
+      bus,
+      {
+        busName: BLUEZ_BUS_NAME,
+        objectPath: "/",
+        interfaceName: OBJECT_MANAGER_INTERFACE,
+        method: "GetManagedObjects",
+        replyType: "(a{oa{sa{sv}}})",
+      },
+      (reply) => reply.getChildValue(0).recursiveUnpack(),
+    ).pipe(Effect.mapError((error) => new BluetoothCallFailed({ message: error.message })));
 
   const readState = (bus: Gio.DBusConnection) =>
     getManagedObjects(bus).pipe(
       Effect.map(bluetoothState),
       Effect.catch((error) =>
         Effect.logWarning("BlueZ is unavailable", Cause.fail(error)).pipe(
-          Effect.as(unavailableState),
-        ),
-      ),
-      // A GTKX binding that throws is a defect, which would otherwise end the stream.
-      Effect.catchDefect((defect) =>
-        Effect.logWarning("BlueZ is unavailable", Cause.die(defect)).pipe(
           Effect.as(unavailableState),
         ),
       ),

@@ -154,7 +154,7 @@ export function readNotification(call: NotifyCall): Effect.Effect<Notification> 
 function readDesktopEntry(
   desktopEntry: string,
 ): Effect.Effect<{ readonly name: string; readonly icon: string } | null> {
-  return Effect.sync(() => {
+  return Effect.try(() => {
     const appInfo = GioUnix.DesktopAppInfo.new(`${desktopEntry}.desktop`);
 
     if (appInfo === null) {
@@ -163,9 +163,8 @@ function readDesktopEntry(
 
     return { name: appInfo.getName(), icon: appInfo.getIcon()?.toString() ?? "" };
   }).pipe(
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logDebug("A notification's desktop entry is unreadable", Cause.die(defect)).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("A notification's desktop entry is unreadable", Cause.fail(error)).pipe(
         Effect.as(null),
       ),
     ),

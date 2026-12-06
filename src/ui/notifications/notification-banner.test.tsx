@@ -7,6 +7,7 @@ import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import assert from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "vitest";
+import { NotificationCenter } from "../../services/notifications/center.ts";
 import { DoNotDisturb } from "../../services/notifications/do-not-disturb.ts";
 import {
   type Notification,
@@ -28,19 +29,24 @@ async function renderBanner(
   const dnd = Effect.runSync(SubscriptionRef.make(false));
   const told: Array<string> = [];
 
-  const services = Layer.mergeAll(
-    Layer.succeed(
-      DoNotDisturb,
-      DoNotDisturb.of({ changes: SubscriptionRef.changes(dnd), setEnabled: () => Effect.void }),
-    ),
-    Layer.succeed(
-      Notifications,
-      Notifications.of({
-        events: Stream.fromQueue(events),
-        close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
-        invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
-        send: () => Effect.void,
-      }),
+  // The real notification center, over a stand-in daemon.
+  const services = NotificationCenter.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(
+          DoNotDisturb,
+          DoNotDisturb.of({ changes: SubscriptionRef.changes(dnd), setEnabled: () => Effect.void }),
+        ),
+        Layer.succeed(
+          Notifications,
+          Notifications.of({
+            events: Stream.fromQueue(events),
+            close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
+            invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
+            send: () => Effect.void,
+          }),
+        ),
+      ),
     ),
   );
 

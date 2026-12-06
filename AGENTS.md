@@ -1,0 +1,45 @@
+# Hydatos Desktop
+
+Desktop shell (`hydatos-shell`) for Hydatos: TypeScript on Node 26, GTKX 2.0 (React + GTK4/libadwaita/gtk4-layer-shell), Effect 4, `@effect/atom-react`, and a small Rust PAM helper in `native/hydatos-shell-pam/`.
+
+Read [docs/design.md](docs/design.md) for user-facing behavior and scope, [docs/development.md](docs/development.md) for platform/GTKX gotchas and testing details, and `node_modules/effect/AGENTS.md` before writing Effect code.
+
+## Commands
+
+Tools come from `mise` (keep `mise.lock` committed). Versions in `package.json` stay pinned exactly.
+
+- `pnpm check` — codegen, type-aware oxlint (Cloudflare + Effect rules + TypeScript errors), `oxfmt --check`, and Rust `cargo fmt --check` + `clippy -D warnings`. Run after every change.
+- `pnpm fix` — auto-fix lint and format (TS + Rust).
+- `pnpm test` — build pinned test sway + PAM helper if needed, then run Vitest (`logic` + `ui`).
+- `pnpm build` — bundle to `dist/`, build PAM helper, and generate `dist/settings.schema.json`.
+- `pnpm dev --headless` — run the shell on a private headless display (`pnpm dev` attaches to your live desktop session).
+
+## Architecture
+
+One-way dependencies: `src/ui/` → `src/state/` → `src/services/`. Import files directly; no barrel `index.ts` files.
+
+- **`src/services/`** — Effect services, layers, D-Bus, GIR bindings, and OS watchers. No React or Atoms.
+- **`src/state/`** — `runtime.ts` (one shared `Atom.runtime` kept alive) and top-level Atoms/actions. No React or GTK widgets.
+- **`src/ui/`** — GTKX components (`shell.tsx`, `theme.ts`, `components/`, one folder per surface). Read/trigger atoms from `state/`; never import `services/` directly.
+- **`src/cli/`** — `effect/cli` subcommands. Must never import GTK (uses `ShellActions` over D-Bus).
+- **`native/hydatos-shell-pam/`** — Rust PAM helper (`#![forbid(unsafe_code)]`, zeroized buffers, committed `Cargo.lock`).
+
+## Key Rules
+
+- **Standard protocols only.** No compositor-specific IPC or fallbacks (niri, sway, Hyprland). Missing system services/hardware hide their UI cleanly.
+- **Optional services never fail startup.** One shared runtime backs every atom; a missing daemon must resolve to `available: false` (or `null`), never fail layer construction.
+- **All D-Bus calls go through `src/services/dbus/client.ts`.** `callDBus` never auto-starts services (`NO_AUTO_START`); only services that must be bus-activated (currently `polkitd`) call `startDBusService`. Never call `Gio.busGetSync` outside `connectBus`.
+- **Every `Effect.try` / `Effect.tryPromise` names a tagged error** (preserving thrown errors via `cause: Schema.Defect()`). Never use `Effect.catchDefect`.
+- **GObject/D-Bus signals only tick.** Push into a sliding-1 `Stream.callback` and yield (`Effect.yieldNow`) before reading state or freeing native objects.
+- **Effect vs GLib:** Use Effect `Clock`/`Schedule`/`Effect.sleep` for time and `@effect/platform-node` (`FileSystem`, `ChildProcess`, `Path`, `Socket`) for I/O. Use GLib/GIO only for desktop/GTK boundaries (XDG dirs, D-Bus, `.desktop` apps, monitors, CSS providers).
+- **UI signal handlers must not throw** (an uncaught throw in a GTKX signal handler exits the shell). Trigger atom actions or local UI state only.
+- **Public styling API:** `--hydatos-*` CSS variables and `.hydatos-*` classes documented in [README.md](README.md) are user-facing; keep them stable and update `README.md` when adding or changing them.
+- **Lint overrides:** Only inline `// oxlint-disable-next-line <rule> -- <reason>` at real boundaries; unused directives fail `pnpm check`.
+
+## Testing
+
+Keep tests in separate files (`*.test.ts` for plain-Node `logic`, `*.test.tsx` and `tests/` for headless-sway `ui`). Do not import `@gtkx/gi/gtk` or `@gtkx/gi/adw` in `.test.ts` files.
+
+- Use `it.effect` (`TestClock`) for Effect tests, or `it.live` when real time is required.
+- Prefer private real dependencies (private D-Bus, headless sway, temp files, private PipeWire); document any stand-in.
+- Never toggle real host networking, Bluetooth, power profiles, or session power state in tests.

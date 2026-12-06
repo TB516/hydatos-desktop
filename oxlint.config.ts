@@ -3,14 +3,14 @@ import { antipattern, correctness } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 
 // Cloudflare's strict TypeScript rules and Effect's correctness and anti-pattern rules, run with
-// type information. `typeCheck` reports TypeScript's own errors too, so this is the type check.
+// type information. `pnpm check` passes `--type-check` so the CLI reports TypeScript errors too
+// without making Zed's oxlint LSP duplicate them alongside typescript-ls.
 export default defineConfig({
   extends: [cloudflare, correctness, antipattern],
   env: cloudflare.env,
   ignorePatterns: cloudflare.ignorePatterns,
   options: {
     typeAware: true,
-    typeCheck: true,
     denyWarnings: true,
     reportUnusedDisableDirectives: "error",
   },

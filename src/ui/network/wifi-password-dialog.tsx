@@ -6,9 +6,9 @@ import { useEffect, useRef, useState } from "react";
 import {
   cancelWifiPasswordPrompt,
   submitWifiPassword,
-  type WifiPasswordPrompt,
   wifiPasswordPrompt,
 } from "../../state/network.ts";
+import type { WifiPasswordPrompt } from "../../state/network.ts";
 import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
 import { theme } from "../theme.ts";
 

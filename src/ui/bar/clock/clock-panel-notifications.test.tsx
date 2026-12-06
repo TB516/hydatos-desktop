@@ -12,10 +12,10 @@ import { clickButton } from "../../../../tests/fixtures/clock-panel.tsx";
 import { defaultSettingsLayer } from "../../../../tests/fixtures/settings.ts";
 import { NotificationCenter } from "../../../services/notifications/center.ts";
 import { DoNotDisturb } from "../../../services/notifications/do-not-disturb.ts";
-import {
-  type Notification,
-  type NotificationEvent,
-  Notifications,
+import { Notifications } from "../../../services/notifications/notifications.ts";
+import type {
+  Notification,
+  NotificationEvent,
 } from "../../../services/notifications/notifications.ts";
 import { TimeZone } from "../../../services/timezone.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
@@ -72,7 +72,7 @@ async function renderWithNotifications({ doNotDisturb = false } = {}) {
   );
 
   return {
-    readDoNotDisturb: (): unknown => JSON.parse(readFileSync(doNotDisturbPath, "utf8")),
+    readDoNotDisturb: () => readFileSync(doNotDisturbPath, "utf8"),
     told,
     send: (id: number, fields: Partial<Notification>) => {
       Queue.offerUnsafe(events, { kind: "notified", notification: notification(id, fields) });
@@ -175,6 +175,6 @@ test("shows Do Not Disturb on the clock in place of the dot, and turns it off fr
   );
   // Reserving the indicator slot keeps the clock button's width fixed so the popover doesn't shift.
   expect(clockButton.getWidth()).toBe(widthWithDnd);
-  await waitFor(() => expect(readDoNotDisturb()).toEqual({ enabled: false }));
+  await waitFor(() => expect(JSON.parse(readDoNotDisturb())).toEqual({ enabled: false }));
   expect(toggle.getActive()).toBe(false);
 });

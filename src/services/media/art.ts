@@ -2,7 +2,8 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import { Cache, Cause, Effect, Exit, Schema, Stream } from "effect";
 import { HttpClient } from "effect/http";
-import { type ArtSource, artSource } from "./parse.ts";
+import { artSource } from "./parse.ts";
+import type { ArtSource } from "./parse.ts";
 
 /** How many tracks' art stays loaded, so metadata ticks and players sharing art don't reload. */
 const CACHE_CAPACITY = 16;

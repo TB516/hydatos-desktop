@@ -1,7 +1,8 @@
 import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox } from "@gtkx/jsx/gtk";
-import { type ReactNode, useCallback, useState } from "react";
+import { useCallback, useState } from "react";
+import type { ReactNode } from "react";
 import { theme } from "../theme.ts";
 import { OverlayWindow } from "./overlay-window.tsx";
 

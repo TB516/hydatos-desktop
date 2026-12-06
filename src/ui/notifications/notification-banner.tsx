@@ -11,8 +11,8 @@ import {
   bannerDuration,
   notificationState,
   setNotificationBannerHovered,
-  type ShellNotification,
 } from "../../state/notifications.ts";
+import type { ShellNotification } from "../../state/notifications.ts";
 import { NotificationCard } from "./notification-card.tsx";
 
 const BANNER_WIDTH = 400;

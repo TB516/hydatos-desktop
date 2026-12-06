@@ -67,6 +67,8 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       - run: pnpm check
+
+      - run: pnpm test
         env:
           # Keep Unix socket paths (sway, D-Bus, PipeWire) well under the 108-byte sun_path limit.
           TMPDIR: /tmp

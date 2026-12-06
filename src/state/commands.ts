@@ -1,7 +1,8 @@
 import { Cause, Effect, Equal, Predicate } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import { appIcon, Launcher, type MenuEntry } from "../services/launcher/launcher.ts";
+import { appIcon, Launcher } from "../services/launcher/launcher.ts";
+import type { MenuEntry } from "../services/launcher/launcher.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";

@@ -3,7 +3,9 @@ import { Effect, Exit, Scope } from "effect";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { fakePowerProfiles } from "../../tests/fixtures/power-profiles.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
-import { PowerProfiles, type PowerProfilesState } from "./power-profiles.ts";
+import type { NextState } from "../../tests/fixtures/streams.ts";
+import { PowerProfiles } from "./power-profiles.ts";
+import type { PowerProfilesState } from "./power-profiles.ts";
 
 /**
  * Runs `use` against a PowerProfiles service on its own connection to the worker's private bus,
@@ -13,9 +15,7 @@ import { PowerProfiles, type PowerProfilesState } from "./power-profiles.ts";
 function withPowerProfiles<A, E>(
   use: (
     powerProfiles: PowerProfiles["Service"],
-    nextState: (
-      predicate: (state: PowerProfilesState) => boolean,
-    ) => Effect.Effect<PowerProfilesState, unknown>,
+    nextState: NextState<PowerProfilesState>,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {
   return Effect.gen(function* () {

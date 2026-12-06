@@ -2,11 +2,8 @@ import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import * as Gtk from "@gtkx/gi/gtk";
 import { act, render, screen, waitFor } from "@gtkx/testing";
 import { assert, expect, test } from "vitest";
-import {
-  type ConfirmablePowerAction,
-  type PowerConfirmation,
-  powerConfirmation,
-} from "../../state/power.ts";
+import { powerConfirmation } from "../../state/power.ts";
+import type { ConfirmablePowerAction, PowerConfirmation } from "../../state/power.ts";
 import { PowerDialog } from "./power-dialog.tsx";
 
 let setConfirmation: (value: PowerConfirmation | null) => void = () => {

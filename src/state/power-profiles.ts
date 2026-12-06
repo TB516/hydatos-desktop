@@ -1,9 +1,6 @@
 import { Cause, Effect, Stream } from "effect";
-import {
-  type PowerProfile,
-  PowerProfiles,
-  type PowerProfilesState,
-} from "../services/power-profiles.ts";
+import { PowerProfiles } from "../services/power-profiles.ts";
+import type { PowerProfile, PowerProfilesState } from "../services/power-profiles.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { PowerProfile, PowerProfilesState };

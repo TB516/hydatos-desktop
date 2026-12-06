@@ -4,13 +4,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import * as Atom from "effect/reactivity/Atom";
 import { useCallback } from "react";
-import {
-  type ConfirmablePowerAction,
-  type PowerConfirmation,
-  powerConfirmation,
-  requestPowerAction,
-  runPowerAction,
-} from "../../state/power.ts";
+import { powerConfirmation, requestPowerAction, runPowerAction } from "../../state/power.ts";
+import type { ConfirmablePowerAction, PowerConfirmation } from "../../state/power.ts";
 import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
 
 const dialogText = {

@@ -69,6 +69,7 @@ export type PlayerProperties = {
  * The root interface's properties from its unpacked `GetAll` reply. A property in the wrong
  * shape reads as left out rather than losing the whole player.
  */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- raw a{sv} properties, read one by one below
 export function rootProperties(properties: { readonly [name: string]: unknown }): RootProperties {
   return {
     Identity: stringProperty(properties["Identity"]),
@@ -78,9 +79,11 @@ export function rootProperties(properties: { readonly [name: string]: unknown })
 }
 
 /** The player interface's properties from its unpacked `GetAll` reply, like `rootProperties`. */
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- raw a{sv} properties, read one by one below
 export function playerProperties(properties: {
   readonly [name: string]: unknown;
 }): PlayerProperties {
+  // oxlint-disable-next-line quality/no-unsafe-dictionary-type -- raw a{sv} metadata, read one by one below
   const metadata: { readonly [key: string]: unknown } =
     recordProperty(properties["Metadata"]) ?? {};
 

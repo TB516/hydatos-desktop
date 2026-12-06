@@ -5,7 +5,8 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect } from "effect";
-import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus/server.ts";
+import { exportDBusObject } from "../../src/services/dbus/server.ts";
+import type { DBusInterfaceSpec } from "../../src/services/dbus/server.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 
 const ADAPTER_PATH = "/org/bluez/hci0";
@@ -75,20 +76,23 @@ export const fakeBluez = Effect.fn("fakeBluez")(function* (options: {
   };
 
   const managedObjects = () => {
-    const objects: Record<string, Record<string, Properties>> = {
-      [ADAPTER_PATH]: {
-        [adapterInterface.name]: {
-          Address: new GLib.Variant("s", "00:11:22:33:44:55"),
-          Powered: new GLib.Variant("b", powered),
+    const objects = new Map<string, Record<string, Properties>>([
+      [
+        ADAPTER_PATH,
+        {
+          [adapterInterface.name]: {
+            Address: new GLib.Variant("s", "00:11:22:33:44:55"),
+            Powered: new GLib.Variant("b", powered),
+          },
         },
-      },
-    };
+      ],
+    ]);
 
     for (const [path, device] of devices) {
-      objects[path] = deviceInterfaces(device);
+      objects.set(path, deviceInterfaces(device));
     }
 
-    return objects;
+    return Object.fromEntries(objects);
   };
 
   const exportDevice = (device: FakeBluezDevice) => {
@@ -151,8 +155,8 @@ export const fakeBluez = Effect.fn("fakeBluez")(function* (options: {
   };
 });
 
-function deviceInterfaces(device: FakeBluezDevice): Record<string, Properties> {
-  const interfaces: Record<string, Properties> = {
+function deviceInterfaces(device: FakeBluezDevice) {
+  return {
     [deviceInterface.name]: {
       Adapter: new GLib.Variant("o", ADAPTER_PATH),
       Address: new GLib.Variant("s", device.address),
@@ -162,11 +166,8 @@ function deviceInterfaces(device: FakeBluezDevice): Record<string, Properties> {
       Paired: new GLib.Variant("b", device.paired),
       Connected: new GLib.Variant("b", device.connected),
     },
+    ...(device.battery !== undefined && {
+      "org.bluez.Battery1": { Percentage: new GLib.Variant("y", device.battery) },
+    }),
   };
-
-  if (device.battery !== undefined) {
-    interfaces["org.bluez.Battery1"] = { Percentage: new GLib.Variant("y", device.battery) };
-  }
-
-  return interfaces;
 }

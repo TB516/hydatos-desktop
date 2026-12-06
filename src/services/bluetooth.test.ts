@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import { bluetoothState } from "./bluetooth.ts";
 
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- stands in for BlueZ's raw a{sv} properties
 const device = (adapter: string, fields: Record<string, unknown>) => ({
   "org.bluez.Device1": {
     Adapter: adapter,

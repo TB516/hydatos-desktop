@@ -5,7 +5,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkPicture, GtkStack, GtkStackPage } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
-import { type Wallpaper, type WallpaperFit, wallpaperImage } from "../../state/wallpaper.ts";
+import { wallpaperImage } from "../../state/wallpaper.ts";
+import type { Wallpaper, WallpaperFit } from "../../state/wallpaper.ts";
 import { theme } from "../theme.ts";
 
 const backdrop = css`

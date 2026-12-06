@@ -3,7 +3,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkMenuButton } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
-import { launchMenuEntry, menuEntries, type MenuEntry } from "../../../state/commands.ts";
+import { launchMenuEntry, menuEntries } from "../../../state/commands.ts";
+import type { MenuEntry } from "../../../state/commands.ts";
 import { AppIcon } from "../../components/app-icon.tsx";
 import { BarDropdown, menuRow } from "../../components/bar-dropdown.tsx";
 

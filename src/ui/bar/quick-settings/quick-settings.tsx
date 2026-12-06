@@ -12,18 +12,17 @@ import {
 } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { Fragment, useEffect, useState } from "react";
-import { type AudioState, audioState, speakerOsd } from "../../../state/audio.ts";
-import { type BatteryState, batteryState } from "../../../state/battery.ts";
+import { audioState, speakerOsd } from "../../../state/audio.ts";
+import type { AudioState } from "../../../state/audio.ts";
+import { batteryState } from "../../../state/battery.ts";
+import type { BatteryState } from "../../../state/battery.ts";
 import { brightnessLevel } from "../../../state/brightness.ts";
 import { lockSession } from "../../../state/lock-screen.ts";
 import { networkState } from "../../../state/network.ts";
 import { openQuickSettingsPanels } from "../../../state/osd.ts";
 import { moduleEnabled } from "../../../state/settings.ts";
-import {
-  type ConfirmablePowerAction,
-  requestPowerAction,
-  runPowerAction,
-} from "../../../state/power.ts";
+import { requestPowerAction, runPowerAction } from "../../../state/power.ts";
+import type { ConfirmablePowerAction } from "../../../state/power.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { theme } from "../../theme.ts";
 import { BatteryCapsule, BatteryRows, batteryDevices } from "./batteries.tsx";
@@ -34,7 +33,8 @@ import { useKeepAwakeToggle } from "./keep-awake.tsx";
 import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
 import { networkIconName, useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
 import { usePowerModeToggle } from "./power-mode.tsx";
-import { QuickToggle, type QuickToggleTile } from "./quick-toggle.tsx";
+import { QuickToggle } from "./quick-toggle.tsx";
+import type { QuickToggleTile } from "./quick-toggle.tsx";
 import { BrightnessSlider, MicrophoneSlider, VolumeSlider } from "./sliders.tsx";
 
 const PANEL_WIDTH = 360;

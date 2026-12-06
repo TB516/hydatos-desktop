@@ -6,22 +6,22 @@ import { GtkBox, GtkButton } from "@gtkx/jsx/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Latch, Layer, Stream, SubscriptionRef } from "effect";
 import { expect, vi } from "vitest";
-import { Audio, type AudioDevice, type AudioState } from "../../src/services/audio/audio.ts";
-import { Battery, type BatteryState, type PeripheralBattery } from "../../src/services/battery.ts";
-import { Bluetooth, type BluetoothState } from "../../src/services/bluetooth.ts";
+import { Audio } from "../../src/services/audio/audio.ts";
+import type { AudioDevice, AudioState } from "../../src/services/audio/audio.ts";
+import { Battery } from "../../src/services/battery.ts";
+import type { BatteryState, PeripheralBattery } from "../../src/services/battery.ts";
+import { Bluetooth } from "../../src/services/bluetooth.ts";
+import type { BluetoothState } from "../../src/services/bluetooth.ts";
 import { Brightness } from "../../src/services/brightness.ts";
-import { DarkStyle, type DarkStyleState } from "../../src/services/dark-style.ts";
-import {
-  KeyboardBacklight,
-  type KeyboardBacklightState,
-} from "../../src/services/keyboard-backlight.ts";
+import { DarkStyle } from "../../src/services/dark-style.ts";
+import type { DarkStyleState } from "../../src/services/dark-style.ts";
+import { KeyboardBacklight } from "../../src/services/keyboard-backlight.ts";
+import type { KeyboardBacklightState } from "../../src/services/keyboard-backlight.ts";
 import { Logind } from "../../src/services/logind.ts";
-import {
-  Network,
-  type NetworkState,
-  type VpnConnection,
-} from "../../src/services/network/network.ts";
-import { PowerProfiles, type PowerProfilesState } from "../../src/services/power-profiles.ts";
+import { Network } from "../../src/services/network/network.ts";
+import type { NetworkState, VpnConnection } from "../../src/services/network/network.ts";
+import { PowerProfiles } from "../../src/services/power-profiles.ts";
+import type { PowerProfilesState } from "../../src/services/power-profiles.ts";
 import { SessionLock } from "../../src/services/session-lock.ts";
 import { toggleSpeakerMute } from "../../src/state/audio.ts";
 import { shellRuntime } from "../../src/state/runtime.ts";
@@ -227,7 +227,7 @@ export const laptop: Machine = {
     onBattery: true,
     percentage: 64,
     state: "discharging",
-    timeToEmptySeconds: 3_600,
+    timeToEmptySeconds: 3600,
     timeToFullSeconds: null,
     iconName: "battery-good-symbolic",
     peripherals,

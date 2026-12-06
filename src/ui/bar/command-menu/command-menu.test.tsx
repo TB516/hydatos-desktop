@@ -8,11 +8,10 @@ import { Effect, Layer, Stream } from "effect";
 import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test, vi } from "vitest";
-import { Launcher, LaunchFailed, type MenuEntry } from "../../../services/launcher/launcher.ts";
-import {
-  type DesktopNotification,
-  Notifications,
-} from "../../../services/notifications/notifications.ts";
+import { Launcher, LaunchFailed } from "../../../services/launcher/launcher.ts";
+import type { MenuEntry } from "../../../services/launcher/launcher.ts";
+import { Notifications } from "../../../services/notifications/notifications.ts";
+import type { DesktopNotification } from "../../../services/notifications/notifications.ts";
 import { Settings } from "../../../services/settings/settings.ts";
 import { shellRuntime } from "../../../state/runtime.ts";
 import { CommandMenu } from "./command-menu.tsx";

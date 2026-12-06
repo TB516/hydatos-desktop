@@ -3,11 +3,8 @@ import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { GtkBox, GtkButton, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
-import {
-  dismissNotification,
-  invokeNotificationAction,
-  type ShellNotification,
-} from "../../state/notifications.ts";
+import { dismissNotification, invokeNotificationAction } from "../../state/notifications.ts";
+import type { ShellNotification } from "../../state/notifications.ts";
 import { FittedLabel } from "../components/fitted-label.tsx";
 import { theme } from "../theme.ts";
 import { ExpiryBar } from "./expiry-bar.tsx";

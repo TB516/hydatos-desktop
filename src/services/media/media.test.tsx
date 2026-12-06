@@ -9,8 +9,10 @@ import { createServer } from "node:http";
 import { privateBus } from "../../../tests/fixtures/dbus.ts";
 import { fakeMediaPlayer, playingPlayer } from "../../../tests/fixtures/mpris.ts";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
+import type { NextState } from "../../../tests/fixtures/streams.ts";
 import { MAX_ART_BYTES, makeArtLoader } from "./art.ts";
-import { Media, type MediaPlayer } from "./media.ts";
+import { Media } from "./media.ts";
+import type { MediaPlayer } from "./media.ts";
 
 /**
  * Runs `use` against a Media service on its own connection to the worker's private bus, with a
@@ -19,9 +21,7 @@ import { Media, type MediaPlayer } from "./media.ts";
 function withMedia<A, E>(
   use: (
     media: Media["Service"],
-    nextPlayers: (
-      predicate: (players: ReadonlyArray<MediaPlayer>) => boolean,
-    ) => Effect.Effect<ReadonlyArray<MediaPlayer>, unknown>,
+    nextPlayers: NextState<ReadonlyArray<MediaPlayer>>,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {
   return Effect.gen(function* () {

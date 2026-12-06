@@ -173,7 +173,7 @@ function tint(device: BatteryDevice): string | false {
  */
 export function BatteryCapsule(props: {
   devices: ReadonlyArray<BatteryDevice>;
-  cssClasses: string[];
+  cssClasses: Array<string>;
   onClicked: () => void;
 }) {
   const shown = props.devices.slice(0, CAPSULE_DEVICES);

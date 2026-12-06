@@ -6,13 +6,13 @@ import { GtkBox, GtkButton, GtkImage } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLayoutEffect, useMemo, useRef } from "react";
 import {
-  type MediaPlayer,
   mediaPlayers,
   nextMediaTrack,
   playPauseMedia,
   previousMediaTrack,
   raiseMediaPlayer,
 } from "../../state/media.ts";
+import type { MediaPlayer } from "../../state/media.ts";
 import { isThemedIcon } from "../bar/tray/tray-icon.tsx";
 import { FittedLabel } from "../components/fitted-label.tsx";
 import { theme } from "../theme.ts";
@@ -124,8 +124,10 @@ function MediaPlayerCard(props: {
   // When a player quits or hides while one of its buttons has focus, move focus back into the
   // popover before GTK unmounts the card and drops focus back to the bar's menu button.
   useLayoutEffect(() => {
+    const card = cardRef.current;
+
     return () => {
-      if (cardRef.current !== null && cardRef.current.getFocusChild() !== null) {
+      if (card !== null && card.getFocusChild() !== null) {
         onFocusLeaving?.();
       }
     };

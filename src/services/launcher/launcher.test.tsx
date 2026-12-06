@@ -1,5 +1,5 @@
 import { NodeServices } from "@effect/platform-node";
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import {
   chmodSync,
   existsSync,
@@ -41,7 +41,10 @@ test("launches apps with stdin, stdout and stderr open on /dev/null", async () =
   await Effect.gen(function* () {
     const launcher = yield* Launcher;
     yield* launcher.launchApp("hydatos-report-fds");
-  }).pipe(Effect.provide(Launcher.layer), Effect.provide(NodeServices.layer), Effect.runPromise);
+  }).pipe(
+    Effect.provide(Launcher.layer.pipe(Layer.provideMerge(NodeServices.layer))),
+    Effect.runPromise,
+  );
 
   await expect.poll(() => existsSync(report)).toBe(true);
   expect(readFileSync(report, "utf8").trim().split("\n")).toEqual([

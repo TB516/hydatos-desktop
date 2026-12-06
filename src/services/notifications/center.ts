@@ -11,14 +11,15 @@ import {
   SubscriptionRef,
 } from "effect";
 import { DoNotDisturb } from "./do-not-disturb.ts";
-import { type Notification, Notifications } from "./notifications.ts";
+import { Notifications } from "./notifications.ts";
+import type { Notification } from "./notifications.ts";
 
 /** How many notifications the list keeps, dropping the oldest past it. */
 const MAX_LISTED = 50;
 /** How many banners wait behind the one showing. Critical ones always wait. */
 const MAX_WAITING = 3;
-const DEFAULT_BANNER_MS = 4_000;
-const MIN_BANNER_MS = 2_000;
+const DEFAULT_BANNER_MS = 4000;
+const MIN_BANNER_MS = 2000;
 const MAX_BANNER_MS = 15_000;
 
 /** A notification as the shell shows it, with when it arrived. */

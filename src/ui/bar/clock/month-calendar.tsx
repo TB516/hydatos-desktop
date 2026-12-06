@@ -11,13 +11,8 @@ import {
 import { DateTime } from "effect";
 import type { ReactElement } from "react";
 import { theme } from "../../theme.ts";
-import {
-  type CalendarDay,
-  type CalendarView,
-  decadeYears,
-  localWeekLayout,
-  monthWeeks,
-} from "./calendar.ts";
+import { decadeYears, localWeekLayout, monthWeeks } from "./calendar.ts";
+import type { CalendarDay, CalendarView } from "./calendar.ts";
 
 const weekLayout = localWeekLayout();
 

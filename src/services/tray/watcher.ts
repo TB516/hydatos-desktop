@@ -2,7 +2,8 @@ import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect } from "effect";
 import { nameOwnerChanged, subscribeDBusSignal } from "../dbus/client.ts";
-import { type DBusInterfaceSpec, exportDBusObject } from "../dbus/server.ts";
+import { exportDBusObject } from "../dbus/server.ts";
+import type { DBusInterfaceSpec } from "../dbus/server.ts";
 import { itemAddress, itemKey } from "./parse.ts";
 
 export const WATCHER_BUS_NAME = "org.kde.StatusNotifierWatcher";

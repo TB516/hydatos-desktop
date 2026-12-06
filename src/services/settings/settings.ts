@@ -15,13 +15,10 @@ import {
   Stream,
   SubscriptionRef,
 } from "effect";
-import {
-  applySettingsText,
-  defaultSettings,
-  resolveSettings,
-  type ShellSettings,
-} from "./resolve.ts";
-import { defaultDocument, type SettingsDocument } from "./schema.ts";
+import { applySettingsText, defaultSettings, resolveSettings } from "./resolve.ts";
+import type { ShellSettings } from "./resolve.ts";
+import { defaultDocument } from "./schema.ts";
+import type { SettingsDocument } from "./schema.ts";
 
 /** How long a save has to settle, so an editor's several steps for one save reload once. */
 const SAVE_SETTLE_TIME = Duration.millis(50);

@@ -1,13 +1,14 @@
 import * as UPowerGlib from "@gtkx/gi/upowerglib";
 import { expect, test } from "vitest";
-import { batteryState, type DeviceReading, type DisplayDeviceReading } from "./battery.ts";
+import { batteryState } from "./battery.ts";
+import type { DeviceReading, DisplayDeviceReading } from "./battery.ts";
 
 const laptop: DisplayDeviceReading = {
   kind: UPowerGlib.DeviceKind.BATTERY,
   isPresent: true,
   percentage: 41.6,
   state: UPowerGlib.DeviceState.DISCHARGING,
-  timeToEmpty: 5_400n,
+  timeToEmpty: 5400n,
   timeToFull: 0n,
   iconName: "battery-good-symbolic",
 };
@@ -18,7 +19,7 @@ test("reads a discharging laptop battery in whole percentages, with no estimate 
     onBattery: true,
     percentage: 42,
     state: "discharging",
-    timeToEmptySeconds: 5_400,
+    timeToEmptySeconds: 5400,
     timeToFullSeconds: null,
     iconName: "battery-good-symbolic",
     peripherals: [],

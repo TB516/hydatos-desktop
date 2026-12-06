@@ -2,11 +2,11 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { GtkLabel } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
-  type BluetoothState,
   bluetoothState,
   setBluetoothDeviceConnected,
   setBluetoothPowered,
 } from "../../../state/bluetooth.ts";
+import type { BluetoothState } from "../../../state/bluetooth.ts";
 import { DrawerMessage, DrawerRow } from "./drawer.tsx";
 import type { QuickToggleTile } from "./quick-toggle.tsx";
 

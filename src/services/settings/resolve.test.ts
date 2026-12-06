@@ -2,7 +2,8 @@ import * as GLib from "@gtkx/gi/glib";
 import { Duration, Result } from "effect";
 import { expect, test } from "vitest";
 import { applySettingsText, resolveSettings } from "./resolve.ts";
-import { defaultDocument, type SettingsDocument } from "./schema.ts";
+import { defaultDocument } from "./schema.ts";
+import type { SettingsDocument } from "./schema.ts";
 
 /** Reads each file's text over the last, from the built-in defaults up, like the shell does. */
 function load(...texts: ReadonlyArray<string>) {

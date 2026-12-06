@@ -1,5 +1,6 @@
 import { Stream } from "effect";
-import { Battery, type BatteryState, type PeripheralBattery } from "../services/battery.ts";
+import { Battery } from "../services/battery.ts";
+import type { BatteryState, PeripheralBattery } from "../services/battery.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { BatteryState, PeripheralBattery };

@@ -1,6 +1,7 @@
 import { Cause, Effect } from "effect";
 import type * as Atom from "effect/reactivity/Atom";
-import { Brightness, type BrightnessDirection } from "../services/brightness.ts";
+import { Brightness } from "../services/brightness.ts";
+import type { BrightnessDirection } from "../services/brightness.ts";
 import type { LogindCallFailed } from "../services/logind.ts";
 import { showOsd } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";

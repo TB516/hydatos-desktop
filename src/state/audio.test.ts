@@ -3,7 +3,8 @@ import { expect, it } from "@effect/vitest";
 import { Effect, Queue, Stream } from "effect";
 import { test } from "vitest";
 import { privatePipewire } from "../../tests/fixtures/pipewire.ts";
-import { Audio, type AudioDevice } from "../services/audio/audio.ts";
+import { Audio } from "../services/audio/audio.ts";
+import type { AudioDevice } from "../services/audio/audio.ts";
 import { microphoneOsd, runVolumeCap, speakerOsd } from "./audio.ts";
 
 function device(volume: number, muted = false): AudioDevice {

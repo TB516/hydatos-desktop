@@ -2,7 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Command } from "effect/cli";
-import { ShellActions, type ShellActionName } from "../services/actions.ts";
+import { ShellActions } from "../services/actions.ts";
+import type { ShellActionName } from "../services/actions.ts";
 import { makeShellCli } from "./cli.ts";
 
 function runCli(args: ReadonlyArray<string>) {

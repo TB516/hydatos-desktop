@@ -1,16 +1,17 @@
 import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  Audio,
-  type AudioCallFailed,
-  type AudioDevice,
-  type AudioState,
-  type VolumeDirection,
+import { Audio } from "../services/audio/audio.ts";
+import type {
+  AudioCallFailed,
+  AudioDevice,
+  AudioState,
+  VolumeDirection,
 } from "../services/audio/audio.ts";
 import type { PrivacyKind, PrivacyUse } from "../services/audio/privacy.ts";
 import { Settings } from "../services/settings/settings.ts";
-import { type OsdState, showOsd } from "./osd.ts";
+import { showOsd } from "./osd.ts";
+import type { OsdState } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";
 
@@ -36,12 +37,12 @@ export function speakerOsd(speaker: AudioDevice, maxVolume = 1): OsdState {
     return { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 };
   }
 
-  return {
+  const osd: OsdState = {
     kind: "volume",
     iconName: `audio-volume-${speakerIconLevel(speaker.volume)}-symbolic`,
     level: speaker.volume / maxVolume,
-    ...(speaker.volume > 1 ? { warning: true } : {}),
   };
+  return speaker.volume > 1 ? { ...osd, warning: true } : osd;
 }
 
 /** The OSD for the microphone, which shows only whether it's muted. */

@@ -1,11 +1,11 @@
 import { Cause, Effect, Stream } from "effect";
-import {
-  Tray,
-  type TrayCallFailed,
-  type TrayItem,
-  type TrayItemStatus,
-  type TrayMenuItem,
-  type TrayPixmap,
+import { Tray } from "../services/tray/tray.ts";
+import type {
+  TrayCallFailed,
+  TrayItem,
+  TrayItemStatus,
+  TrayMenuItem,
+  TrayPixmap,
 } from "../services/tray/tray.ts";
 import { shellRuntime } from "./runtime.ts";
 

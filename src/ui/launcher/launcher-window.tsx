@@ -128,9 +128,10 @@ function LauncherSurface(props: { opening: number; visible: boolean; onHidden: (
 }
 
 function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledShut: () => void }) {
+  const { visible, onClose, onRolledShut } = props;
   // A revealer that's revealed before it maps skips its animation, so the card waits to roll open.
   const [mapped, setMapped] = useState(false);
-  const rollOpen = props.visible && mapped;
+  const rollOpen = visible && mapped;
   // Whether the card ever started rolling open. If it never did, closing has no roll to wait for.
   const [rolled, setRolled] = useState(false);
 
@@ -139,10 +140,10 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
   }
 
   useEffect(() => {
-    if (!props.visible && !rolled) {
-      props.onRolledShut();
+    if (!visible && !rolled) {
+      onRolledShut();
     }
-  }, [props.visible, rolled, props.onRolledShut]);
+  }, [visible, rolled, onRolledShut]);
 
   const catalog = AsyncResult.getOrElse(useAtomValue(launcherCatalog), () => null);
   const launch = useAtomSet(launchDesktopApp);
@@ -162,7 +163,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
     [catalog, query],
   );
   const selectedIndex = Math.min(selected, results.length - 1);
-  const highlight = useMemo(accentHex, []);
+  const highlight = useMemo(() => accentHex(), []);
   const pointerCursor = useMemo(() => Gdk.Cursor.newFromName("pointer", null), []);
 
   // Eases the list from its old height to the new results' height, like the card's roll, rather
@@ -281,7 +282,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
             }
 
             if (picked !== card && !picked.isAncestor(card)) {
-              props.onClose();
+              onClose();
             }
           }}
         />,
@@ -296,7 +297,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
           onMap={() => setMapped(true)}
           onNotifyChildRevealed={(revealed, revealer) => {
             if (!revealed && !revealer.getRevealChild()) {
-              props.onRolledShut();
+              onRolledShut();
             }
           }}
           transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}

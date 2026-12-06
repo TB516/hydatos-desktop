@@ -3,12 +3,10 @@ import { Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effe
 import { TestClock } from "effect/testing";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
 import { DoNotDisturb } from "./do-not-disturb.ts";
-import { type Notification, type NotificationEvent, Notifications } from "./notifications.ts";
-import {
-  makeNotificationCenter,
-  NotificationCenter,
-  type NotificationCenterState,
-} from "./center.ts";
+import { Notifications } from "./notifications.ts";
+import type { Notification, NotificationEvent } from "./notifications.ts";
+import { makeNotificationCenter, NotificationCenter } from "./center.ts";
+import type { NotificationCenterState } from "./center.ts";
 
 /**
  * Starts the notification center for the test's scope, with Do Not Disturb starting as `dnd`.

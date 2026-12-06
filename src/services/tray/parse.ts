@@ -85,6 +85,7 @@ type ItemProperties = {
   readonly Menu: string | undefined;
 };
 
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- raw a{sv} properties, read one by one below
 export function itemProperties(properties: { readonly [name: string]: unknown }): ItemProperties {
   return {
     Id: stringProperty(properties["Id"]),
@@ -127,14 +128,14 @@ const MenuNode = Schema.Tuple([
 
 export const decodeMenuLayout = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Int, MenuNode]));
 
+/** Where a tray item lives on the bus. */
+export type ItemAddress = { readonly busName: string; readonly objectPath: string };
+
 /**
  * The bus name and object path in a watcher entry or item key, `:1.42/StatusNotifierItem`. Some
  * watchers list items by bus name alone, which means the default path.
  */
-export function itemAddress(entry: string): {
-  readonly busName: string;
-  readonly objectPath: string;
-} {
+export function itemAddress(entry: string): ItemAddress {
   const slash = entry.indexOf("/");
 
   if (slash === -1) {

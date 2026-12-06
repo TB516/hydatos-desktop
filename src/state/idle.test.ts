@@ -2,14 +2,18 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Duration, Effect, FileSystem, Layer, Queue, Schedule, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { Battery, type BatteryState } from "../services/battery.ts";
+import { Battery } from "../services/battery.ts";
+import type { BatteryState } from "../services/battery.ts";
 import { Brightness } from "../services/brightness.ts";
-import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
-import { IdleMonitor, type IdleEvent } from "../services/idle-monitor.ts";
+import { makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
+import type { LogindCall } from "../../tests/fixtures/brightness.ts";
+import { IdleMonitor } from "../services/idle-monitor.ts";
+import type { IdleEvent } from "../services/idle-monitor.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { defaultSettings } from "../services/settings/resolve.ts";
-import { type IdleProfile, runIdle } from "./idle.ts";
+import { runIdle } from "./idle.ts";
+import type { IdleProfile } from "./idle.ts";
 
 /** An idle notification idle asked for, with a queue to send its events. */
 type IdleWatch = {

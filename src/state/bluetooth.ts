@@ -1,5 +1,6 @@
 import { Effect, Stream } from "effect";
-import { Bluetooth, type BluetoothDevice, type BluetoothState } from "../services/bluetooth.ts";
+import { Bluetooth } from "../services/bluetooth.ts";
+import type { BluetoothDevice, BluetoothState } from "../services/bluetooth.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { BluetoothDevice, BluetoothState };

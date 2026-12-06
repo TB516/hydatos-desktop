@@ -1,7 +1,8 @@
 import { Cause, Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { KeyboardBacklight, type KeyboardBacklightState } from "../services/keyboard-backlight.ts";
+import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
+import type { KeyboardBacklightState } from "../services/keyboard-backlight.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { KeyboardBacklightState };

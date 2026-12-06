@@ -2,8 +2,6 @@ import { TYPE_BOOLEAN } from "@gtkx/runtime";
 import { Cause, Context, Effect, Exit, Layer, Scope, Semaphore, Stream } from "effect";
 import {
   AudioCallFailed,
-  type AudioDevice,
-  type AudioState,
   connect,
   defaultNodeId,
   emitPluginAction,
@@ -16,6 +14,7 @@ import {
   unavailableState,
   watchState,
 } from "./wireplumber.ts";
+import type { AudioDevice, AudioState } from "./wireplumber.ts";
 
 export type { AudioDevice, AudioState };
 export { AudioCallFailed };

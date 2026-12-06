@@ -15,7 +15,7 @@ import {
 } from "@gtkx/jsx/gtk";
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useEffect, useRef } from "react";
+import { useCallback, useEffect, useRef } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../state/clock.ts";
 import {
   lockAuthError,
@@ -145,7 +145,7 @@ export function LockScreenContent() {
 
   // The prompt stays mounted under the shield, so it's emptied between unlock attempts, including
   // its peek toggle. Escape leaves it as it was while it slides away, and empties it once it's gone.
-  const clearPrompt = () => {
+  const clearPrompt = useCallback(() => {
     setError(null);
     setPassword("");
 
@@ -154,7 +154,7 @@ export function LockScreenContent() {
     if (delegate instanceof Gtk.Text) {
       delegate.setVisibility(false);
     }
-  };
+  }, [setError, setPassword]);
 
   // Key presses only reach a widget that has focus or holds it, and the shield shows only labels,
   // so the surface takes focus itself whenever the shield shows, including after Escape. Opening the
@@ -176,7 +176,7 @@ export function LockScreenContent() {
       entry.grabFocus();
       entry.setPosition(-1);
     }
-  }, [mode]);
+  }, [mode, clearPrompt]);
 
   // Typing on another monitor resets this entry's text, which puts its cursor at the start. Keep it
   // at the end, so focus moving here mid-password carries on typing after what's there. The entry

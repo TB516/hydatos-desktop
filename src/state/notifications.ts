@@ -1,10 +1,8 @@
 import { Effect, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  type NotificationCenterState,
-  NotificationCenter,
-} from "../services/notifications/center.ts";
+import { NotificationCenter } from "../services/notifications/center.ts";
+import type { NotificationCenterState } from "../services/notifications/center.ts";
 import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
 import { shellRuntime } from "./runtime.ts";
 import { moduleEnabled } from "./settings.ts";

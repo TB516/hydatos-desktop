@@ -1,6 +1,7 @@
 import { Effect, Stream } from "effect";
-import * as Atom from "effect/reactivity/Atom";
-import { Media, type MediaPlaybackStatus, type MediaPlayer } from "../services/media/media.ts";
+import type * as Atom from "effect/reactivity/Atom";
+import { Media } from "../services/media/media.ts";
+import type { MediaPlaybackStatus, MediaPlayer } from "../services/media/media.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { MediaPlaybackStatus, MediaPlayer };

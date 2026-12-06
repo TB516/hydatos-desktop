@@ -46,7 +46,7 @@ test("runs the action when the minute-long countdown runs out", async () => {
   expect(registry.get(powerConfirmation)).toEqual({ action: "restart", secondsLeft: 1 });
   expect(reboot).not.toHaveBeenCalled();
 
-  await vi.advanceTimersByTimeAsync(1_000);
+  await vi.advanceTimersByTimeAsync(1000);
   expect(registry.get(powerConfirmation)).toBeNull();
   expect(reboot).toHaveBeenCalledOnce();
 });

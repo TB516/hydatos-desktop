@@ -1,5 +1,6 @@
 import { Context, Effect, FileSystem, Layer, Schema } from "effect";
-import { Logind, type LogindCallFailed } from "./logind.ts";
+import { Logind } from "./logind.ts";
+import type { LogindCallFailed } from "./logind.ts";
 
 const BACKLIGHT_DIR = "/sys/class/backlight";
 const STEP_FRACTION = 0.05;
@@ -75,10 +76,13 @@ export class Brightness extends Context.Service<
           }
 
           const names = yield* fs.readDirectory(backlightDir);
-          const types = yield* Effect.forEach(names, (name) =>
-            fs
-              .readFileString(`${backlightDir}/${name}/type`)
-              .pipe(Effect.map((type) => ({ name, rank: backlightTypeRank(type.trim()) }))),
+          const types = yield* Effect.forEach(
+            names,
+            (name) =>
+              fs
+                .readFileString(`${backlightDir}/${name}/type`)
+                .pipe(Effect.map((type) => ({ name, rank: backlightTypeRank(type.trim()) }))),
+            { concurrency: "unbounded" },
           );
           const preferred = types.toSorted(
             (a, b) => a.rank - b.rank || a.name.localeCompare(b.name),

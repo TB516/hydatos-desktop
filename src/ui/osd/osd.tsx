@@ -5,7 +5,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { GtkBox, GtkImage, GtkProgressBar, GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { type OsdState, osdState } from "../../state/osd.ts";
+import { osdState } from "../../state/osd.ts";
+import type { OsdState } from "../../state/osd.ts";
 import { theme } from "../theme.ts";
 
 const pillWindow = css`

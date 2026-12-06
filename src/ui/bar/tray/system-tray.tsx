@@ -4,12 +4,8 @@ import * as Gdk from "@gtkx/gi/gdk";
 import { GtkBox, GtkButton, GtkGestureClick } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
-import {
-  activateTrayItem,
-  secondaryActivateTrayItem,
-  type TrayItem,
-  trayItems,
-} from "../../../state/tray.ts";
+import { activateTrayItem, secondaryActivateTrayItem, trayItems } from "../../../state/tray.ts";
+import type { TrayItem } from "../../../state/tray.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { TrayIcon } from "./tray-icon.tsx";
 import { TrayMenu } from "./tray-menu.tsx";
@@ -74,7 +70,7 @@ function TrayButton(props: { item: TrayItem }) {
           button={Gdk.BUTTON_SECONDARY}
           // On release, like a left click, so the bar has taken the keyboard by the time it opens.
           onReleased={(_nPress, x, y, gesture) => {
-            if (hasMenu && gesture.getWidget()?.contains(x, y)) {
+            if (hasMenu && gesture.getWidget()?.contains(x, y) === true) {
               setIsMenuOpen(true);
             }
           }}
@@ -94,7 +90,9 @@ function TrayButton(props: { item: TrayItem }) {
           open={isMenuOpen}
           onClosed={() => setIsMenuOpen(false)}
         >
-          {isMenuOpen && <TrayMenu item={item} onDone={() => setIsMenuOpen(false)} />}
+          {isMenuOpen && (
+            <TrayMenu key={item.key} item={item} onDone={() => setIsMenuOpen(false)} />
+          )}
         </BarDropdown>
       )}
     </GtkButton>

@@ -3,7 +3,8 @@ import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkImage, GtkLabel, GtkMenuButton } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { audioState, type PrivacyKind, type PrivacyUse } from "../../../state/audio.ts";
+import { audioState } from "../../../state/audio.ts";
+import type { PrivacyKind, PrivacyUse } from "../../../state/audio.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { theme } from "../../theme.ts";
 

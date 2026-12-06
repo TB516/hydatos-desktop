@@ -1,20 +1,22 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, type Scope, Stream } from "effect";
+import { Effect, Stream } from "effect";
+import type { Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import { privatePipewire, recordMicrophone } from "../../../tests/fixtures/pipewire.ts";
-import { Audio, type AudioState } from "./audio.ts";
+import { Audio } from "./audio.ts";
+import type { AudioState } from "./audio.ts";
 
 /**
  * Runs `use` against an Audio service connected to its own private PipeWire, once WirePlumber
  * has picked the test speaker and microphone as the defaults. PipeWire and WirePlumber stop
  * with the test's scope, even when it times out.
  */
-function withAudio<A>(
+function withAudio<A, E>(
   use: (
     audio: Audio["Service"],
     remote: string,
-  ) => Effect.Effect<A, unknown, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
+  ) => Effect.Effect<A, E, ChildProcessSpawner.ChildProcessSpawner | Scope.Scope>,
 ) {
   return Effect.gen(function* () {
     const remote = yield* privatePipewire;
@@ -159,8 +161,8 @@ it.live("makes another output or input the default", () =>
       yield* audio.setDefaultOutput(headphones?.id ?? -1);
       yield* audio.setDefaultInput(headset?.id ?? -1);
       const switched = yield* stateWhere(audio, () => true);
-      const unknownOutput = yield* audio.setDefaultOutput(9_999).pipe(Effect.flip);
-      const unknownInput = yield* audio.setDefaultInput(9_999).pipe(Effect.flip);
+      const unknownOutput = yield* audio.setDefaultOutput(9999).pipe(Effect.flip);
+      const unknownInput = yield* audio.setDefaultInput(9999).pipe(Effect.flip);
 
       expect(switched.speaker?.description).toBe("Test Headphones");
       expect(switched.microphone?.description).toBe("Test Headset Microphone");

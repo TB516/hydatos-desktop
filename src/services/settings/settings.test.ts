@@ -2,7 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Context, Effect, FileSystem, Layer, Queue, Stream } from "effect";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
-import { type SettingsError, Settings } from "./settings.ts";
+import { Settings } from "./settings.ts";
+import type { SettingsError } from "./settings.ts";
 
 /**
  * Starts settings on files in a temporary folder, following `changes` first and then `errors`,

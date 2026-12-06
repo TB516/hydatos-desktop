@@ -2,7 +2,7 @@ import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { shellRuntime } from "./runtime.ts";
 
-const OSD_TIMEOUT_MS = 1_500;
+const OSD_TIMEOUT_MS = 1500;
 
 /** Contents of the on-screen display pill (volume, brightness, or mute indicator). */
 export type OsdState = {

@@ -17,7 +17,7 @@ test("shows an OSD pill, clamps its level, and hides it after 1.5 seconds", asyn
     level: 1,
   });
 
-  await vi.advanceTimersByTimeAsync(1_499);
+  await vi.advanceTimersByTimeAsync(1499);
   expect(registry.get(osdState)).not.toBeNull();
 
   await vi.advanceTimersByTimeAsync(1);

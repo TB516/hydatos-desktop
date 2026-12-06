@@ -1,6 +1,7 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Effect, type Scope } from "effect";
+import { Effect } from "effect";
+import type { Scope } from "effect";
 import { PROPERTIES_INTERFACE } from "./client.ts";
 
 /** Common D-Bus type signatures accepted by our exported interfaces. */

@@ -1,7 +1,8 @@
 // Test fixtures for code that changes the backlight: a pretend `/sys/class/backlight` in a
 // temporary folder, and a stand-in Logind.
 
-import { Effect, type FileSystem, Queue, Stream } from "effect";
+import { Effect, Queue, Stream } from "effect";
+import type { FileSystem } from "effect";
 import { Logind } from "../../src/services/logind.ts";
 
 /** A call the stand-in Logind received. */

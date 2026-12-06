@@ -1,13 +1,8 @@
 import * as NodeSocket from "@effect/platform-node/NodeSocket";
 import { Cause, Context, Duration, Effect, Layer, Schema, Stream } from "effect";
 import * as Socket from "effect/socket/Socket";
-import {
-  encodeMessage,
-  makeMessageFramer,
-  readArgs,
-  type WaylandArg,
-  type WaylandMessage,
-} from "./wayland-wire.ts";
+import { encodeMessage, makeMessageFramer, readArgs } from "./wayland-wire.ts";
+import type { WaylandArg, WaylandMessage } from "./wayland-wire.ts";
 
 // Object ids are the client's to pick, so each connection uses the same fixed set.
 const DISPLAY_ID = 1;

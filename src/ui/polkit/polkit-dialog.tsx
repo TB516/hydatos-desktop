@@ -7,10 +7,10 @@ import { useCallback, useMemo, useState } from "react";
 import {
   cancelPolkitAuth,
   polkitAgent,
-  type PolkitPrompt,
   polkitPrompt,
   submitPolkitAuth,
 } from "../../state/polkit.ts";
+import type { PolkitPrompt } from "../../state/polkit.ts";
 import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";

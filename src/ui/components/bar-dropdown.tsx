@@ -1,7 +1,8 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkPopover } from "@gtkx/jsx/gtk";
-import { createContext, type ReactNode, useContext, useLayoutEffect, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useState } from "react";
+import type { ReactNode } from "react";
 import type { BarEdge } from "../../state/settings.ts";
 import { theme } from "../theme.ts";
 

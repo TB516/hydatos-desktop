@@ -17,7 +17,7 @@ const LOGIND_MANAGER_INTERFACE = "org.freedesktop.login1.Manager";
 const LOGIND_SESSION_INTERFACE = "org.freedesktop.login1.Session";
 const LOGIND_USER_PATH = "/org/freedesktop/login1/user/self";
 const LOGIND_USER_INTERFACE = "org.freedesktop.login1.User";
-const LOGIND_TIMEOUT_MS = 5_000;
+const LOGIND_TIMEOUT_MS = 5000;
 
 /** The user's active graphical login session from systemd-logind. */
 export type LogindSession = {

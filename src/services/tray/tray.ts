@@ -28,12 +28,9 @@ import {
   itemKey,
   itemProperties,
   menuItems,
-  type TrayItem,
-  type TrayItemStatus,
-  type TrayMenuItem,
-  type TrayPixmap,
   trayItem,
 } from "./parse.ts";
+import type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap } from "./parse.ts";
 import { serveWatcher, WATCHER_BUS_NAME, WATCHER_PATH } from "./watcher.ts";
 
 export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };
@@ -41,7 +38,7 @@ export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };
 const ITEM_INTERFACE = "org.kde.StatusNotifierItem";
 const MENU_INTERFACE = "com.canonical.dbusmenu";
 /** How long a menu gets to prepare itself before it's read anyway. */
-const MENU_PREPARE_TIMEOUT_MS = 1_000;
+const MENU_PREPARE_TIMEOUT_MS = 1000;
 
 /** A tray app refused a click or a menu request, or isn't on the bus anymore. */
 export class TrayCallFailed extends Schema.TaggedError<
@@ -176,7 +173,7 @@ const makeTray = Effect.fnUntraced(function* (connect: Effect.Effect<Gio.DBusCon
     triggerMenuItem: Effect.fn("Tray.triggerMenuItem")(function* (key: string, menuItemId: number) {
       const menu = yield* menuOf(key);
       // dbusmenu takes a 32-bit timestamp, which libdbusmenu-qt sends in seconds.
-      const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1_000) % 2 ** 32;
+      const timestamp = Math.floor((yield* Clock.currentTimeMillis) / 1000) % 2 ** 32;
 
       yield* call(
         menu,

@@ -7,16 +7,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useState } from "react";
 import { currentTime, formatClockDate, formatClockTime } from "../../../state/clock.ts";
 import { mediaPlayers } from "../../../state/media.ts";
-import {
-  type NotificationCenterState,
-  setNotificationsPanelOpen,
-  shownNotifications,
-} from "../../../state/notifications.ts";
+import { setNotificationsPanelOpen, shownNotifications } from "../../../state/notifications.ts";
+import type { NotificationCenterState } from "../../../state/notifications.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
 import { MediaControls } from "../../media/media-controls.tsx";
 import { NotificationList } from "../../notifications/notification-list.tsx";
 import { theme } from "../../theme.ts";
-import { type CalendarView, localDay } from "./calendar.ts";
+import { localDay } from "./calendar.ts";
+import type { CalendarView } from "./calendar.ts";
 import { MonthCalendar } from "./month-calendar.tsx";
 
 // Same-width digits, so the bar doesn't shift as the minutes change.
@@ -176,9 +174,7 @@ function ClockPanel(props: {
           <NotificationList
             state={props.notifications}
             now={DateTime.toEpochMillis(props.time)}
-            header={(keepFocusInside) => (
-              <MediaControls onRaise={props.onClose} onFocusLeaving={keepFocusInside} />
-            )}
+            onRaiseMedia={props.onClose}
           />
         </GtkBox>
       )}

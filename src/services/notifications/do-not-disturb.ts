@@ -1,6 +1,6 @@
 import * as GLib from "@gtkx/gi/glib";
+import type { Cause } from "effect";
 import {
-  Cause,
   Context,
   Effect,
   Fiber,

@@ -1,5 +1,6 @@
 import { Cause, Effect, Stream } from "effect";
-import { DarkStyle, type DarkStyleState } from "../services/dark-style.ts";
+import { DarkStyle } from "../services/dark-style.ts";
+import type { DarkStyleState } from "../services/dark-style.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { DarkStyleState };

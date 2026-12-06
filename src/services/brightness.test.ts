@@ -2,16 +2,17 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer, Queue } from "effect";
 import { Brightness } from "./brightness.ts";
-import { type LogindCall, makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
+import { makeBacklight, standInLogind } from "../../tests/fixtures/brightness.ts";
+import type { LogindCall } from "../../tests/fixtures/brightness.ts";
 import { Logind } from "./logind.ts";
 
 /**
  * Runs `use` against a Brightness service reading backlights from a temporary folder that
  * `setup` fills in, with the stand-in Logind recording each SetBrightness call.
  */
-function withBacklights<A>(
-  setup: (fs: FileSystem.FileSystem, backlightDir: string) => Effect.Effect<void, unknown>,
-  use: (brightness: Brightness["Service"]) => Effect.Effect<A, unknown>,
+function withBacklights<A, E1, E2>(
+  setup: (fs: FileSystem.FileSystem, backlightDir: string) => Effect.Effect<void, E1>,
+  use: (brightness: Brightness["Service"]) => Effect.Effect<A, E2>,
 ) {
   return Effect.gen(function* () {
     const fs = yield* FileSystem.FileSystem;

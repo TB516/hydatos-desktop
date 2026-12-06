@@ -1,14 +1,14 @@
 import { Cause, Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  type ConnectionStatus,
-  Network,
-  type NetworkState,
-  type PrimaryConnection,
-  type VpnConnection,
-  type WifiNetwork,
-  type WifiSecurity,
-  type WiredNetwork,
+import { Network } from "../services/network/network.ts";
+import type {
+  ConnectionStatus,
+  NetworkState,
+  PrimaryConnection,
+  VpnConnection,
+  WifiNetwork,
+  WifiSecurity,
+  WiredNetwork,
 } from "../services/network/network.ts";
 import { shellRuntime } from "./runtime.ts";
 

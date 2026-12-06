@@ -2,13 +2,8 @@ import * as GLib from "@gtkx/gi/glib";
 import { Duration, Result, Schema, SchemaIssue } from "effect";
 import { Jsonc } from "effect/encoding";
 import type { MenuEntry } from "../launcher/launcher.ts";
-import {
-  COMMAND_ICON,
-  DEFAULT_WALLPAPER_FIT,
-  defaultDocument,
-  type SettingsDocument,
-  SettingsFile,
-} from "./schema.ts";
+import { COMMAND_ICON, DEFAULT_WALLPAPER_FIT, defaultDocument, SettingsFile } from "./schema.ts";
+import type { SettingsDocument } from "./schema.ts";
 
 type IdleProfileFile = SettingsDocument["idle"]["battery"];
 

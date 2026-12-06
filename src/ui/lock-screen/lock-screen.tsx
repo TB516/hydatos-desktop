@@ -39,34 +39,15 @@ export function LockScreen() {
     locked: false,
     monitors: [],
   }));
-  const fallbackIdsRef = useRef(new WeakMap<Gdk.Monitor, number>());
-  const nextIdRef = useRef(0);
 
   if (!state.locked) {
     return null;
   }
 
-  const keyForMonitor = (monitor: Gdk.Monitor) => {
-    const connector = monitor.getConnector();
-
-    if (connector !== null) {
-      return connector;
-    }
-
-    let id = fallbackIdsRef.current.get(monitor);
-
-    if (id === undefined) {
-      id = nextIdRef.current++;
-      fallbackIdsRef.current.set(monitor, id);
-    }
-
-    return `monitor-${id}`;
-  };
-
   return (
     <>
-      {state.monitors.map((monitor) => (
-        <LockMonitorWindow key={keyForMonitor(monitor)} monitor={monitor} />
+      {state.monitors.map((monitor, index) => (
+        <LockMonitorWindow key={monitor.getConnector() ?? `monitor-${index}`} monitor={monitor} />
       ))}
     </>
   );

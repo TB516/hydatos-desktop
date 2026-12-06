@@ -4,11 +4,8 @@ import { Effect, Exit, Scope } from "effect";
 import assert from "node:assert";
 import { afterEach, expect, test, vi } from "vitest";
 import { clickButton, openClockPanel } from "../../../../tests/fixtures/clock-panel.tsx";
-import {
-  type FakePlayerState,
-  fakeMediaPlayer,
-  playingPlayer,
-} from "../../../../tests/fixtures/mpris.ts";
+import { fakeMediaPlayer, playingPlayer } from "../../../../tests/fixtures/mpris.ts";
+import type { FakePlayerState } from "../../../../tests/fixtures/mpris.ts";
 
 const playerScopes: Array<Scope.Closeable> = [];
 

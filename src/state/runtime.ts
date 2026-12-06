@@ -1,7 +1,8 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Layer, Logger, type LogLevel } from "effect";
+import { Layer, Logger } from "effect";
+import type { LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Audio } from "../services/audio/audio.ts";
 import { Authenticator } from "../services/authenticator.ts";

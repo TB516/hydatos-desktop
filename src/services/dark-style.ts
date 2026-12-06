@@ -44,16 +44,15 @@ export class DarkStyle extends Context.Service<
       // Opens the settings on first use. Opening a schema that isn't installed aborts the
       // process, so it's looked up first.
       const getSettings = yield* Effect.cached(
-        Effect.sync(() => {
+        Effect.try(() => {
           const schema =
             Gio.SettingsSchemaSource.getDefault()?.lookup(INTERFACE_SCHEMA, true) ?? null;
           return schema !== null && schema.hasKey(COLOR_SCHEME_KEY)
             ? Gio.Settings.new(INTERFACE_SCHEMA)
             : null;
         }).pipe(
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("The dark style setting is unavailable", Cause.die(defect)).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("The dark style setting is unavailable", Cause.fail(error)).pipe(
               Effect.as(null),
             ),
           ),

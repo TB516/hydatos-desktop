@@ -1,5 +1,6 @@
 import { Effect, Stream } from "effect";
-import { Polkit, type PolkitPrompt } from "../services/polkit.ts";
+import { Polkit } from "../services/polkit/polkit.ts";
+import type { PolkitPrompt } from "../services/polkit/queue.ts";
 import { shellRuntime } from "./runtime.ts";
 
 export type { PolkitPrompt };

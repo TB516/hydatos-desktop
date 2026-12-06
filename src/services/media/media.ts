@@ -10,7 +10,8 @@ import {
   nameOwnerChanged,
   propertiesChanged,
   subscribeDBusSignal,
-} from "../dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "../dbus/client.ts";
 import { makeArtLoader } from "./art.ts";
 import {
   decodeProperties,
@@ -29,7 +30,6 @@ const BUS_NAME_PREFIX = "org.mpris.MediaPlayer2.";
 const MPRIS_PATH = "/org/mpris/MediaPlayer2";
 const ROOT_INTERFACE = "org.mpris.MediaPlayer2";
 const PLAYER_INTERFACE = "org.mpris.MediaPlayer2.Player";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 
 const decodeNames = Schema.decodeUnknownEffect(Schema.Array(Schema.String));
 
@@ -290,20 +290,20 @@ function watchPlayer(bus: Gio.DBusConnection, busName: string): Stream.Stream<vo
 
 /** Every name on the bus, or none when the bus can't list them. */
 function listNames(bus: Gio.DBusConnection): Effect.Effect<ReadonlyArray<string>> {
-  return callDBus(bus, {
-    busName: "org.freedesktop.DBus",
-    objectPath: "/org/freedesktop/DBus",
-    interfaceName: "org.freedesktop.DBus",
-    method: "ListNames",
-    replyType: "(as)",
-  }).pipe(
-    Effect.flatMap((reply) => decodeNames(reply.getChildValue(0).recursiveUnpack())),
+  return callDBus(
+    bus,
+    {
+      busName: "org.freedesktop.DBus",
+      objectPath: "/org/freedesktop/DBus",
+      interfaceName: "org.freedesktop.DBus",
+      method: "ListNames",
+      replyType: "(as)",
+    },
+    (reply) => reply.getChildValue(0).recursiveUnpack(),
+  ).pipe(
+    Effect.flatMap(decodeNames),
     Effect.catch((error) =>
       Effect.logWarning("Can't list media players", Cause.fail(error)).pipe(Effect.as([])),
-    ),
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logWarning("Can't list media players", Cause.die(defect)).pipe(Effect.as([])),
     ),
   );
 }
@@ -317,14 +317,18 @@ type PlayerRead = {
 /** Reads both of a player's interfaces, or null when it's gone or can't be read. */
 function readPlayer(bus: Gio.DBusConnection, busName: string): Effect.Effect<PlayerRead | null> {
   const getAll = (interfaceName: string) =>
-    callDBus(bus, {
-      busName,
-      objectPath: MPRIS_PATH,
-      interfaceName: PROPERTIES_INTERFACE,
-      method: "GetAll",
-      parameters: new GLib.Variant("(s)", [interfaceName]),
-      replyType: "(a{sv})",
-    }).pipe(Effect.flatMap((reply) => decodeProperties(reply.getChildValue(0).recursiveUnpack())));
+    callDBus(
+      bus,
+      {
+        busName,
+        objectPath: MPRIS_PATH,
+        interfaceName: PROPERTIES_INTERFACE,
+        method: "GetAll",
+        parameters: new GLib.Variant("(s)", [interfaceName]),
+        replyType: "(a{sv})",
+      },
+      (reply) => reply.getChildValue(0).recursiveUnpack(),
+    ).pipe(Effect.flatMap(decodeProperties));
 
   return Effect.gen(function* () {
     const root = rootProperties(yield* getAll(ROOT_INTERFACE));
@@ -339,22 +343,17 @@ function readPlayer(bus: Gio.DBusConnection, busName: string): Effect.Effect<Pla
     Effect.catch((error) =>
       Effect.logDebug("A media player is unreadable", Cause.fail(error)).pipe(Effect.as(null)),
     ),
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logWarning("A media player is unreadable", Cause.die(defect)).pipe(Effect.as(null)),
-    ),
   );
 }
 
 /** The icon from a player's desktop entry, or null when it isn't installed or has none. */
 function appIcon(desktopEntry: string): Effect.Effect<string | null> {
-  return Effect.sync(() => {
+  return Effect.try(() => {
     const icon = GioUnix.DesktopAppInfo.new(`${desktopEntry}.desktop`)?.getIcon()?.toString();
     return icon === undefined || icon === "" ? null : icon;
   }).pipe(
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logDebug("A media player's desktop entry is unreadable", Cause.die(defect)).pipe(
+    Effect.catch((error) =>
+      Effect.logDebug("A media player's desktop entry is unreadable", Cause.fail(error)).pipe(
         Effect.as(null),
       ),
     ),

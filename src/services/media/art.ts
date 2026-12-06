@@ -83,10 +83,6 @@ const loadArt = Effect.fnUntraced(
   Effect.catch((error) =>
     Effect.logDebug("A track's art is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
   ),
-  // A GTKX binding that throws is a defect, which shouldn't take the player's card with it.
-  Effect.catchDefect((defect) =>
-    Effect.logWarning("A track's art is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
-  ),
 );
 
 /**

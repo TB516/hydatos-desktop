@@ -17,12 +17,11 @@ import {
 } from "effect";
 import {
   applySettingsText,
-  defaultDocument,
   defaultSettings,
   resolveSettings,
-  type SettingsDocument,
   type ShellSettings,
-} from "./schema.ts";
+} from "./resolve.ts";
+import { defaultDocument, type SettingsDocument } from "./schema.ts";
 
 /** How long a save has to settle, so an editor's several steps for one save reload once. */
 const SAVE_SETTLE_TIME = Duration.millis(50);

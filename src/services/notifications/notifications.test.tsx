@@ -5,7 +5,7 @@ import * as GLib from "@gtkx/gi/glib";
 import { Effect, Queue, Schedule, type Scope } from "effect";
 import { ownBus } from "../../../tests/fixtures/dbus.ts";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
-import { callDBus, subscribeDBusSignal } from "../dbus.ts";
+import { callDBus, subscribeDBusSignal } from "../dbus/client.ts";
 import { type NotificationEvent, Notifications } from "./notifications.ts";
 
 const NAME = "org.freedesktop.Notifications";

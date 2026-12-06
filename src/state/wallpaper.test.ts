@@ -1,10 +1,7 @@
 import { Result } from "effect";
 import { expect, test } from "vitest";
-import {
-  applySettingsText,
-  defaultDocument,
-  resolveSettings,
-} from "../services/settings/schema.ts";
+import { applySettingsText, resolveSettings } from "../services/settings/resolve.ts";
+import { defaultDocument } from "../services/settings/schema.ts";
 import { desktopWallpaper, lockWallpaper } from "./wallpaper.ts";
 
 function settings(text: string) {

@@ -4,7 +4,7 @@
 
 import * as GLib from "@gtkx/gi/glib";
 import { Effect } from "effect";
-import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus.ts";
+import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus/server.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 
 const DAEMON_PATH = "/org/freedesktop/UPower/PowerProfiles";

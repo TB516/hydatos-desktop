@@ -106,10 +106,6 @@ export class Audio extends Context.Service<
             Effect.catch((error) =>
               Effect.logWarning("PipeWire is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
             ),
-            // A GTKX binding that throws is a defect, which would otherwise stay cached.
-            Effect.catchDefect((defect) =>
-              Effect.logWarning("PipeWire is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
-            ),
           ),
         );
 

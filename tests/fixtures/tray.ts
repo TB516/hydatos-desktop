@@ -7,13 +7,8 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect, Queue } from "effect";
-import {
-  callDBus,
-  type DBusInterfaceSpec,
-  exportDBusObject,
-  nameOwnerChanged,
-  subscribeDBusSignal,
-} from "../../src/services/dbus.ts";
+import { callDBus, nameOwnerChanged, subscribeDBusSignal } from "../../src/services/dbus/client.ts";
+import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus/server.ts";
 import { watcherInterface } from "../../src/services/tray/watcher.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 

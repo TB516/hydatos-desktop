@@ -19,7 +19,8 @@ import {
   nameOwnerChanged,
   propertiesChanged,
   subscribeDBusSignal,
-} from "../dbus.ts";
+  PROPERTIES_INTERFACE,
+} from "../dbus/client.ts";
 import {
   decodeMenuLayout,
   decodeProperties,
@@ -39,7 +40,6 @@ export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };
 
 const ITEM_INTERFACE = "org.kde.StatusNotifierItem";
 const MENU_INTERFACE = "com.canonical.dbusmenu";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 /** How long a menu gets to prepare itself before it's read anyway. */
 const MENU_PREPARE_TIMEOUT_MS = 1_000;
 
@@ -79,29 +79,29 @@ const makeTray = Effect.fnUntraced(function* (connect: Effect.Effect<Gio.DBusCon
     interfaceName: string,
     method: string,
     parameters: GLib.Variant,
-    replyType?: string,
   ) {
     const bus = yield* requireBus;
 
-    return yield* callDBus(bus, {
-      ...target,
-      interfaceName,
-      method,
-      parameters,
-      ...(replyType === undefined ? {} : { replyType }),
-    }).pipe(Effect.mapError((error) => new TrayCallFailed({ message: error.message })));
+    yield* callDBus(bus, { ...target, interfaceName, method, parameters }).pipe(
+      Effect.mapError((error) => new TrayCallFailed({ message: error.message })),
+    );
   });
 
   const menuOf = Effect.fnUntraced(function* (key: string) {
     const item = itemAddress(key);
-    const reply = yield* call(
-      item,
-      PROPERTIES_INTERFACE,
-      "Get",
-      new GLib.Variant("(ss)", [ITEM_INTERFACE, "Menu"]),
-      "(v)",
-    );
-    const menuPath = yield* decodeString(reply.getChildValue(0).recursiveUnpack()).pipe(
+    const bus = yield* requireBus;
+    const menuPath = yield* callDBus(
+      bus,
+      {
+        ...item,
+        interfaceName: PROPERTIES_INTERFACE,
+        method: "Get",
+        parameters: new GLib.Variant("(ss)", [ITEM_INTERFACE, "Menu"]),
+        replyType: "(v)",
+      },
+      (reply) => reply.getChildValue(0).recursiveUnpack(),
+    ).pipe(
+      Effect.flatMap(decodeString),
       Effect.mapError((error) => new TrayCallFailed({ message: error.message })),
     );
 
@@ -126,14 +126,18 @@ const makeTray = Effect.fnUntraced(function* (connect: Effect.Effect<Gio.DBusCon
       timeoutMs: MENU_PREPARE_TIMEOUT_MS,
     }).pipe(Effect.ignore);
 
-    const reply = yield* call(
-      menu,
-      MENU_INTERFACE,
-      "GetLayout",
-      new GLib.Variant("(iias)", [parentId, -1, []]),
-      "(u(ia{sv}av))",
-    );
-    const [, [, , children]] = yield* decodeMenuLayout(reply.recursiveUnpack()).pipe(
+    const [, [, , children]] = yield* callDBus(
+      bus,
+      {
+        ...menu,
+        interfaceName: MENU_INTERFACE,
+        method: "GetLayout",
+        parameters: new GLib.Variant("(iias)", [parentId, -1, []]),
+        replyType: "(u(ia{sv}av))",
+      },
+      (reply) => reply.recursiveUnpack(),
+    ).pipe(
+      Effect.flatMap(decodeMenuLayout),
       Effect.mapError((error) => new TrayCallFailed({ message: error.message })),
     );
 
@@ -407,21 +411,21 @@ function watchItem(bus: Gio.DBusConnection, key: string): Stream.Stream<void> {
 
 /** The watcher's registered items, or none while there's no watcher. */
 function readRegistered(bus: Gio.DBusConnection): Effect.Effect<ReadonlyArray<string>> {
-  return callDBus(bus, {
-    busName: WATCHER_BUS_NAME,
-    objectPath: WATCHER_PATH,
-    interfaceName: PROPERTIES_INTERFACE,
-    method: "Get",
-    parameters: new GLib.Variant("(ss)", [WATCHER_BUS_NAME, "RegisteredStatusNotifierItems"]),
-    replyType: "(v)",
-  }).pipe(
-    Effect.flatMap((reply) => decodeStrings(reply.getChildValue(0).recursiveUnpack())),
+  return callDBus(
+    bus,
+    {
+      busName: WATCHER_BUS_NAME,
+      objectPath: WATCHER_PATH,
+      interfaceName: PROPERTIES_INTERFACE,
+      method: "Get",
+      parameters: new GLib.Variant("(ss)", [WATCHER_BUS_NAME, "RegisteredStatusNotifierItems"]),
+      replyType: "(v)",
+    },
+    (reply) => reply.getChildValue(0).recursiveUnpack(),
+  ).pipe(
+    Effect.flatMap(decodeStrings),
     Effect.catch((error) =>
       Effect.logDebug("The tray watcher is unavailable", Cause.fail(error)).pipe(Effect.as([])),
-    ),
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logWarning("The tray watcher is unavailable", Cause.die(defect)).pipe(Effect.as([])),
     ),
   );
 }
@@ -430,21 +434,21 @@ function readRegistered(bus: Gio.DBusConnection): Effect.Effect<ReadonlyArray<st
 function readItem(bus: Gio.DBusConnection, key: string): Effect.Effect<TrayItem | null> {
   const address = itemAddress(key);
 
-  return callDBus(bus, {
-    ...address,
-    interfaceName: PROPERTIES_INTERFACE,
-    method: "GetAll",
-    parameters: new GLib.Variant("(s)", [ITEM_INTERFACE]),
-    replyType: "(a{sv})",
-  }).pipe(
-    Effect.flatMap((reply) => decodeProperties(reply.getChildValue(0).recursiveUnpack())),
+  return callDBus(
+    bus,
+    {
+      ...address,
+      interfaceName: PROPERTIES_INTERFACE,
+      method: "GetAll",
+      parameters: new GLib.Variant("(s)", [ITEM_INTERFACE]),
+      replyType: "(a{sv})",
+    },
+    (reply) => reply.getChildValue(0).recursiveUnpack(),
+  ).pipe(
+    Effect.flatMap(decodeProperties),
     Effect.map((properties) => trayItem(address, itemProperties(properties))),
     Effect.catch((error) =>
       Effect.logDebug("A tray item is unreadable", Cause.fail(error)).pipe(Effect.as(null)),
-    ),
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logWarning("A tray item is unreadable", Cause.die(defect)).pipe(Effect.as(null)),
     ),
   );
 }

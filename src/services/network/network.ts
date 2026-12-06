@@ -123,12 +123,6 @@ export class Network extends Context.Service<
               Effect.as(null),
             ),
           ),
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("NetworkManager is unavailable", Cause.die(defect)).pipe(
-              Effect.as(null),
-            ),
-          ),
         ),
       );
 

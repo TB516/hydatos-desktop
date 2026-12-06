@@ -17,7 +17,8 @@ import { Logind } from "../../services/logind.ts";
 import { SessionLock, type SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
 import { shellRuntime } from "../../state/runtime.ts";
-import { LockScreen, LockScreenContent } from "./lock-screen.tsx";
+import { LockScreenContent } from "./lock-screen-content.tsx";
+import { LockScreen } from "./lock-screen.tsx";
 
 const shieldHint = "Press any key or click to unlock";
 

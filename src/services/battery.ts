@@ -107,17 +107,15 @@ export class Battery extends Context.Service<
         Effect.tryPromise(() => UPowerGlib.Client.newAsync()).pipe(
           Effect.timeout("5 seconds"),
           Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }),
-          Effect.map((client) => {
-            // UPower returns no display device when it fails to make one.
-            const displayDevice: UPowerGlib.Device | null = client.getDisplayDevice();
-            return displayDevice === null ? null : { client, displayDevice };
-          }),
+          Effect.flatMap((client) =>
+            Effect.try(() => {
+              // UPower returns no display device when it fails to make one.
+              const displayDevice: UPowerGlib.Device | null = client.getDisplayDevice();
+              return displayDevice === null ? null : { client, displayDevice };
+            }),
+          ),
           Effect.catch((error) =>
             Effect.logWarning("UPower is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
-          ),
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
           ),
         ),
       );
@@ -148,12 +146,12 @@ export class Battery extends Context.Service<
               { bufferSize: 1, strategy: "sliding" },
             );
 
-            // Reads after the signal that ticked has finished, never inside it. A GTKX binding
-            // that throws is a defect, which would otherwise end the stream and with it `Idle`.
+            // Reads after the signal that ticked has finished, never inside it. A read that fails
+            // shows the battery as unavailable rather than ending the stream, and with it `Idle`.
             const readState = (devices: ReadonlyArray<UPowerGlib.Device>) =>
-              Effect.sync(() => batteryState(displayDevice, client.getOnBattery(), devices)).pipe(
-                Effect.catchDefect((defect) =>
-                  Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(
+              Effect.try(() => batteryState(displayDevice, client.getOnBattery(), devices)).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("UPower is unavailable", Cause.fail(error)).pipe(
                     Effect.as(unavailableState),
                   ),
                 ),

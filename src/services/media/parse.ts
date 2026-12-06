@@ -1,7 +1,8 @@
 import type * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
-import { Option, Result, Schema } from "effect";
+import { Result, Schema } from "effect";
 import { Base64 } from "effect/encoding";
+import { booleanProperty, propertyOf, stringProperty } from "../dbus/client.ts";
 
 /** Where a player is in its track, from MPRIS's `PlaybackStatus`. */
 export type MediaPlaybackStatus = "playing" | "paused" | "stopped";
@@ -35,14 +36,6 @@ export type MediaPlayer = {
   readonly lastActiveAt: number;
 };
 
-/** Reads one property, or undefined when it's missing or isn't the shape the spec gives it. */
-function propertyOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
-  const decode = Schema.decodeUnknownOption(schema);
-  return (value: unknown): S["Type"] | undefined => Option.getOrUndefined(decode(value));
-}
-
-const stringProperty = propertyOf(Schema.String);
-const booleanProperty = propertyOf(Schema.Boolean);
 // The spec says `as`, and some players send a single string anyway.
 const recordProperty = propertyOf(Schema.Record(Schema.String, Schema.Unknown));
 const stringsProperty = propertyOf(Schema.Union([Schema.String, Schema.Array(Schema.String)]));

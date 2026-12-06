@@ -1,15 +1,7 @@
 import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css } from "@gtkx/css";
-import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import {
-  GtkBox,
-  GtkButton,
-  GtkDropDown,
-  GtkEventControllerKey,
-  GtkLabel,
-  GtkPasswordEntry,
-} from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkDropDown, GtkLabel, GtkPasswordEntry } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useMemo, useState } from "react";
 import {
@@ -19,31 +11,9 @@ import {
   polkitPrompt,
   submitPolkitAuth,
 } from "../../state/polkit.ts";
-import { OverlayWindow } from "../components/overlay-window.tsx";
+import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
-
-const backdrop = css`
-  background-color: rgba(0, 0, 0, 0.45);
-`;
-
-const card = css`
-  padding: 24px;
-  border-radius: ${theme.radiusCard};
-  border: 1px solid ${theme.cardBorder};
-  background-color: ${theme.cardBg};
-  color: ${theme.cardFg};
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-`;
-
-const heading = css`
-  font-size: 1.25em;
-  font-weight: 800;
-`;
-
-const messageLabel = css`
-  color: alpha(${theme.cardFg}, 0.85);
-`;
 
 const usernameLabel = css`
   font-size: 1.05em;
@@ -62,39 +32,6 @@ const identityDropdown = css`
   }
 `;
 
-const passwordEntry = css`
-  min-height: 38px;
-  padding: 0 6px;
-  border-radius: ${theme.radiusRow};
-  border: 1px solid ${theme.cardBorder};
-  background-color: alpha(${theme.cardFg}, 0.08);
-  color: ${theme.cardFg};
-
-  &:focus-within {
-    border-color: var(--accent-bg-color);
-    outline-color: alpha(var(--accent-bg-color), 0.35);
-  }
-`;
-
-const errorLabel = css`
-  color: ${theme.errorFg};
-`;
-
-const dialogButton = css`
-  min-height: 38px;
-  border-radius: ${theme.radiusRow};
-  font-weight: bold;
-`;
-
-const cancelButton = css`
-  background-color: alpha(${theme.cardFg}, 0.1);
-  color: ${theme.cardFg};
-
-  &:hover {
-    background-color: ${theme.rowHoverBg};
-  }
-`;
-
 /**
  * Modal password prompt shown when Polkit requests user authentication. It fades in and out, and
  * keeps showing the last prompt while it fades out. A queued prompt replaces the one before it in
@@ -103,18 +40,13 @@ const cancelButton = css`
 export function PolkitDialog() {
   useAtomMount(polkitAgent);
   const prompt = AsyncResult.getOrElse(useAtomValue(polkitPrompt), () => null);
-  const [shown, setShown] = useState(prompt);
-  const hide = useCallback(() => setShown(null), []);
-
-  if (prompt !== null && prompt !== shown) {
-    setShown(prompt);
-  }
+  const { shown, visible, onHidden } = useLastShown(prompt);
 
   if (shown === null) {
     return null;
   }
 
-  return <PolkitWindow prompt={shown} visible={prompt !== null} onHidden={hide} />;
+  return <PolkitWindow prompt={shown} visible={visible} onHidden={onHidden} />;
 }
 
 function PolkitWindow(props: { prompt: PolkitPrompt; visible: boolean; onHidden: () => void }) {
@@ -125,29 +57,15 @@ function PolkitWindow(props: { prompt: PolkitPrompt; visible: boolean; onHidden:
   };
 
   return (
-    <OverlayWindow
-      namespace="hydatos-polkit"
+    <DialogWindow
+      name="hydatos-polkit-dialog"
       visible={props.visible}
       onHidden={props.onHidden}
-      onClose={handleCancel}
-      controllers={
-        <GtkEventControllerKey
-          onKeyPressed={(keyval) => {
-            if (keyval === Gdk.KEY_Escape) {
-              handleCancel();
-              return true;
-            }
-
-            return false;
-          }}
-        />
-      }
+      onCancel={handleCancel}
     >
-      <GtkBox cssClasses={["hydatos-polkit-backdrop", backdrop]}>
-        {/* Each prompt starts with an empty password and its first identity. */}
-        <PolkitPromptCard key={props.prompt.cookie} prompt={props.prompt} onCancel={handleCancel} />
-      </GtkBox>
-    </OverlayWindow>
+      {/* Each prompt starts with an empty password and its first identity. */}
+      <PolkitPromptCard key={props.prompt.cookie} prompt={props.prompt} onCancel={handleCancel} />
+    </DialogWindow>
   );
 }
 
@@ -179,23 +97,14 @@ function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void })
   };
 
   return (
-    <GtkBox
-      orientation={Gtk.Orientation.VERTICAL}
-      halign={Gtk.Align.CENTER}
-      valign={Gtk.Align.CENTER}
-      hexpand
-      vexpand
-      widthRequest={340}
-      spacing={12}
-      cssClasses={["hydatos-polkit-dialog", card]}
-    >
-      <GtkLabel label="Authentication Required" cssClasses={[heading]} />
+    <>
+      <GtkLabel label="Authentication Required" cssClasses={[dialogStyles.heading]} />
       <GtkLabel
         label={props.prompt.message}
         wrap
         maxWidthChars={34}
         justify={Gtk.Justification.CENTER}
-        cssClasses={[messageLabel]}
+        cssClasses={[dialogStyles.message]}
       />
 
       {selectedIdentity !== undefined && (
@@ -226,7 +135,7 @@ function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void })
         placeholderText="Password"
         showPeekIcon
         sensitive={!props.prompt.authenticating}
-        cssClasses={[passwordEntry]}
+        cssClasses={[dialogStyles.passwordEntry]}
         onChanged={(entry) => setPassword(entry.getText())}
         onActivate={handleSubmit}
       />
@@ -237,23 +146,23 @@ function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void })
           wrap
           maxWidthChars={34}
           justify={Gtk.Justification.CENTER}
-          cssClasses={[errorLabel]}
+          cssClasses={[dialogStyles.error]}
         />
       )}
 
       <GtkBox spacing={10} homogeneous marginTop={4}>
         <GtkButton
           label="Cancel"
-          cssClasses={[dialogButton, cancelButton]}
+          cssClasses={[dialogStyles.button, dialogStyles.neutralButton]}
           onClicked={props.onCancel}
         />
         <GtkButton
           label="Authenticate"
-          cssClasses={["suggested-action", dialogButton]}
+          cssClasses={["suggested-action", dialogStyles.button]}
           sensitive={!props.prompt.authenticating && password.length > 0}
           onClicked={handleSubmit}
         />
       </GtkBox>
-    </GtkBox>
+    </>
   );
 }

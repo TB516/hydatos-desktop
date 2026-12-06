@@ -705,7 +705,8 @@ test("asks before restarting, powering off or logging out, and Cancel or Escape 
   expect(
     await screen.findByText("The system will power off automatically in 60 seconds"),
   ).toBeVisible();
-  await userEvent.keyboard("{Escape}");
+  // Aimed at the dialog, since the panel may still be fading out and take a stray key.
+  await userEvent.keyboard(await button("Cancel"), "{Escape}");
   await expectGone("Cancel");
 
   expect(controls.reboot).not.toHaveBeenCalled();

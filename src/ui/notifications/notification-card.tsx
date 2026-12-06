@@ -43,7 +43,7 @@ const bannerCard = css`
   border-color: ${theme.cardBorder};
   background-color: ${theme.cardBg};
   color: ${theme.cardFg};
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.35);
+  box-shadow: ${theme.shadowFloating};
 `;
 
 // In the clock panel, a raised card like Quick Settings' drawers.

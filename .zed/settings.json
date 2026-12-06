@@ -1,10 +1,16 @@
 {
-  // Run the Effect-patched TypeScript server instead of the extension's stock copy.
+  // Run the Effect-patched TypeScript and Oxlint servers instead of stock copies.
   "lsp": {
     "typescript-ls": {
       "binary": {
         "path": "node_modules/.bin/effect-tsgo",
-        "arguments": ["tsc", "--lsp", "--stdio"]
+        "arguments": ["tsc@7.0.2", "--lsp", "--stdio"]
+      }
+    },
+    "oxlint": {
+      "binary": {
+        "path": "node_modules/.bin/effect-tsgo",
+        "arguments": ["oxlint", "--lsp"]
       }
     }
   },

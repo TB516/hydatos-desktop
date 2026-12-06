@@ -57,7 +57,7 @@ The shell runs TypeScript on Node 26 with GTKX 2.0 (React + GTK4/libadwaita/gtk4
 
 ## Tooling, Packaging & Shipping
 
-- **Lint & type-check:** `oxlint.config.ts` combines `@cloudflare/oxlint-config` with `@effect/tsgo`'s `correctness` and `antipattern` presets, running type-aware via `oxlint-tsgolint` (`typeCheck: true` replaces a separate `tsc` step). Unused `oxlint-disable` directives fail `pnpm check`.
+- **Lint & type-check:** `oxlint.config.ts` combines `@cloudflare/oxlint-config` with `@effect/tsgo`'s `correctness` and `antipattern` presets, running type-aware via `oxlint-tsgolint`. `pnpm check` passes `--type-check` on the CLI so TypeScript errors are checked in one pass without making Zed's `oxlint` LSP duplicate them alongside `typescript-ls`. Unused `oxlint-disable` directives fail `pnpm check`.
 - **Packaging (`packaging/`):**
   - `packaging/hydatos-shell` (`/usr/bin/hydatos-shell`) runs `/usr/lib/hydatos-shell/bundle.mjs` (or `$HYDATOS_SHELL_DIR`) using the image's private Node (`/usr/libexec/hydatos/node`) and sets `LD_PRELOAD=libgtk4-layer-shell.so.0` only when starting the shell (not CLI subcommands). `gtk4-layer-shell` must preload before `libwayland-client`.
   - `packaging/hydatos-shell.service` ties to `graphical-session.target` and sets `SuccessExitStatus=130` so Effect's normal stop exit code isn't marked failed on logout.

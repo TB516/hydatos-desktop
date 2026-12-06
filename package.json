@@ -8,7 +8,7 @@
     "dev": "node scripts/build-pam-helper.ts && LD_PRELOAD=libgtk4-layer-shell.so.0 gtkx dev",
     "build": "gtkx build && node scripts/build-pam-helper.ts dist && node scripts/generate-schema.ts dist",
     "codegen": "gtkx codegen",
-    "check": "gtkx codegen && effect-tsgo oxlint && oxfmt --check && cargo fmt --check --manifest-path native/hydatos-shell-pam/Cargo.toml && cargo clippy --manifest-path native/hydatos-shell-pam/Cargo.toml --target-dir .cache/pam/target -- -D warnings",
+    "check": "gtkx codegen && effect-tsgo oxlint --type-check && oxfmt --check && cargo fmt --check --manifest-path native/hydatos-shell-pam/Cargo.toml && cargo clippy --manifest-path native/hydatos-shell-pam/Cargo.toml --target-dir .cache/pam/target -- -D warnings",
     "fix": "effect-tsgo oxlint --fix && oxfmt && cargo fmt --manifest-path native/hydatos-shell-pam/Cargo.toml",
     "test": "node scripts/build-sway.ts && node scripts/build-pam-helper.ts && vitest run"
   },
@@ -35,7 +35,6 @@
     "oxfmt": "0.81.0",
     "oxlint": "1.96.0",
     "oxlint-tsgolint": "7.0.2009",
-    "typescript": "7.0.2",
     "vitest": "5.1.2"
   },
   "engines": {

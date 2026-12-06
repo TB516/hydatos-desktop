@@ -7,6 +7,7 @@ import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { randomBytes } from "node:crypto";
 import { closeSync, openSync } from "node:fs";
 import { basename } from "node:path";
+import { callDBus, getSessionBus } from "../dbus/client.ts";
 
 const SYSTEMD_BUS_NAME = "org.freedesktop.systemd1";
 const SYSTEMD_OBJECT_PATH = "/org/freedesktop/systemd1";
@@ -47,7 +48,7 @@ export class LaunchFailed extends Schema.TaggedError<
  */
 export function scopeUnitName(name: string, random = randomBytes(4).toString("hex")): string {
   const base = basename(name).replace(/\.desktop$/, "");
-  const sanitized = base.replace(/[^A-Za-z0-9._:@]/g, "_").replace(/^_+|_+$/g, "");
+  const sanitized = base.replaceAll(/[^A-Za-z0-9._:@]/g, "_").replaceAll(/^_+|_+$/g, "");
   const unitPart = sanitized || "command";
 
   return `app-hydatos-${unitPart}-${random}.scope`;
@@ -313,48 +314,41 @@ function findInstalledTerminalId(): string | null {
 }
 
 function movePidToSystemdScope(pid: number, unitName: string, description: string) {
-  return Effect.tryPromise(async () => {
-    const bus = Gio.busGetSync(Gio.BusType.SESSION, null);
+  return Effect.gen(function* () {
+    const bus = yield* getSessionBus;
+
+    if (bus === null) {
+      return;
+    }
+
+    const property = (name: string, value: GLib.Variant) =>
+      GLib.Variant.newTuple([GLib.Variant.newString(name), GLib.Variant.newVariant(value)]);
     const properties = GLib.Variant.newArray(new GLib.VariantType("(sv)"), [
-      GLib.Variant.newTuple([
-        GLib.Variant.newString("PIDs"),
-        GLib.Variant.newVariant(
-          GLib.Variant.newArray(new GLib.VariantType("u"), [GLib.Variant.newUint32(pid)]),
-        ),
-      ]),
-      GLib.Variant.newTuple([
-        GLib.Variant.newString("CollectMode"),
-        GLib.Variant.newVariant(GLib.Variant.newString("inactive-or-failed")),
-      ]),
-      GLib.Variant.newTuple([
-        GLib.Variant.newString("Slice"),
-        GLib.Variant.newVariant(GLib.Variant.newString("app.slice")),
-      ]),
-      GLib.Variant.newTuple([
-        GLib.Variant.newString("Description"),
-        GLib.Variant.newVariant(GLib.Variant.newString(description)),
-      ]),
+      property(
+        "PIDs",
+        GLib.Variant.newArray(new GLib.VariantType("u"), [GLib.Variant.newUint32(pid)]),
+      ),
+      property("CollectMode", GLib.Variant.newString("inactive-or-failed")),
+      property("Slice", GLib.Variant.newString("app.slice")),
+      property("Description", GLib.Variant.newString(description)),
     ]);
     const aux = GLib.Variant.newArray(new GLib.VariantType("(sa(sv))"), []);
-    const parameters = GLib.Variant.newTuple([
-      GLib.Variant.newString(unitName),
-      GLib.Variant.newString("fail"),
-      properties,
-      aux,
-    ]);
 
-    return bus.call(
-      SYSTEMD_BUS_NAME,
-      SYSTEMD_OBJECT_PATH,
-      SYSTEMD_MANAGER_INTERFACE,
-      "StartTransientUnit",
-      parameters,
-      new GLib.VariantType("(o)"),
-      Gio.DBusCallFlags.NONE,
-      5_000,
-    );
+    yield* callDBus(bus, {
+      busName: SYSTEMD_BUS_NAME,
+      objectPath: SYSTEMD_OBJECT_PATH,
+      interfaceName: SYSTEMD_MANAGER_INTERFACE,
+      method: "StartTransientUnit",
+      parameters: GLib.Variant.newTuple([
+        GLib.Variant.newString(unitName),
+        GLib.Variant.newString("fail"),
+        properties,
+        aux,
+      ]),
+      replyType: "(o)",
+      timeoutMs: 5000,
+    });
   }).pipe(
-    Effect.asVoid,
     // Best effort: the app is already launched (and Flatpak or D-Bus services manage their own
     // units), so don't report a failure if systemd isn't running or the process already moved.
     Effect.catch((error) =>

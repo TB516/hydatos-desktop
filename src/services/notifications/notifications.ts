@@ -10,20 +10,29 @@ import {
   Layer,
   PubSub,
   RcRef,
+  Schema,
   Stream,
 } from "effect";
 import { callDBus, getSessionBus } from "../dbus/client.ts";
-import { type DBusInterfaceSpec, exportDBusObject } from "../dbus/server.ts";
-import {
-  type Notification,
-  type NotificationAction,
-  type NotificationImage,
-  type NotificationPixels,
-  type NotificationUrgency,
-  type NotifyCall,
-  readKnownHints,
-  readNotification,
+import { exportDBusObject } from "../dbus/server.ts";
+import type { DBusInterfaceSpec } from "../dbus/server.ts";
+import { readKnownHints, readNotification } from "./parse.ts";
+import type {
+  Notification,
+  NotificationAction,
+  NotificationImage,
+  NotificationPixels,
+  NotificationUrgency,
+  NotifyCall,
 } from "./parse.ts";
+
+/** The bus refused a signal the daemon sent. */
+class SignalNotSent extends Schema.TaggedError<SignalNotSent, { readonly brand: unique symbol }>()(
+  "SignalNotSent",
+  {
+    cause: Schema.Defect(),
+  },
+) {}
 
 export type {
   Notification,
@@ -37,7 +46,7 @@ const NOTIFICATIONS_BUS_NAME = "org.freedesktop.Notifications";
 const NOTIFICATIONS_PATH = "/org/freedesktop/Notifications";
 const SHELL_APP_ID = "io.github.TB516.HydatosShell";
 /** Ids are 32-bit and never 0, which means "a new notification" in `replaces_id`. */
-const MAX_ID = 0xffff_ffff;
+const MAX_ID = 0xff_ff_ff_ff;
 
 /** The `org.freedesktop.Notifications` daemon the shell serves while no other one does. */
 const notificationsInterface = {
@@ -127,9 +136,11 @@ const makeNotifications = Effect.fnUntraced(function* (
   const emit = Effect.fnUntraced(function* (signal: string, parameters: GLib.Variant) {
     const bus = yield* connect;
 
-    yield* Effect.try(() =>
-      bus?.emitSignal(null, NOTIFICATIONS_PATH, NOTIFICATIONS_BUS_NAME, signal, parameters),
-    ).pipe(Effect.ignore({ log: "Warn", message: `Sending ${signal} failed` }));
+    yield* Effect.try({
+      try: () =>
+        bus?.emitSignal(null, NOTIFICATIONS_PATH, NOTIFICATIONS_BUS_NAME, signal, parameters),
+      catch: (cause) => new SignalNotSent({ cause }),
+    }).pipe(Effect.ignore({ log: "Warn", message: `Sending ${signal} failed` }));
   });
 
   // The daemon serves while anything follows the notifications, shared by every follower.
@@ -287,7 +298,7 @@ const makeNotifications = Effect.fnUntraced(function* (
           -1,
         ]),
         replyType: "(u)",
-        timeoutMs: 5_000,
+        timeoutMs: 5000,
       }).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Failed to send desktop notification", Cause.fail(error)),

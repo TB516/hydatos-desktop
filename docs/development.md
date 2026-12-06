@@ -93,7 +93,7 @@ The banner's layer-shell window has its full size from its first frame, so the c
 
 Each notification gets its own banner window, keyed by its ID. When the banner changes to another notification, the shown one fades out first, and only its finished fade-out swaps in the next, which mounts fresh, so it drops in with a full expiry bar. A replaced notification keeps its ID and window and updates in place, and its expiry bar starts over. A banner that starts fading tells the center the pointer left, since its window can go before the pointer does, which would otherwise hold the next banner's timer forever. The card clips its children to its rounded corners with `overflow: hidden`, which leaves its own shadow alone. The bar's countdown is only tested with animations turned on through `render`'s `areAnimationsEnabled`.
 
-`Bluetooth`, `PowerProfiles`, `KeyboardBacklight`, `Logind`, `Tray` and `Media` call D-Bus through `callDBus`, which never starts a service that isn't running: a missing daemon reads as unavailable, or fails the call, instead of being activated. `Network` and `Battery` go through libnm and UPower's own clients instead.
+Every service calls D-Bus methods through `callDBus`, which doesn't start a service that isn't running: a missing daemon reads as unavailable, or fails the call, instead of being activated. `Polkit` needs polkitd, which the bus starts on demand, so it asks the bus to start it with `startDBusService` before registering its agent. `TimeZone` only listens for timedated's changes, which never starts it. `Network` and `Battery` go through libnm and UPower's own clients instead.
 
 ### Media
 
@@ -186,13 +186,19 @@ Effect's `ChildProcess` owns a child's lifetime by default: it signals the child
 - The shell runs on its own copy of Node inside `/usr/lib/hydatos-shell`, kept off `PATH`. A single executable application is out because GTKX has a native addon.
 - `pnpm build` writes everything that goes into `/usr/lib/hydatos-shell` to `dist/`, including the [PAM helper](#pam-helper). BuildStream builds the helper as its own small `kind: cargo` element instead, with `cargo2` sources from its `Cargo.lock` and `buildsystem-rust.bst`, and `hydatos-shell.bst` depends on it. The OS ships the `hydatos-shell` PAM service file.
 - Releases are 0.x git tags. No release tarballs.
-- CI (`.github/workflows/ci.yml`) runs `pnpm check` and `pnpm build` in a Fedora 45 container, which ships the system libraries and GIR files the shell and the test sway build against. It caches the test sway, the PAM helper's Cargo build and the pnpm store.
+- CI (`.github/workflows/ci.yml`) runs `pnpm check`, `pnpm test` and `pnpm build` in a Fedora 45 container, which ships the system libraries and GIR files the shell and the test sway build against. It caches the test sway, the PAM helper's Cargo build and the pnpm store.
 
 ## Tools
 
 All development happens on the host. The Hydatos image ships development headers and a C toolchain. mise provides Node 26, pnpm, uv, meson, ninja and Rust, with `lockfile = true` and a committed `mise.lock`. Commands are pnpm scripts, without mise task aliases.
 
 `pnpm dev` runs the shell in the current session with gtk4-layer-shell preloaded, so it adds bars to your real monitors. `pnpm dev --headless` runs it on a private headless display instead.
+
+`pnpm check` lints, type-checks and checks formatting in about a second, and `pnpm fix` fixes what it can. `pnpm test` runs the tests on their own.
+
+### Lint and type check
+
+`oxlint.config.ts` extends Cloudflare's Oxlint preset and @effect/tsgo's correctness and anti-pattern rules. `effect-tsgo oxlint` runs Oxlint with the Effect rules, type-aware through `oxlint-tsgolint`, and its `typeCheck` option reports TypeScript's own errors, so there's no separate `tsc` step. The config turns off the few rules that clash with GTKX or Effect, each with its reason. A one-off exception is an `oxlint-disable-next-line` comment with a reason after `--`, and an exception that no longer applies fails the check.
 
 ### Test compositor
 
@@ -214,7 +220,7 @@ It uses the first PAM service whose file exists in `/etc/pam.d` or `/usr/lib/pam
 
 `scripts/build-pam-helper.ts` builds it with Cargo from mise's `rust`, keeping Cargo's `target/` in `.cache/pam/target`. `pnpm dev` and `pnpm test` copy it into `.cache/pam` (git-ignored), and mise's `[env]` points `HYDATOS_SHELL_PAM_HELPER` there. `pnpm build` puts it in `dist/` next to the bundle. Without the variable, the shell runs `/usr/lib/hydatos-shell/hydatos-shell-pam`. If the helper is missing, unlocking fails with an error in the journal, but the shell still starts.
 
-`Cargo.lock` is committed, since BuildStream's `cargo2` source needs it for an offline build. `pnpm lint` runs `cargo clippy` on it and `pnpm format` runs `cargo fmt`.
+`Cargo.lock` is committed, since BuildStream's `cargo2` source needs it for an offline build. `pnpm check` runs `cargo clippy` and `cargo fmt --check` on it, and `pnpm fix` runs `cargo fmt`.
 
 To check it by hand, run `printf '%s' 'your password' | .cache/pam/hydatos-shell-pam "$USER"; echo $?`.
 

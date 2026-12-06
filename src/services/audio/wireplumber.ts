@@ -10,7 +10,8 @@ import {
 } from "@gtkx/runtime";
 import { Deferred, Effect, Queue, Schema, Stream } from "effect";
 import { connectScoped } from "../gobject.ts";
-import { type PipewireLink, type PipewireNode, type PrivacyUse, privacyUses } from "./privacy.ts";
+import { privacyUses } from "./privacy.ts";
+import type { PipewireLink, PipewireNode, PrivacyUse } from "./privacy.ts";
 
 export const SPEAKER_CLASS = "Audio/Sink";
 export const MICROPHONE_CLASS = "Audio/Source";
@@ -91,12 +92,15 @@ const WP_INIT_FLAGS = Wp.InitFlags.PIPEWIRE | Wp.InitFlags.SPA_TYPES;
 /** The cubic value of `mixer-api`'s `scale` property, the scale `wpctl` and pavucontrol use. */
 const CUBIC_VOLUME_SCALE = 1;
 
+/** A WirePlumber call that threw, as a failed connection. */
+const unavailable = (error: unknown) =>
+  new PipewireUnavailable({ message: error instanceof Error ? error.message : String(error) });
+
 /** Runs WirePlumber calls, which GTKX throws from when one fails, as a failed connection. */
 function wireplumber<A>(run: () => A) {
   return Effect.try({
     try: run,
-    catch: (error) =>
-      new PipewireUnavailable({ message: error instanceof Error ? error.message : String(error) }),
+    catch: unavailable,
   });
 }
 
@@ -158,14 +162,20 @@ export const connect = Effect.fnUntraced(function* (remote: string | null) {
 });
 
 const loadPlugin = Effect.fnUntraced(function* (core: Wp.Core, module: string, name: string) {
-  yield* Effect.tryPromise(() => core.loadComponent(module, "module", null, name));
+  yield* Effect.tryPromise({
+    try: () => core.loadComponent(module, "module", null, name),
+    catch: unavailable,
+  });
   const plugin = yield* wireplumber(() => Wp.Plugin.find(core, name));
 
   if (plugin === null) {
     return yield* new PipewireUnavailable({ message: `WirePlumber has no ${name} plugin` });
   }
 
-  yield* Effect.tryPromise(() => plugin.activate(Wp.PluginFeatures.ENABLED));
+  yield* Effect.tryPromise({
+    try: () => plugin.activate(Wp.PluginFeatures.ENABLED),
+    catch: unavailable,
+  });
   return plugin;
 });
 

@@ -1,6 +1,14 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GioUnix from "@gtkx/gi/giounix";
-import { Cause, Context, Effect, Layer } from "effect";
+import { Cause, Context, Effect, Layer, Schema } from "effect";
+
+/** GIO threw while listing the installed apps. */
+class AppListUnavailable extends Schema.TaggedError<
+  AppListUnavailable,
+  { readonly brand: unique symbol }
+>()("AppListUnavailable", {
+  cause: Schema.Defect(),
+}) {}
 
 /** An installed app the launcher can find and start. */
 export type DesktopApp = {
@@ -31,7 +39,10 @@ export class InstalledApps extends Context.Service<
   static readonly layer = Layer.succeed(
     InstalledApps,
     InstalledApps.of({
-      list: Effect.try(() => Gio.AppInfo.getAll().flatMap(readApp)).pipe(
+      list: Effect.try({
+        try: () => Gio.AppInfo.getAll().flatMap(readApp),
+        catch: (cause) => new AppListUnavailable({ cause }),
+      }).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Could not list installed apps", Cause.fail(error)).pipe(Effect.as([])),
         ),

@@ -160,11 +160,14 @@ export const greeterPowerConfirmation = Atom.make<Exclude<GreeterPowerAction, "s
   null,
 );
 
-/** Where the greeter goes when no login is in progress: the picker for several users, else typing a name. */
+/**
+ * Where the greeter goes when no login is in progress: the picker whenever there are users, even
+ * just one, so "Not listed?" stays in reach, else typing a name.
+ */
 function idleStep(get: Atom.FnContext): GreeterStep {
   const users = AsyncResult.getOrElse(get(greeterUsers), () => []);
 
-  return users.length > 1 ? { step: "picker" } : { step: "username" };
+  return users.length > 0 ? { step: "picker" } : { step: "username" };
 }
 
 function clearPrompt(get: Atom.FnContext) {

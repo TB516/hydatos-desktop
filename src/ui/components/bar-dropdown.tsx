@@ -106,7 +106,8 @@ export const BarDropdownEdge = createContext<BarEdge>("top");
  *
  * Inside a menu button, the button opens and closes it. Anywhere else, `open` does, and
  * `onClosed` runs when it closes itself, on Escape or a click outside it. `controllers` are added to
- * the popover itself, so they also see presses on the card's padding around `children`.
+ * the popover itself, so they also see presses on the card's padding around `children`. `halign`
+ * lines the card up with its button's start or end edge instead of centering it under the button.
  */
 export function BarDropdown(props: {
   size: "menu" | "panel";
@@ -114,6 +115,7 @@ export function BarDropdown(props: {
   open?: boolean;
   onClosed?: () => void;
   controllers?: ReactNode;
+  halign?: Gtk.Align;
   children: ReactNode;
 }) {
   const [isMapped, setIsMapped] = useState(false);
@@ -133,6 +135,7 @@ export function BarDropdown(props: {
     <GtkPopover
       hasArrow={false}
       position={edge === "bottom" ? Gtk.PositionType.TOP : Gtk.PositionType.BOTTOM}
+      halign={props.halign}
       visible={props.open}
       onClosed={props.onClosed}
       controllers={props.controllers}

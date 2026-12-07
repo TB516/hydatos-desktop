@@ -9,6 +9,7 @@ import { makeShellCli } from "./cli.ts";
 function runCli(args: ReadonlyArray<string>) {
   return Effect.gen(function* () {
     let startedShell = false;
+    let startedGreeter = false;
     const invoked: Array<ShellActionName> = [];
 
     const actionsLayer = Layer.succeed(
@@ -25,13 +26,16 @@ function runCli(args: ReadonlyArray<string>) {
       Effect.sync(() => {
         startedShell = true;
       }),
+      Effect.sync(() => {
+        startedGreeter = true;
+      }),
     );
 
     const run = Command.runWith(cli, { version: "0.0.0", renderErrors: false });
 
     yield* run(args).pipe(Effect.provide(Layer.mergeAll(NodeServices.layer, actionsLayer)));
 
-    return { startedShell, invoked };
+    return { startedShell, startedGreeter, invoked };
   });
 }
 
@@ -40,6 +44,17 @@ it.effect("starts the shell when invoked with no subcommand", () =>
     const result = yield* runCli([]);
 
     expect(result.startedShell).toBe(true);
+    expect(result.startedGreeter).toBe(false);
+    expect(result.invoked).toEqual([]);
+  }),
+);
+
+it.effect("starts only the greeter for `greeter`", () =>
+  Effect.gen(function* () {
+    const result = yield* runCli(["greeter"]);
+
+    expect(result.startedGreeter).toBe(true);
+    expect(result.startedShell).toBe(false);
     expect(result.invoked).toEqual([]);
   }),
 );
@@ -65,7 +80,11 @@ it.effect("routes each action's command line to the running shell, never startin
     for (const [action, args] of Object.entries(commandLines)) {
       const result = yield* runCli(args);
 
-      expect(result, args.join(" ")).toEqual({ startedShell: false, invoked: [action] });
+      expect(result, args.join(" ")).toEqual({
+        startedShell: false,
+        startedGreeter: false,
+        invoked: [action],
+      });
     }
   }),
 );

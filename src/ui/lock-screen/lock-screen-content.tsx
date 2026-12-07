@@ -287,14 +287,19 @@ export function LockScreenContent() {
                     onChanged={(entry) => setPassword(entry.getText())}
                     onActivate={handleSubmit}
                   />
-                  {error !== null && (
-                    <GtkLabel
-                      label={error}
-                      wrap
-                      justify={Gtk.Justification.CENTER}
-                      cssClasses={[lockStyles.errorLabel]}
-                    />
-                  )}
+                  <GtkBox
+                    orientation={Gtk.Orientation.VERTICAL}
+                    cssClasses={[lockStyles.errorSlot]}
+                  >
+                    {error !== null && (
+                      <GtkLabel
+                        label={error}
+                        wrap
+                        justify={Gtk.Justification.CENTER}
+                        cssClasses={[lockStyles.errorLabel]}
+                      />
+                    )}
+                  </GtkBox>
                 </GtkBox>
               </GtkBox>
             }

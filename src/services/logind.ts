@@ -3,6 +3,7 @@ import * as GLib from "@gtkx/gi/glib";
 import { Cause, Context, Effect, Layer, Queue, Schema, Stream } from "effect";
 import {
   callDBus,
+  getSessionBus,
   getSystemBus,
   nameOwnerChanged,
   propertiesChanged,
@@ -89,19 +90,26 @@ const setBrightness = Effect.fn("Logind.setBrightness")(function* (
   }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
 });
 
+/**
+ * Logs out by stopping `graphical-session.target` in the user's systemd manager, like niri's own
+ * quit. The compositor's unit is bound to that target, so it exits, and its session script then
+ * cleans up and ends the login. logind's `Session.Terminate` would only kill the login's
+ * processes, leaving the compositor's unit running, so the next login would find a session
+ * already running and give up.
+ */
 const logout: Effect.Effect<void, LogindCallFailed> = Effect.gen(function* () {
-  const bus = yield* getSystemBus;
-  const session = yield* resolveDisplaySession;
+  const bus = yield* getSessionBus;
 
-  if (bus === null || session === null) {
-    return yield* new LogindCallFailed({ message: "No logind session to log out of" });
+  if (bus === null) {
+    return yield* new LogindCallFailed({ message: "No session bus to log out through" });
   }
 
   yield* callDBus(bus, {
-    busName: LOGIND_BUS_NAME,
-    objectPath: session.objectPath,
-    interfaceName: LOGIND_SESSION_INTERFACE,
-    method: "Terminate",
+    busName: "org.freedesktop.systemd1",
+    objectPath: "/org/freedesktop/systemd1",
+    interfaceName: "org.freedesktop.systemd1.Manager",
+    method: "StopUnit",
+    parameters: new GLib.Variant("(ss)", ["graphical-session.target", "replace"]),
     timeoutMs: LOGIND_TIMEOUT_MS,
   }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
 }).pipe(Effect.withSpan("Logind.logout"));
@@ -129,7 +137,7 @@ const callManager = Effect.fnUntraced(function* (method: string) {
 
 /**
  * Talks to systemd-logind on the system bus for the session, lock signals, brightness, and
- * suspending, rebooting, powering off and logging out.
+ * suspending, rebooting and powering off. Logging out goes through the user's systemd manager.
  */
 export class Logind extends Context.Service<
   Logind,
@@ -158,7 +166,7 @@ export class Logind extends Context.Service<
     readonly reboot: Effect.Effect<void, LogindCallFailed>;
     /** Powers the machine off, as long as polkit allows it without a password. */
     readonly powerOff: Effect.Effect<void, LogindCallFailed>;
-    /** Ends the display session, which logs the user out. */
+    /** Logs the user out by stopping the graphical session in their systemd manager. */
     readonly logout: Effect.Effect<void, LogindCallFailed>;
   }
 >()("hydatos-shell/Logind") {

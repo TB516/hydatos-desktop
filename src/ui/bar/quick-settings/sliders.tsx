@@ -31,6 +31,11 @@ const sliderIcon = css`
   min-width: 34px;
 `;
 
+// Holds the picker arrow's place on a slider without one, so every slider's track ends on one line.
+const arrowSlot = css`
+  min-width: 34px;
+`;
+
 const warningSlider = css`
   & trough > highlight {
     background-color: var(--warning-color);
@@ -40,11 +45,13 @@ const warningSlider = css`
 /**
  * The speaker volume slider, with a mute button and, when there's more than one output, an arrow
  * that opens the output picker below it. Hidden without a speaker. Fades while another control's
- * drawer is open, and a click or drag on it then closes that drawer.
+ * drawer is open, and a click or drag on it then closes that drawer. With `arrowSlot`, it keeps
+ * the arrow's place even without one, to line up with a slider that has one.
  */
 export function VolumeSlider(props: {
   outputsOpen: boolean;
   dimmed: boolean;
+  arrowSlot: boolean;
   onToggleOutputs: () => void;
 }) {
   const result = useAtomValue(audioState);
@@ -70,6 +77,7 @@ export function VolumeSlider(props: {
       changing={volumeChange.waiting}
       pickerOpen={props.outputsOpen}
       dimmed={props.dimmed}
+      arrowSlot={props.arrowSlot}
       onToggleMute={() => toggleMute()}
       onChangeVolume={setVolume}
       onPick={setOutput}
@@ -81,11 +89,12 @@ export function VolumeSlider(props: {
 /**
  * The microphone volume slider, the speaker slider's twin, with the input picker below it. Shown
  * whenever there's a microphone, not only while an app records. Fades while another control's
- * drawer is open, like the speaker slider.
+ * drawer is open, and keeps the arrow's place with `arrowSlot`, like the speaker slider.
  */
 export function MicrophoneSlider(props: {
   inputsOpen: boolean;
   dimmed: boolean;
+  arrowSlot: boolean;
   onToggleInputs: () => void;
 }) {
   const result = useAtomValue(audioState);
@@ -110,6 +119,7 @@ export function MicrophoneSlider(props: {
       changing={volumeChange.waiting}
       pickerOpen={props.inputsOpen}
       dimmed={props.dimmed}
+      arrowSlot={props.arrowSlot}
       onToggleMute={() => toggleMute()}
       onChangeVolume={setVolume}
       onPick={setInput}
@@ -135,6 +145,7 @@ function AudioDeviceSlider(props: {
   changing: boolean;
   pickerOpen: boolean;
   dimmed: boolean;
+  arrowSlot: boolean;
   onToggleMute: () => void;
   onChangeVolume: (volume: number) => void;
   onPick: (id: number) => void;
@@ -160,13 +171,15 @@ function AudioDeviceSlider(props: {
             changing={props.changing}
             onChange={props.onChangeVolume}
           />
-          {devices.length > 1 && (
+          {devices.length > 1 ? (
             <GtkButton
               iconName="go-next-symbolic"
               accessibleLabel={props.pickerTitle}
               cssClasses={["flat", iconButton]}
               onClicked={props.onTogglePicker}
             />
+          ) : (
+            props.arrowSlot && <GtkBox cssClasses={[arrowSlot]} />
           )}
         </GtkBox>
       </DimmableControl>
@@ -192,9 +205,10 @@ function AudioDeviceSlider(props: {
 
 /**
  * The screen brightness slider. Hidden on machines without a backlight, like most desktops. Fades
- * while a drawer is open, and a click or drag on it then closes that drawer.
+ * while a drawer is open, and a click or drag on it then closes that drawer. With `arrowSlot`, it
+ * keeps the place of the audio sliders' picker arrow, to line up with them.
  */
-export function BrightnessSlider(props: { dimmed: boolean }) {
+export function BrightnessSlider(props: { dimmed: boolean; arrowSlot: boolean }) {
   const result = useAtomValue(brightnessLevel);
   const [levelChange, setLevel] = useAtom(setBrightnessLevel);
   const level = AsyncResult.getOrElse(result, () => null);
@@ -214,6 +228,7 @@ export function BrightnessSlider(props: { dimmed: boolean }) {
           changing={levelChange.waiting || result.waiting}
           onChange={setLevel}
         />
+        {props.arrowSlot && <GtkBox cssClasses={[arrowSlot]} />}
       </GtkBox>
     </DimmableControl>
   );

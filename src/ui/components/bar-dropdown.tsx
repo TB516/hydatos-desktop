@@ -22,17 +22,30 @@ const card = css`
   & > contents {
     margin-top: 6px;
     padding: 6px;
-    border-radius: 20px;
+    border-radius: ${theme.radiusMenu};
     border: 1px solid ${theme.cardBorder};
     background-color: ${theme.cardBg};
     color: ${theme.cardFg};
-    box-shadow: 0 2px 4px rgba(0, 0, 0, 0.2);
+    box-shadow: ${theme.shadowMenu};
     opacity: 0;
   }
 `;
 
 // Smooth 160ms glide out from the bar edge (fast start so clicks feel instant, soft settle at the
 // end), without scale blur on text. Removing the class on unmap resets it for the next open.
+/** A clickable row in a bar menu, like a tray menu item or a command. */
+export const menuRow = css`
+  min-height: 0;
+  padding: 9px 12px;
+  border-radius: ${theme.radiusRow};
+  font-weight: normal;
+
+  &:hover,
+  &:focus-visible {
+    background-color: ${theme.rowHoverBg};
+  }
+`;
+
 const mappedCard = css`
   & > contents {
     opacity: 1;
@@ -70,7 +83,7 @@ const mappedBottomCard = css`
 const panel = css`
   & > contents {
     padding: 12px;
-    border-radius: 30px;
+    border-radius: ${theme.radiusPanel};
   }
 `;
 

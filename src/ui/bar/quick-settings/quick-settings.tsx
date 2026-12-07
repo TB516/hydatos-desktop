@@ -16,6 +16,7 @@ import { type AudioState, audioState, speakerOsd } from "../../../state/audio.ts
 import { type BatteryState, batteryState } from "../../../state/battery.ts";
 import { brightnessLevel } from "../../../state/brightness.ts";
 import { lockSession } from "../../../state/lock-screen.ts";
+import { networkState } from "../../../state/network.ts";
 import { openQuickSettingsPanels } from "../../../state/osd.ts";
 import { moduleEnabled } from "../../../state/settings.ts";
 import {
@@ -31,7 +32,7 @@ import { useDarkStyleToggle } from "./dark-style.tsx";
 import { closesDrawer, DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
 import { useKeepAwakeToggle } from "./keep-awake.tsx";
 import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
-import { useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
+import { networkIconName, useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
 import { usePowerModeToggle } from "./power-mode.tsx";
 import { QuickToggle, type QuickToggleTile } from "./quick-toggle.tsx";
 import { BrightnessSlider, MicrophoneSlider, VolumeSlider } from "./sliders.tsx";
@@ -154,20 +155,23 @@ export function QuickSettings() {
 }
 
 /**
- * The bar button's icons, kept to the volume and the machine's own battery, each while it's there,
- * then a power icon that always shows, so there's something to click on any machine.
+ * The bar button's icons, kept to the volume, the network and the machine's own battery, each while
+ * it's there, then a power icon that always shows, so there's something to click on any machine.
  */
 function StatusIcons() {
   const audio = AsyncResult.getOrElse(useAtomValue(audioState), () => null);
+  const network = AsyncResult.getOrElse(useAtomValue(networkState), () => null);
   const battery = AsyncResult.getOrElse(useAtomValue(batteryState), () => null);
 
   const speaker = audio?.speaker ?? null;
+  const networkIcon = network === null ? null : networkIconName(network);
   const batteryPresent = battery !== null && battery.present;
 
   // As far apart as the tray's icons.
   return (
     <GtkBox spacing={10}>
       {speaker !== null && <GtkImage iconName={speakerOsd(speaker).iconName} />}
+      {networkIcon !== null && <GtkImage iconName={networkIcon} />}
       {batteryPresent && <BatteryStatus battery={battery} />}
       <GtkImage iconName="system-shutdown-symbolic" />
     </GtkBox>
@@ -220,6 +224,11 @@ function QuickSettingsPanel(props: {
       onCloseDrawer();
     }
   }, [drawerGone, onCloseDrawer]);
+
+  // Every slider keeps room for a picker arrow while any of them has one.
+  const arrowSlot =
+    hasDrawer("audio-output", audio, batteries, tiles) ||
+    hasDrawer("audio-input", audio, batteries, tiles);
 
   const anyDrawerOpen = openDrawer !== null;
   // Fades every control but the one whose drawer is open.
@@ -299,14 +308,16 @@ function QuickSettingsPanel(props: {
       <VolumeSlider
         outputsOpen={openDrawer === "audio-output"}
         dimmed={dimmedUnlessOpen("audio-output")}
+        arrowSlot={arrowSlot}
         onToggleOutputs={() => props.onToggleDrawer("audio-output")}
       />
       <MicrophoneSlider
         inputsOpen={openDrawer === "audio-input"}
         dimmed={dimmedUnlessOpen("audio-input")}
+        arrowSlot={arrowSlot}
         onToggleInputs={() => props.onToggleDrawer("audio-input")}
       />
-      <BrightnessSlider dimmed={anyDrawerOpen} />
+      <BrightnessSlider dimmed={anyDrawerOpen} arrowSlot={arrowSlot} />
 
       {pairs(tiles).map((row) => (
         <Fragment key={row.map((tile) => tile.id).join(" ")}>

@@ -14,23 +14,12 @@ import {
   type TrayMenuItem,
   triggerTrayMenuItem,
 } from "../../../state/tray.ts";
+import { menuRow } from "../../components/bar-dropdown.tsx";
 import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
 import { isThemedIcon } from "./tray-icon.tsx";
 
 // GNOME's menu rows, like the command menu's: regular weight, rounded, lit on hover and focus.
-const row = css`
-  min-height: 0;
-  padding: 9px 12px;
-  border-radius: 12px;
-  font-weight: normal;
-
-  &:hover,
-  &:focus-visible {
-    background-color: ${theme.rowHoverBg};
-  }
-`;
-
 const backRow = css`
   font-weight: bold;
 `;
@@ -127,7 +116,7 @@ export function TrayMenu(props: { item: TrayItem; onDone: () => void }) {
       {level.parent !== null && (
         <>
           <GtkButton
-            cssClasses={cx("flat", row, backRow)}
+            cssClasses={cx("flat", menuRow, backRow)}
             accessibleLabel="Back"
             onClicked={goBack}
           >
@@ -183,7 +172,7 @@ function MenuEntryRow(props: { entry: TrayMenuItem; iconRoom: boolean; onOpen: (
 
   return (
     <GtkButton
-      cssClasses={cx("flat", row)}
+      cssClasses={cx("flat", menuRow)}
       accessibleLabel={entry.label}
       sensitive={entry.enabled}
       onClicked={props.onOpen}

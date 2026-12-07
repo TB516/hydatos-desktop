@@ -29,7 +29,7 @@ const clockLabel = css`
 const dateHeader = css`
   min-height: 0;
   padding: 6px 9px;
-  border-radius: 12px;
+  border-radius: ${theme.radiusRow};
 `;
 
 const dateHeaderButton = css`

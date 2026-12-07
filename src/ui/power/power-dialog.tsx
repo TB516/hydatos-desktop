@@ -1,10 +1,9 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css } from "@gtkx/css";
-import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkButton, GtkEventControllerKey, GtkLabel } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import * as Atom from "effect/reactivity/Atom";
-import { useCallback, useState } from "react";
+import { useCallback } from "react";
 import {
   type ConfirmablePowerAction,
   type PowerConfirmation,
@@ -12,8 +11,7 @@ import {
   requestPowerAction,
   runPowerAction,
 } from "../../state/power.ts";
-import { OverlayWindow } from "../components/overlay-window.tsx";
-import { theme } from "../theme.ts";
+import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
 
 const dialogText = {
   restart: {
@@ -30,41 +28,9 @@ const dialogText = {
   },
 } satisfies Record<ConfirmablePowerAction, { title: string; body: (seconds: string) => string }>;
 
-const backdrop = css`
-  background-color: rgba(0, 0, 0, 0.45);
-`;
-
-const card = css`
-  padding: 24px;
-  border-radius: 18px;
-  border: 1px solid ${theme.cardBorder};
-  background-color: ${theme.cardBg};
-  color: ${theme.cardFg};
-  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.38);
-`;
-
-const heading = css`
-  font-size: 1.25em;
-  font-weight: bold;
-`;
-
 const body = css`
   padding: 0 24px;
-  color: alpha(${theme.cardFg}, 0.85);
   font-feature-settings: "tnum";
-`;
-
-// GNOME's end-session buttons are both neutral, with no destructive red.
-const dialogButton = css`
-  min-height: 40px;
-  border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.1);
-  color: ${theme.cardFg};
-  font-weight: bold;
-
-  &:hover {
-    background-color: ${theme.rowHoverBg};
-  }
 `;
 
 /**
@@ -73,19 +39,13 @@ const dialogButton = css`
  * and out, and keeps showing the last countdown while it fades out.
  */
 export function PowerDialog() {
-  const confirmation = useAtomValue(powerConfirmation);
-  const [shown, setShown] = useState(confirmation);
-  const hide = useCallback(() => setShown(null), []);
-
-  if (confirmation !== null && confirmation !== shown) {
-    setShown(confirmation);
-  }
+  const { shown, visible, onHidden } = useLastShown(useAtomValue(powerConfirmation));
 
   if (shown === null) {
     return null;
   }
 
-  return <PowerDialogWindow confirmation={shown} visible={confirmation !== null} onHidden={hide} />;
+  return <PowerDialogWindow confirmation={shown} visible={visible} onHidden={onHidden} />;
 }
 
 function PowerDialogWindow(props: {
@@ -112,56 +72,30 @@ function PowerDialogWindow(props: {
     runPower(action);
   };
 
+  // GNOME's end-session buttons are both neutral, with no destructive red.
+  const buttonClasses = [dialogStyles.button, dialogStyles.neutralButton];
+
   return (
-    <OverlayWindow
-      namespace="hydatos-power-dialog"
+    <DialogWindow
+      name="hydatos-power-dialog"
       visible={props.visible}
       onHidden={props.onHidden}
-      onClose={cancel}
-      controllers={
-        <GtkEventControllerKey
-          onKeyPressed={(keyval) => {
-            if (keyval === Gdk.KEY_Escape) {
-              cancel();
-              return true;
-            }
-
-            return false;
-          }}
-        />
-      }
+      onCancel={cancel}
+      width={360}
     >
-      <GtkBox cssClasses={[backdrop]}>
-        <GtkBox
-          orientation={Gtk.Orientation.VERTICAL}
-          halign={Gtk.Align.CENTER}
-          valign={Gtk.Align.CENTER}
-          hexpand
-          vexpand
-          widthRequest={360}
-          spacing={12}
-          cssClasses={["hydatos-power-dialog", card]}
-        >
-          <GtkLabel label={text.title} cssClasses={[heading]} />
-          <GtkLabel
-            label={text.body(secondsText(secondsLeft))}
-            wrap
-            maxWidthChars={1}
-            justify={Gtk.Justification.CENTER}
-            cssClasses={[body]}
-          />
-          <GtkBox spacing={12} homogeneous marginTop={12}>
-            <GtkButton
-              ref={focusCancel}
-              label="Cancel"
-              cssClasses={[dialogButton]}
-              onClicked={cancel}
-            />
-            <GtkButton label={text.title} cssClasses={[dialogButton]} onClicked={confirm} />
-          </GtkBox>
-        </GtkBox>
+      <GtkLabel label={text.title} cssClasses={[dialogStyles.heading]} />
+      <GtkLabel
+        label={text.body(secondsText(secondsLeft))}
+        wrap
+        maxWidthChars={1}
+        justify={Gtk.Justification.CENTER}
+        cssClasses={[dialogStyles.message, body]}
+      />
+      <GtkBox spacing={12} homogeneous marginTop={12}>
+        <GtkButton ref={focusCancel} label="Cancel" cssClasses={buttonClasses} onClicked={cancel} />
+        <GtkButton label={text.title} cssClasses={buttonClasses} onClicked={confirm} />
       </GtkBox>
-    </OverlayWindow>
+    </DialogWindow>
   );
 }
 

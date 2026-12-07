@@ -24,7 +24,7 @@ const FALLBACK_ICON = "audio-x-generic-symbolic";
 // Matches the listed notification cards below it.
 const card = css`
   padding: 12px;
-  border-radius: 18px;
+  border-radius: ${theme.radiusCard};
   background-color: alpha(${theme.cardFg}, 0.08);
 `;
 
@@ -32,7 +32,7 @@ const card = css`
 const info = css`
   min-height: 0;
   padding: 0;
-  border-radius: 10px;
+  border-radius: ${theme.radiusImage};
 `;
 
 const raisableInfo = css`
@@ -45,7 +45,7 @@ const raisableInfo = css`
 const artFrame = css`
   min-width: ${ART_SIZE}px;
   min-height: ${ART_SIZE}px;
-  border-radius: 10px;
+  border-radius: ${theme.radiusImage};
   background-color: alpha(${theme.cardFg}, 0.1);
 `;
 

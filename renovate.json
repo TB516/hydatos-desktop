@@ -34,7 +34,8 @@
     {
       "matchManagers": ["cargo"],
       "rangeStrategy": "bump",
-      "groupName": "PAM helper crates"
+      "groupName": "PAM helper crates",
+      "minimumReleaseAge": "1 day"
     },
     {
       "matchManagers": ["github-actions"],

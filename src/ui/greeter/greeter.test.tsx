@@ -31,6 +31,15 @@ const sessions = {
   sway: ["Name=Sway", "Exec=sway"],
 };
 
+/** Waits for the session picker's gear to name `name` as the chosen session in its tooltip. */
+async function expectChosenSession(name: string) {
+  await waitFor(() =>
+    expect(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Session" }).getTooltipText()).toBe(
+      `Session: ${name}`,
+    ),
+  );
+}
+
 // greetd is a stand-in speaking its real protocol, since the real one runs as root and starts
 // sessions. The users come from a passwd file and the sessions from a folder of desktop entries,
 // through the real services, and the last sessions from a file in the same temporary folder. Logind is a stand-in, so nothing ever suspends or powers off.
@@ -226,11 +235,11 @@ test("starts the session picked from several", async () => {
   const { greetd } = await renderGreeter({ users: ["ada"], sessions: ["sway", "niri"] });
 
   const picker = await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Session" });
-  expect(await screen.findByText("Niri")).toBeVisible();
+  await expectChosenSession("Niri");
 
   await userEvent.click(picker);
   await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Sway" }));
-  await waitFor(() => expect(screen.getByText("Sway")).toBeVisible());
+  await expectChosenSession("Sway");
 
   const entry = screen.getByPlaceholderText("Password");
   await waitFor(() => expect(entry).toBeEnabled());
@@ -255,14 +264,14 @@ test("picks each user's last session, else the last anyone started, and remember
     }),
   });
 
-  expect(await screen.findByText("Sway")).toBeVisible();
+  await expectChosenSession("Sway");
 
   await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Ada Lovelace" }));
-  expect(await screen.findByText("Niri")).toBeVisible();
+  await expectChosenSession("Niri");
 
   await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Switch user" }));
   await userEvent.click(await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Bob" }));
-  expect(await screen.findByText("Sway")).toBeVisible();
+  await expectChosenSession("Sway");
 
   const entry = await screen.findByPlaceholderText("Password");
   await waitFor(() => expect(entry).toBeEnabled());

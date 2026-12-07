@@ -43,11 +43,11 @@ import { theme } from "../theme.ts";
 
 const PROMPT_WIDTH = 280;
 
-// A round icon button on the scrim, in light tinted glass so the blurred wallpaper's color shows
-// through. GtkMenuButton draws its own inner button, so the fill, states and focus ring go on
-// that, like the bar's, and stay round.
-const circleButton = css`
-  & > button {
+// A 36px round icon button on the scrim, in light tinted glass so the blurred wallpaper's color
+// shows through. `target` is the button node: `& > button` for a GtkMenuButton, which draws its own
+// inner button (so the fill, states and focus ring go on that and stay round), or `&` for a GtkButton.
+const glassCircle = (target: string) => css`
+  ${target} {
     min-width: 36px;
     min-height: 36px;
     padding: 0;
@@ -58,44 +58,23 @@ const circleButton = css`
     box-shadow: none;
   }
 
-  & > button:hover,
-  & > button:focus-visible {
+  ${target}:hover,
+  ${target}:focus-visible {
     border-color: alpha(${theme.cardFg}, 0.24);
     background-color: alpha(${theme.cardFg}, 0.17);
   }
 
-  & > button:checked {
+  ${target}:checked,
+  ${target}:active {
     border-color: alpha(${theme.cardFg}, 0.24);
     background-color: alpha(${theme.cardFg}, 0.22);
   }
 `;
 
-// The session picker's pill, styled on its inner button like `circleButton`.
-const pillButton = css`
-  & > button {
-    min-height: 36px;
-    padding: 0 14px;
-    border-radius: 999px;
-    border: 1px solid alpha(${theme.cardFg}, 0.14);
-    background-color: alpha(${theme.cardFg}, 0.09);
-    color: ${theme.cardFg};
-    box-shadow: none;
-  }
+const circleMenuButton = glassCircle("& > button");
+const circleButton = glassCircle("&");
 
-  & > button:hover,
-  & > button:focus-visible {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.17);
-  }
-
-  & > button:checked {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.22);
-  }
-`;
-
-// A secondary pill button ("Not listed?", "Switch user"), matching the scrim's glass controls and
-// the session pill's height.
+// A secondary pill button ("Not listed?"), matching the scrim's glass controls' height.
 const actionPill = css`
   min-height: 36px;
   padding: 0 16px;
@@ -159,11 +138,11 @@ const powerText = {
 };
 
 /**
- * The login screen's interactive part, on the active monitor: the date and time and power menu
- * along the top, the user picker, username or greetd's prompt in the middle, and along the bottom
- * Switch user at the left while a login is under way and the session picker at the right when
- * there's more than one session. Its state lives in atoms, so
- * it carries over when another monitor becomes the active one.
+ * The login screen's interactive part, on the active monitor: Switch user in the top left corner
+ * while a login is under way, the date and time at the top and the power menu in the top right
+ * corner, the user picker, username or greetd's prompt in the middle, and the session picker in the
+ * bottom right corner when there's more than one session. Its state lives in atoms, so it carries
+ * over when another monitor becomes the active one.
  */
 export function GreeterContent() {
   const step = useAtomValue(greeterStep);
@@ -239,7 +218,7 @@ export function GreeterContent() {
         canTarget={confirmation === null}
         startWidget={<TopBar />}
         centerWidget={<GreeterPrompt />}
-        endWidget={<BottomBar />}
+        endWidget={<SessionPicker />}
       />
     </GtkOverlay>
   );
@@ -247,12 +226,25 @@ export function GreeterContent() {
 
 function TopBar() {
   const time = useAtomValue(greeterTime);
+  const step = useAtomValue(greeterStep);
+  const cancel = useAtomSet(cancelLogin);
 
   return (
     <GtkCenterBox
       marginTop={12}
       marginStart={16}
       marginEnd={16}
+      startWidget={
+        step.step === "auth" ? (
+          <GtkButton
+            iconName="go-previous-symbolic"
+            tooltipText="Switch user"
+            accessibleLabel="Switch user"
+            cssClasses={[circleButton]}
+            onClicked={() => cancel()}
+          />
+        ) : undefined
+      }
       centerWidget={
         <GtkLabel
           label={AsyncResult.isSuccess(time) ? formatDateAndTime(time.value) : ""}
@@ -276,7 +268,7 @@ function PowerMenu() {
       accessibleLabel="Power"
       hasFrame={false}
       halign={Gtk.Align.END}
-      cssClasses={["hydatos-greeter-power", circleButton]}
+      cssClasses={["hydatos-greeter-power", circleMenuButton]}
       active={isOpen}
       onNotifyActive={setIsOpen}
       popover={
@@ -321,35 +313,7 @@ function MenuItem(props: { label: string; checked?: boolean; onClicked: () => vo
   );
 }
 
-function BottomBar() {
-  const step = useAtomValue(greeterStep);
-  const cancel = useAtomSet(cancelLogin);
-
-  return (
-    <GtkCenterBox
-      marginStart={16}
-      marginEnd={16}
-      marginBottom={16}
-      startWidget={
-        step.step === "auth" ? (
-          <GtkButton
-            accessibleLabel="Switch user"
-            cssClasses={[actionPill]}
-            onClicked={() => cancel()}
-          >
-            <GtkBox spacing={6}>
-              <GtkImage iconName="go-previous-symbolic" />
-              <GtkLabel label="Switch user" />
-            </GtkBox>
-          </GtkButton>
-        ) : undefined
-      }
-      endWidget={<SessionPicker />}
-    />
-  );
-}
-
-/** The session picker, only when there's a choice to make. */
+/** The session picker, a gear in the bottom right corner, only when there's a choice to make. */
 function SessionPicker() {
   const sessions = AsyncResult.getOrElse(useAtomValue(greeterSessions), () => []);
   const chosen = useAtomValue(chosenSession);
@@ -357,19 +321,21 @@ function SessionPicker() {
   const [isOpen, setIsOpen] = useState(false);
 
   if (sessions.length < 2 || chosen === null) {
-    return <GtkBox />;
+    return undefined;
   }
 
   return (
     <BarDropdownEdge.Provider value="bottom">
       <GtkMenuButton
-        label={chosen.name}
+        iconName="emblem-system-symbolic"
         direction={Gtk.ArrowType.UP}
-        tooltipText="Session"
+        tooltipText={`Session: ${chosen.name}`}
         accessibleLabel="Session"
         hasFrame={false}
         halign={Gtk.Align.END}
-        cssClasses={["hydatos-greeter-session", pillButton]}
+        marginEnd={16}
+        marginBottom={16}
+        cssClasses={["hydatos-greeter-session", circleMenuButton]}
         active={isOpen}
         onNotifyActive={setIsOpen}
         popover={
@@ -548,7 +514,7 @@ function AuthView(props: {
   };
 
   // The avatar pairs with the name, and the error and notice sit snugly under the entry they're
-  // about, with room between the two groups.
+  // about, in a slot that keeps its height while empty, with room between the two groups.
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={22}>
       <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={10}>
@@ -590,15 +556,21 @@ function AuthView(props: {
             onActivate={handleSubmit}
           />
         )}
-        <ErrorText />
-        {notice !== null && (
-          <GtkLabel
-            label={notice}
-            wrap
-            justify={Gtk.Justification.CENTER}
-            cssClasses={[noticeLabel]}
-          />
-        )}
+        <GtkBox
+          orientation={Gtk.Orientation.VERTICAL}
+          spacing={8}
+          cssClasses={[lockStyles.errorSlot]}
+        >
+          <ErrorText />
+          {notice !== null && (
+            <GtkLabel
+              label={notice}
+              wrap
+              justify={Gtk.Justification.CENTER}
+              cssClasses={[noticeLabel]}
+            />
+          )}
+        </GtkBox>
       </GtkBox>
     </GtkBox>
   );

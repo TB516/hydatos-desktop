@@ -22,7 +22,7 @@ const scrim = css`
 /**
  * Styles shared by the lock screen and the login screen, so both read the same: the window's
  * dark background, the small clock at the top, the user's name, the round glass password entry and the
- * inline error text.
+ * inline error text in its slot.
  */
 export const lockStyles = {
   window: css`
@@ -71,6 +71,14 @@ export const lockStyles = {
     font-size: 0.92em;
     font-weight: normal;
     text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
+  `,
+  /**
+   * Holds the error under the entry, keeping a line's height even while it's empty, so the avatar,
+   * name and entry don't move when an error comes or goes. In `em`, so it grows with the error
+   * text's line under text scaling (17px at the default 11pt).
+   */
+  errorSlot: css`
+    min-height: 1.2em;
   `,
 };
 

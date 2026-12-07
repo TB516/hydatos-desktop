@@ -139,17 +139,17 @@ const powerText = {
 
 /**
  * The login screen's interactive part, on the active monitor: Switch user in the top left corner
- * while a login is under way, the date and time at the top and the power menu in the top right
- * corner, the user picker, username or greetd's prompt in the middle, and the session picker in the
- * bottom right corner when there's more than one session. Its state lives in atoms, so it carries
- * over when another monitor becomes the active one.
+ * during a login (or while typing a username with users to go back to), the date and time at the
+ * top and the power menu in the top right corner, the user picker, username or greetd's prompt in
+ * the middle, and the session picker in the bottom right corner when there's more than one
+ * session. Its state lives in atoms, so it carries over when another monitor becomes the active
+ * one.
  */
 export function GreeterContent() {
   const step = useAtomValue(greeterStep);
   const users = AsyncResult.getOrElse(useAtomValue(greeterUsers), () => []);
   const pending = useAtomValue(greeterPending);
   const cancel = useAtomSet(cancelLogin);
-  const begin = useAtomSet(beginLogin);
   const setStep = useAtomSet(greeterStep);
   const setError = useAtomSet(greeterError);
   const confirmation = useAtomValue(greeterPowerConfirmation);
@@ -166,17 +166,9 @@ export function GreeterContent() {
       return;
     }
 
-    if (step.step !== "username" || pending) {
-      return;
-    }
-
-    const [only] = users;
-
-    if (users.length > 1) {
+    if (step.step === "username" && !pending && users.length > 0) {
       setError(null);
       setStep({ step: "picker" });
-    } else if (only !== undefined) {
-      begin(only.username);
     }
   };
 
@@ -216,7 +208,7 @@ export function GreeterContent() {
         // Under the dialog, nothing takes the keyboard or clicks.
         canFocus={confirmation === null}
         canTarget={confirmation === null}
-        startWidget={<TopBar />}
+        startWidget={<TopBar onBack={goBack} />}
         centerWidget={<GreeterPrompt />}
         endWidget={<SessionPicker />}
       />
@@ -224,10 +216,15 @@ export function GreeterContent() {
   );
 }
 
-function TopBar() {
+/** The top row. "Switch user" goes back like Escape, from a login or from typing a username. */
+function TopBar(props: { onBack: () => void }) {
   const time = useAtomValue(greeterTime);
   const step = useAtomValue(greeterStep);
-  const cancel = useAtomSet(cancelLogin);
+  const users = AsyncResult.getOrElse(useAtomValue(greeterUsers), () => []);
+  const pending = useAtomValue(greeterPending);
+  // Typing a username with no one listed has nowhere to go back to.
+  const canGoBack =
+    step.step === "auth" || (step.step === "username" && !pending && users.length > 0);
 
   return (
     <GtkCenterBox
@@ -235,13 +232,13 @@ function TopBar() {
       marginStart={16}
       marginEnd={16}
       startWidget={
-        step.step === "auth" ? (
+        canGoBack ? (
           <GtkButton
             iconName="go-previous-symbolic"
             tooltipText="Switch user"
             accessibleLabel="Switch user"
             cssClasses={[circleButton]}
-            onClicked={() => cancel()}
+            onClicked={props.onBack}
           />
         ) : undefined
       }

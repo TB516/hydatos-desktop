@@ -177,6 +177,30 @@ test("goes straight to the only user's password, and starts their session once i
   expect(greetd.requests[0]).toEqual({ type: "create_session", username: "ada" });
 });
 
+test("goes back from the only user's password to a picker with them and Not listed?", async () => {
+  const { greetd } = await renderGreeter({ users: ["ada"], sessions: ["niri"] });
+
+  await waitFor(() => expect(screen.getByPlaceholderText("Password")).toBeEnabled());
+  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Switch user" }));
+  await userEvent.click(
+    await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Not listed?" }),
+  );
+
+  await screen.findByPlaceholderText("Username");
+  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Switch user" }));
+  expect(await screen.findByText("Not listed?")).toBeVisible();
+
+  await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Ada Lovelace" }));
+  const entry = await screen.findByPlaceholderText("Password");
+  await waitFor(() => expect(entry).toBeEnabled());
+  await userEvent.keyboard(entry, "{Escape}");
+  expect(
+    await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Ada Lovelace" }),
+  ).toBeVisible();
+  await waitFor(() => expect(greetd.requests.at(-1)).toEqual({ type: "cancel_session" }));
+  expect(screen.queryByPlaceholderText("Username")).toBeNull();
+});
+
 test("shows an error after a wrong password and lets the user try again", async () => {
   const { greetd } = await renderGreeter({ users: ["ada"], sessions: ["niri"] });
 

@@ -73,7 +73,7 @@ function KeyboardBrightnessSlider(props: { level: number; steps: number }) {
       return;
     }
 
-    const timeout = setTimeout(() => setPicked(null), 1_000);
+    const timeout = setTimeout(() => setPicked(null), 1000);
     return () => clearTimeout(timeout);
   }, [picked, levelChange.waiting]);
 

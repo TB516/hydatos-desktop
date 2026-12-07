@@ -7,11 +7,12 @@ import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import assert from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
 import { expect, test } from "vitest";
+import { NotificationCenter } from "../../services/notifications/center.ts";
 import { DoNotDisturb } from "../../services/notifications/do-not-disturb.ts";
-import {
-  type Notification,
-  type NotificationEvent,
-  Notifications,
+import { Notifications } from "../../services/notifications/notifications.ts";
+import type {
+  Notification,
+  NotificationEvent,
 } from "../../services/notifications/notifications.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { NotificationBanner } from "./notification-banner.tsx";
@@ -28,19 +29,24 @@ async function renderBanner(
   const dnd = Effect.runSync(SubscriptionRef.make(false));
   const told: Array<string> = [];
 
-  const services = Layer.mergeAll(
-    Layer.succeed(
-      DoNotDisturb,
-      DoNotDisturb.of({ changes: SubscriptionRef.changes(dnd), setEnabled: () => Effect.void }),
-    ),
-    Layer.succeed(
-      Notifications,
-      Notifications.of({
-        events: Stream.fromQueue(events),
-        close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
-        invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
-        send: () => Effect.void,
-      }),
+  // The real notification center, over a stand-in daemon.
+  const services = NotificationCenter.layer.pipe(
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Layer.succeed(
+          DoNotDisturb,
+          DoNotDisturb.of({ changes: SubscriptionRef.changes(dnd), setEnabled: () => Effect.void }),
+        ),
+        Layer.succeed(
+          Notifications,
+          Notifications.of({
+            events: Stream.fromQueue(events),
+            close: (id, reason) => Effect.sync(() => told.push(`closed ${id} ${reason}`)),
+            invokeAction: (id, key) => Effect.sync(() => told.push(`action ${id} ${key}`)),
+            send: () => Effect.void,
+          }),
+        ),
+      ),
     ),
   );
 
@@ -156,7 +162,7 @@ test("holds the expiry bar under the pointer, with both halves shrinking togethe
   const { send } = await renderBanner({ areAnimationsEnabled: true });
 
   // The shortest timeout, so the bar visibly drains within the test.
-  send(1, { expireTimeout: 2_000 });
+  send(1, { expireTimeout: 2000 });
   await screen.findByText("Message 1");
   const { left, right } = expiryBar();
   await waitFor(() => expect(right.getFraction()).toBeLessThan(1));
@@ -175,7 +181,7 @@ test("holds the expiry bar under the pointer, with both halves shrinking togethe
 test("updates a replaced banner in place, and drops the next one in after the last fades out", async () => {
   const { send } = await renderBanner({ areAnimationsEnabled: true });
 
-  send(1, { expireTimeout: 2_000 });
+  send(1, { expireTimeout: 2000 });
   await screen.findByText("Message 1");
   const { frame } = bannerFrame("Message 1");
   await waitFor(() => expect(expiryBar().right.getFraction()).toBeLessThan(0.9));
@@ -206,12 +212,12 @@ test("the next banner counts down even when the pointer was over the last one as
   const { send } = await renderBanner({ areAnimationsEnabled: true });
 
   send(1, { expireTimeout: 15_000 });
-  send(2, { expireTimeout: 2_000 });
+  send(2, { expireTimeout: 2000 });
   await screen.findByText("Message 1");
   await userEvent.hover(bannerFrame("Message 1").frame);
   await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Dismiss" }));
 
   // Its window goes without the pointer ever leaving it, and the next one drops in elsewhere.
   await screen.findByText("Message 2");
-  await waitFor(() => expect(screen.queryByText("Message 2")).toBeNull(), { timeout: 4_000 });
+  await waitFor(() => expect(screen.queryByText("Message 2")).toBeNull(), { timeout: 4000 });
 });

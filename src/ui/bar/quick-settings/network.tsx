@@ -5,15 +5,14 @@ import * as AsyncResult from "effect/reactivity/AsyncResult";
 import {
   connectWifi,
   disconnectWifi,
-  type NetworkState,
   networkState,
   openWifiPasswordPrompt,
   requestWifiScan,
   setVpnActive,
   setWifiEnabled,
   setWiredEnabled,
-  type VpnConnection,
 } from "../../../state/network.ts";
+import type { NetworkState, VpnConnection } from "../../../state/network.ts";
 import { theme } from "../../theme.ts";
 import { DrawerMessage, DrawerRow } from "./drawer.tsx";
 import type { QuickToggleTile } from "./quick-toggle.tsx";

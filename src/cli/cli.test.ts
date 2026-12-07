@@ -2,7 +2,8 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import { Effect, Layer } from "effect";
 import { Command } from "effect/cli";
-import { ShellActions, type ShellActionName } from "../services/actions.ts";
+import { ShellActions } from "../services/actions.ts";
+import type { ShellActionName } from "../services/actions.ts";
 import { makeShellCli } from "./cli.ts";
 
 function runCli(args: ReadonlyArray<string>) {
@@ -43,67 +44,33 @@ it.effect("starts the shell when invoked with no subcommand", () =>
   }),
 );
 
-it.effect("routes subcommands to the running shell without starting a second instance", () =>
-  Effect.gen(function* () {
-    const result = yield* runCli(["lock"]);
+// The command line a compositor keybind runs for each action. A new action fails to
+// typecheck here until it has one.
+const commandLines = {
+  lock: ["lock"],
+  "launcher-toggle": ["launcher", "toggle"],
+  "brightness-up": ["brightness", "up"],
+  "brightness-down": ["brightness", "down"],
+  "volume-up": ["volume", "up"],
+  "volume-down": ["volume", "down"],
+  "volume-mute": ["volume", "mute"],
+  "mic-mute": ["mic", "mute"],
+  "media-play-pause": ["media", "play-pause"],
+  "media-next": ["media", "next"],
+  "media-previous": ["media", "previous"],
+} satisfies Record<ShellActionName, ReadonlyArray<string>>;
 
-    expect(result.startedShell).toBe(false);
-    expect(result.invoked).toEqual(["lock"]);
+it.effect("routes each action's command line to the running shell, never starting a second", () =>
+  Effect.gen(function* () {
+    for (const [action, args] of Object.entries(commandLines)) {
+      const result = yield* runCli(args);
+
+      expect(result, args.join(" ")).toEqual({ startedShell: false, invoked: [action] });
+    }
   }),
 );
 
-it.effect("routes launcher toggle to the running shell", () =>
-  Effect.gen(function* () {
-    const result = yield* runCli(["launcher", "toggle"]);
-
-    expect(result.startedShell).toBe(false);
-    expect(result.invoked).toEqual(["launcher-toggle"]);
-  }),
-);
-
-it.effect("routes brightness up and down to the running shell", () =>
-  Effect.gen(function* () {
-    const up = yield* runCli(["brightness", "up"]);
-    const down = yield* runCli(["brightness", "down"]);
-
-    expect(up.invoked).toEqual(["brightness-up"]);
-    expect(down.invoked).toEqual(["brightness-down"]);
-  }),
-);
-
-it.effect("routes volume and microphone keys to the running shell", () =>
-  Effect.gen(function* () {
-    const up = yield* runCli(["volume", "up"]);
-    const down = yield* runCli(["volume", "down"]);
-    const mute = yield* runCli(["volume", "mute"]);
-    const micMute = yield* runCli(["mic", "mute"]);
-
-    expect([up.invoked, down.invoked, mute.invoked, micMute.invoked]).toEqual([
-      ["volume-up"],
-      ["volume-down"],
-      ["volume-mute"],
-      ["mic-mute"],
-    ]);
-  }),
-);
-
-it.effect("routes media keys to the running shell", () =>
-  Effect.gen(function* () {
-    const playPause = yield* runCli(["media", "play-pause"]);
-    const next = yield* runCli(["media", "next"]);
-    const previous = yield* runCli(["media", "previous"]);
-    const unknown = yield* runCli(["media", "stop"]).pipe(Effect.flip);
-
-    expect([playPause.invoked, next.invoked, previous.invoked]).toEqual([
-      ["media-play-pause"],
-      ["media-next"],
-      ["media-previous"],
-    ]);
-    expect(unknown).toMatchObject({ _tag: "ShowHelp" });
-  }),
-);
-
-it.effect("rejects unknown subcommands", () =>
+it.effect("rejects unknown subcommands and arguments", () =>
   Effect.gen(function* () {
     const error = yield* runCli(["does-not-exist"]).pipe(Effect.flip);
 
@@ -111,5 +78,6 @@ it.effect("rejects unknown subcommands", () =>
       _tag: "ShowHelp",
       errors: [expect.objectContaining({ _tag: "UnknownSubcommand" })],
     });
+    expect(yield* runCli(["media", "stop"]).pipe(Effect.flip)).toMatchObject({ _tag: "ShowHelp" });
   }),
 );

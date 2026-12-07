@@ -1,11 +1,11 @@
 import { Cause, Effect, Stream } from "effect";
-import {
-  Tray,
-  type TrayCallFailed,
-  type TrayItem,
-  type TrayItemStatus,
-  type TrayMenuItem,
-  type TrayPixmap,
+import { Tray } from "../services/tray/tray.ts";
+import type {
+  TrayCallFailed,
+  TrayItem,
+  TrayItemStatus,
+  TrayMenuItem,
+  TrayPixmap,
 } from "../services/tray/tray.ts";
 import { shellRuntime } from "./runtime.ts";
 
@@ -14,12 +14,11 @@ export type { TrayItem, TrayItemStatus, TrayMenuItem, TrayPixmap };
 /** Every app's tray icon, updated as apps come, go and change them. */
 export const trayItems = shellRuntime.atom(Stream.unwrap(Tray.useSync((tray) => tray.items)));
 
-function logError(error: TrayCallFailed) {
-  return Effect.logError("A tray app didn't respond", Cause.fail(error));
-}
+/** Sends a failed control to the journal, as the controls show nothing of their own. */
+const logFailure = { log: "Error", message: "A tray app didn't respond" } as const;
 
-function logFailure(control: Effect.Effect<void, TrayCallFailed>) {
-  return control.pipe(Effect.catchTag("TrayCallFailed", logError));
+function logError(error: TrayCallFailed) {
+  return Effect.logError(logFailure.message, Cause.fail(error));
 }
 
 // Each click runs to the end, so a click on one item doesn't cancel another's.
@@ -32,7 +31,7 @@ export const activateTrayItem = shellRuntime.fn(
     readonly y: number;
   }) {
     const tray = yield* Tray;
-    yield* logFailure(tray.activate(input.key, input.x, input.y));
+    yield* tray.activate(input.key, input.x, input.y).pipe(Effect.ignore(logFailure));
   }),
   { concurrent: true },
 );
@@ -45,7 +44,7 @@ export const secondaryActivateTrayItem = shellRuntime.fn(
     readonly y: number;
   }) {
     const tray = yield* Tray;
-    yield* logFailure(tray.secondaryActivate(input.key, input.x, input.y));
+    yield* tray.secondaryActivate(input.key, input.x, input.y).pipe(Effect.ignore(logFailure));
   }),
   { concurrent: true },
 );
@@ -78,7 +77,7 @@ export const triggerTrayMenuItem = shellRuntime.fn(
     readonly menuItemId: number;
   }) {
     const tray = yield* Tray;
-    yield* logFailure(tray.triggerMenuItem(input.key, input.menuItemId));
+    yield* tray.triggerMenuItem(input.key, input.menuItemId).pipe(Effect.ignore(logFailure));
   }),
   { concurrent: true },
 );

@@ -1,4 +1,4 @@
-import * as Gtk from "@gtkx/gi/gtk";
+import type * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, waitFor } from "@gtkx/testing";
 import { DateTime, Effect, Fiber } from "effect";
 import assert from "node:assert";

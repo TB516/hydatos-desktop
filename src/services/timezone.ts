@@ -1,12 +1,10 @@
-import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, DateTime, Effect, Layer, Option, Queue, Stream } from "effect";
-import { getSystemBus, subscribeDBusSignal } from "./dbus.ts";
+import { getSystemBus, subscribeDBusSignal, PROPERTIES_INTERFACE } from "./dbus/client.ts";
 
 const TIMEDATE_BUS_NAME = "org.freedesktop.timedate1";
 const TIMEDATE_OBJECT_PATH = "/org/freedesktop/timedate1";
 const TIMEDATE_INTERFACE = "org.freedesktop.timedate1";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
 
 /** The system's time zone, updated live when timedated changes it. */
 export class TimeZone extends Context.Service<
@@ -29,6 +27,8 @@ export class TimeZone extends Context.Service<
 function watchSystemTimeZone(): Stream.Stream<DateTime.TimeZone> {
   return Stream.callback<DateTime.TimeZone>((queue) =>
     Effect.gen(function* () {
+      // The zone the shell started in, then each change timedated announces. Only listening keeps
+      // timedated asleep until something changes the zone, as it's started on demand.
       Queue.offerUnsafe(queue, DateTime.zoneMakeLocal());
 
       // Respect an explicit TZ override (including TZ=UTC in tests) instead of overriding it.
@@ -72,42 +72,6 @@ function watchSystemTimeZone(): Stream.Stream<DateTime.TimeZone> {
           }
         },
       );
-
-      yield* readCurrentTimeZone(bus).pipe(
-        Effect.tap((zoneName) => {
-          if (zoneName === null) {
-            return Effect.void;
-          }
-
-          return Effect.sync(() => offerZoneName(zoneName));
-        }),
-        Effect.forkScoped,
-      );
     }),
   );
-}
-
-function readCurrentTimeZone(bus: Gio.DBusConnection): Effect.Effect<string | null> {
-  return Effect.tryPromise(async () => {
-    const reply = await bus.call(
-      TIMEDATE_BUS_NAME,
-      TIMEDATE_OBJECT_PATH,
-      PROPERTIES_INTERFACE,
-      "Get",
-      GLib.Variant.newTuple([
-        GLib.Variant.newString(TIMEDATE_INTERFACE),
-        GLib.Variant.newString("Timezone"),
-      ]),
-      new GLib.VariantType("(v)"),
-      Gio.DBusCallFlags.NONE,
-      5_000,
-    );
-    const [zoneName] = reply.getChildValue(0).getVariant().getString();
-
-    if (zoneName.length === 0) {
-      return null;
-    }
-
-    return zoneName;
-  }).pipe(Effect.orElseSucceed(() => null));
 }

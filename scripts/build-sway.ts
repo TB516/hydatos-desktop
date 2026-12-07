@@ -30,6 +30,7 @@ if (existsSync(join(versionDir, "bin", "sway"))) {
   process.exit(0);
 }
 
+// oxlint-disable-next-line no-console -- the build script reports its progress
 console.log(`Building sway ${swayVersion} with wlroots ${wlrootsVersion} into ${versionDir}`);
 
 rmSync(versionDir, { recursive: true, force: true });

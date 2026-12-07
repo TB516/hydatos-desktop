@@ -17,13 +17,12 @@ import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, expect, onTestFinished, test, vi } from "vitest";
-import { type DesktopApp, InstalledApps } from "../../services/launcher/apps.ts";
+import { InstalledApps } from "../../services/launcher/apps.ts";
+import type { DesktopApp } from "../../services/launcher/apps.ts";
 import { Launcher, LaunchFailed } from "../../services/launcher/launcher.ts";
 import { AppUsage } from "../../services/launcher/usage.ts";
-import {
-  type DesktopNotification,
-  Notifications,
-} from "../../services/notifications/notifications.ts";
+import { Notifications } from "../../services/notifications/notifications.ts";
+import type { DesktopNotification } from "../../services/notifications/notifications.ts";
 import { toggleLauncher } from "../../state/launcher.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LauncherWindow } from "./launcher-window.tsx";
@@ -322,12 +321,12 @@ test("clicking an app launches it, and a failed launch is reported as a notifica
 
 test("Escape and clicks outside the card close it, and clicks inside it don't", async () => {
   await renderLauncher();
-  let entry = await openLauncher();
+  await openLauncher();
 
   await userEvent.keyboard("{Escape}");
   await waitForClosed();
 
-  entry = await openLauncher();
+  const entry = await openLauncher();
   // The entry sits in the card's padded box, inside the revealer that is the card.
   const card = entry.getParent()?.getParent() ?? null;
   const backdrop = card?.getParent() ?? null;

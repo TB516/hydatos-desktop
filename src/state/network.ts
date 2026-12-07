@@ -1,15 +1,14 @@
 import { Cause, Effect, Stream } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  type ConnectionStatus,
-  Network,
-  type NetworkCallFailed,
-  type NetworkState,
-  type PrimaryConnection,
-  type VpnConnection,
-  type WifiNetwork,
-  type WifiSecurity,
-  type WiredNetwork,
+import { Network } from "../services/network/network.ts";
+import type {
+  ConnectionStatus,
+  NetworkState,
+  PrimaryConnection,
+  VpnConnection,
+  WifiNetwork,
+  WifiSecurity,
+  WiredNetwork,
 } from "../services/network/network.ts";
 import { shellRuntime } from "./runtime.ts";
 
@@ -28,19 +27,14 @@ export const networkState = shellRuntime.atom(
   Stream.unwrap(Network.useSync((network) => network.changes)),
 );
 
-function logFailure(control: Effect.Effect<void, NetworkCallFailed>) {
-  return control.pipe(
-    Effect.catchTag("NetworkCallFailed", (error) =>
-      Effect.logError("Changing the network failed", Cause.fail(error)),
-    ),
-  );
-}
+/** Sends a failed control to the journal, as the controls show nothing of their own. */
+const logFailure = { log: "Error", message: "Changing the network failed" } as const;
 
 /** Turns Wi-Fi on or off. Failures go to the journal. */
 export const setWifiEnabled = shellRuntime.fn(
   Effect.fn("setWifiEnabled")(function* (enabled: boolean) {
     const network = yield* Network;
-    yield* logFailure(network.setWifiEnabled(enabled));
+    yield* network.setWifiEnabled(enabled).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -52,17 +46,11 @@ export const setWifiEnabled = shellRuntime.fn(
 export const connectWifi = shellRuntime.fn(
   Effect.fn("connectWifi")(function* (ssid: string) {
     const network = yield* Network;
-    yield* logFailure(
-      network
-        .connectWifi(ssid)
-        .pipe(
-          Effect.catchTag("WifiCredentialsRequired", (error) =>
-            Effect.logWarning(
-              "Joining a new secured Wi-Fi network needs Settings",
-              Cause.fail(error),
-            ),
-          ),
-        ),
+    yield* network.connectWifi(ssid).pipe(
+      Effect.catchTag("WifiCredentialsRequired", (error) =>
+        Effect.logWarning("Joining a new secured Wi-Fi network needs Settings", Cause.fail(error)),
+      ),
+      Effect.ignore(logFailure),
     );
   }),
 );
@@ -137,7 +125,7 @@ export const cancelWifiPasswordPrompt = Atom.writable<undefined, void>(
 export const disconnectWifi = shellRuntime.fn(
   Effect.fn("disconnectWifi")(function* () {
     const network = yield* Network;
-    yield* logFailure(network.disconnectWifi);
+    yield* network.disconnectWifi.pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -157,7 +145,7 @@ export const requestWifiScan = shellRuntime.fn(
 export const setWiredEnabled = shellRuntime.fn(
   Effect.fn("setWiredEnabled")(function* (enabled: boolean) {
     const network = yield* Network;
-    yield* logFailure(network.setWiredEnabled(enabled));
+    yield* network.setWiredEnabled(enabled).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -168,7 +156,7 @@ export const setWiredEnabled = shellRuntime.fn(
 export const setVpnActive = shellRuntime.fn(
   Effect.fn("setVpnActive")(function* ({ uuid, active }: { uuid: string; active: boolean }) {
     const network = yield* Network;
-    yield* logFailure(network.setVpnActive(uuid, active));
+    yield* network.setVpnActive(uuid, active).pipe(Effect.ignore(logFailure));
   }),
   { concurrent: true },
 );

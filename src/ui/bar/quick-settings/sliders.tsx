@@ -5,7 +5,6 @@ import { GtkAdjustment, GtkBox, GtkButton, GtkImage, GtkScale } from "@gtkx/jsx/
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 import {
-  type AudioDevice,
   audioState,
   microphoneOsd,
   setDefaultInput,
@@ -17,6 +16,7 @@ import {
   toggleMicMute,
   toggleSpeakerMute,
 } from "../../../state/audio.ts";
+import type { AudioDevice } from "../../../state/audio.ts";
 import { brightnessLevel, setBrightnessLevel } from "../../../state/brightness.ts";
 import { DimmableControl, Drawer, DrawerRow } from "./drawer.tsx";
 

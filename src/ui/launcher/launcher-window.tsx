@@ -2,12 +2,9 @@ import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import * as Gdk from "@gtkx/gi/gdk";
-import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
-import * as Pango from "@gtkx/gi/pango";
 import {
   GtkBox,
-  GtkButton,
   GtkEventControllerKey,
   GtkGestureClick,
   GtkGrid,
@@ -21,17 +18,15 @@ import {
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
-  type AppMatch,
   closeLauncher,
   launchDesktopApp,
   launcherCatalog,
   launcherOpen,
   searchApps,
 } from "../../state/launcher.ts";
-import { AppIcon } from "../components/app-icon.tsx";
-import { FittedLabel } from "../components/fitted-label.tsx";
 import { OverlayWindow } from "../components/overlay-window.tsx";
 import { theme } from "../theme.ts";
+import { accentHex, AppRow } from "./app-row.tsx";
 
 const CARD_WIDTH = 560;
 const LIST_MAX_HEIGHT = 420;
@@ -39,7 +34,6 @@ const LIST_MAX_HEIGHT = 420;
 // search entry stays put as the results change. On a short screen, the list shrinks to fit.
 const SCREEN_ROWS = 5;
 const SCREEN_GAP = 24;
-const ICON_SIZE = 32;
 // Matches Quick Settings' drawers, which roll open and shut the same way.
 const ROLL_MS = 220;
 
@@ -67,29 +61,6 @@ const searchEntry = css`
     border-color: var(--accent-bg-color);
     outline-color: alpha(var(--accent-bg-color), 0.35);
   }
-`;
-
-// GNOME's menu rows: rounded, lit on hover and when selected with the keyboard.
-const row = css`
-  min-height: 0;
-  padding: 8px 10px;
-  border-radius: ${theme.radiusRow};
-  font-weight: normal;
-  transition: background-color 120ms ease-out;
-
-  &:hover,
-  &.selected {
-    background-color: ${theme.rowHoverBg};
-  }
-`;
-
-const appName = css`
-  font-weight: bold;
-`;
-
-const appDescription = css`
-  color: ${theme.dimFg};
-  font-size: 0.9em;
 `;
 
 const emptyState = css`
@@ -157,9 +128,10 @@ function LauncherSurface(props: { opening: number; visible: boolean; onHidden: (
 }
 
 function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledShut: () => void }) {
+  const { visible, onClose, onRolledShut } = props;
   // A revealer that's revealed before it maps skips its animation, so the card waits to roll open.
   const [mapped, setMapped] = useState(false);
-  const rollOpen = props.visible && mapped;
+  const rollOpen = visible && mapped;
   // Whether the card ever started rolling open. If it never did, closing has no roll to wait for.
   const [rolled, setRolled] = useState(false);
 
@@ -168,10 +140,10 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
   }
 
   useEffect(() => {
-    if (!props.visible && !rolled) {
-      props.onRolledShut();
+    if (!visible && !rolled) {
+      onRolledShut();
     }
-  }, [props.visible, rolled, props.onRolledShut]);
+  }, [visible, rolled, onRolledShut]);
 
   const catalog = AsyncResult.getOrElse(useAtomValue(launcherCatalog), () => null);
   const launch = useAtomSet(launchDesktopApp);
@@ -191,7 +163,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
     [catalog, query],
   );
   const selectedIndex = Math.min(selected, results.length - 1);
-  const highlight = useMemo(accentHex, []);
+  const highlight = useMemo(() => accentHex(), []);
   const pointerCursor = useMemo(() => Gdk.Cursor.newFromName("pointer", null), []);
 
   // Eases the list from its old height to the new results' height, like the card's roll, rather
@@ -310,7 +282,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
             }
 
             if (picked !== card && !picked.isAncestor(card)) {
-              props.onClose();
+              onClose();
             }
           }}
         />,
@@ -325,7 +297,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
           onMap={() => setMapped(true)}
           onNotifyChildRevealed={(revealed, revealer) => {
             if (!revealed && !revealer.getRevealChild()) {
-              props.onRolledShut();
+              onRolledShut();
             }
           }}
           transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
@@ -395,46 +367,6 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
   );
 }
 
-function AppRow(props: {
-  match: AppMatch;
-  selected: boolean;
-  highlight: string;
-  cursor: Gdk.Cursor | null;
-  onLaunch: () => void;
-}) {
-  const { app, nameIndexes } = props.match;
-  const classes = ["flat", "hydatos-launcher-row", row];
-
-  return (
-    <GtkButton
-      // Clicking a row launches it without taking focus from the search entry.
-      focusable={false}
-      cursor={props.cursor}
-      cssClasses={props.selected ? [...classes, "selected"] : classes}
-      accessibleLabel={app.name}
-      onClicked={props.onLaunch}
-    >
-      <GtkBox spacing={12}>
-        <AppIcon icon={app.icon} pixelSize={ICON_SIZE} />
-        <GtkBox orientation={Gtk.Orientation.VERTICAL} valign={Gtk.Align.CENTER} hexpand>
-          <GtkLabel
-            label={highlightedMarkup(app.name, nameIndexes, props.highlight)}
-            useMarkup
-            xalign={0}
-            hexpand
-            ellipsize={Pango.EllipsizeMode.END}
-            maxWidthChars={1}
-            cssClasses={[appName]}
-          />
-          {app.description !== null && (
-            <FittedLabel label={app.description} hexpand cssClasses={[appDescription]} />
-          )}
-        </GtkBox>
-      </GtkBox>
-    </GtkButton>
-  );
-}
-
 /**
  * How far a key moves the selection: down for ↓, Tab and Ctrl+N, up for ↑, Shift+Tab and Ctrl+P.
  */
@@ -474,45 +406,4 @@ function nthChild(parent: Gtk.Widget, index: number): Gtk.Widget | null {
   }
 
   return child;
-}
-
-/**
- * Pango markup for `text` with the characters at `indexes` in `color`. Each piece is escaped, so
- * an app name can't inject markup.
- */
-function highlightedMarkup(text: string, indexes: ReadonlyArray<number>, color: string): string {
-  const matched = new Set(indexes);
-  let markup = "";
-  let start = 0;
-
-  while (start < text.length) {
-    const isMatch = matched.has(start);
-    let end = start + 1;
-
-    while (end < text.length && matched.has(end) === isMatch) {
-      end++;
-    }
-
-    const piece = GLib.markupEscapeText(text.slice(start, end), -1);
-    markup += isMatch ? `<span foreground="${color}">${piece}</span>` : piece;
-    start = end;
-  }
-
-  return markup;
-}
-
-/**
- * The system accent as a hex color for Pango markup, which can't read CSS variables. It's the
- * standalone variant on dark backgrounds, the one Adwaita's `--accent-color` uses for text.
- */
-function accentHex(): string {
-  const accent = Adw.StyleManager.getDefault().getAccentColor();
-  const rgba = Adw.accentColorToStandaloneRgba(accent, true);
-  const channels = [rgba.red, rgba.green, rgba.blue].map((channel) =>
-    Math.round(channel * 255)
-      .toString(16)
-      .padStart(2, "0"),
-  );
-
-  return `#${channels.join("")}`;
 }

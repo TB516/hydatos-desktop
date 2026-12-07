@@ -13,7 +13,8 @@ const FALLBACK_ICON = "application-x-executable-symbolic";
 export function AppIcon(props: { icon: string | null; pixelSize: number }) {
   const { icon, pixelSize } = props;
   const fileIcon = useMemo(
-    () => (icon?.startsWith("/") ? Gio.FileIcon.new(Gio.File.newForPath(icon)) : null),
+    () =>
+      icon !== null && icon.startsWith("/") ? Gio.FileIcon.new(Gio.File.newForPath(icon)) : null,
     [icon],
   );
 

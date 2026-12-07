@@ -5,7 +5,8 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Effect, Queue } from "effect";
-import { type DBusInterfaceSpec, exportDBusObject } from "../../src/services/dbus.ts";
+import { exportDBusObject } from "../../src/services/dbus/server.ts";
+import type { DBusInterfaceSpec } from "../../src/services/dbus/server.ts";
 import { ownBusName, privateBus } from "./dbus.ts";
 
 const MPRIS_PATH = "/org/mpris/MediaPlayer2";
@@ -78,27 +79,15 @@ export const playingPlayer: FakePlayerState = {
 export type FakePlayerCall = "Raise" | "PlayPause" | "Next" | "Previous";
 
 function metadataVariant(track: FakeTrack): GLib.Variant {
-  const entries: Record<string, GLib.Variant> = {
+  return new GLib.Variant("a{sv}", {
     "mpris:trackid": new GLib.Variant("o", "/org/hydatos/track/1"),
-  };
-
-  if (track.title !== undefined) {
-    entries["xesam:title"] = new GLib.Variant("s", track.title);
-  }
-
-  if (track.artist !== undefined) {
-    entries["xesam:artist"] = new GLib.Variant("as", [...track.artist]);
-  }
-
-  if (track.album !== undefined) {
-    entries["xesam:album"] = new GLib.Variant("s", track.album);
-  }
-
-  if (track.artUrl !== undefined) {
-    entries["mpris:artUrl"] = new GLib.Variant("s", track.artUrl);
-  }
-
-  return new GLib.Variant("a{sv}", entries);
+    ...(track.title !== undefined && { "xesam:title": new GLib.Variant("s", track.title) }),
+    ...(track.artist !== undefined && {
+      "xesam:artist": new GLib.Variant("as", [...track.artist]),
+    }),
+    ...(track.album !== undefined && { "xesam:album": new GLib.Variant("s", track.album) }),
+    ...(track.artUrl !== undefined && { "mpris:artUrl": new GLib.Variant("s", track.artUrl) }),
+  });
 }
 
 function propertyVariant(state: FakePlayerState, name: keyof FakePlayerState): GLib.Variant {

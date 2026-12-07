@@ -3,7 +3,9 @@ import { Effect, Exit, Scope } from "effect";
 import { bluezDevicePath, fakeBluez } from "../../tests/fixtures/bluez.ts";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
-import { Bluetooth, type BluetoothState } from "./bluetooth.ts";
+import type { NextState } from "../../tests/fixtures/streams.ts";
+import { Bluetooth } from "./bluetooth.ts";
+import type { BluetoothState } from "./bluetooth.ts";
 
 const headphones = {
   address: "AA:BB:CC:00:00:01",
@@ -30,9 +32,7 @@ const mouse = {
 function withBluetooth<A, E>(
   use: (
     bluetooth: Bluetooth["Service"],
-    nextState: (
-      predicate: (state: BluetoothState) => boolean,
-    ) => Effect.Effect<BluetoothState, unknown>,
+    nextState: NextState<BluetoothState>,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {
   return Effect.gen(function* () {

@@ -3,7 +3,8 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { GtkEventControllerKey, GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
-import { type ReactNode, useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
 
 const transparentWindow = css`
   background-color: transparent;

@@ -1,7 +1,8 @@
-import { Cause, Effect } from "effect";
+import { Effect } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { Logind, type LogindCallFailed } from "../services/logind.ts";
+import { Logind } from "../services/logind.ts";
+import type { LogindCallFailed } from "../services/logind.ts";
 import { shellRuntime } from "./runtime.ts";
 
 /** What the power menu can do to the machine or the session. */
@@ -32,9 +33,7 @@ const logindCalls = {
 const callLogind = Effect.fnUntraced(function* (action: PowerAction) {
   const logind = yield* Logind;
   yield* logindCalls[action](logind).pipe(
-    Effect.catchTag("LogindCallFailed", (error) =>
-      Effect.logError("Power action failed", Cause.fail(error)),
-    ),
+    Effect.ignore({ log: "Error", message: "Power action failed" }),
     Effect.annotateLogs({ action }),
   );
 });

@@ -1,16 +1,17 @@
-import { Cause, Effect, Option, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
-import {
-  Audio,
-  type AudioCallFailed,
-  type AudioDevice,
-  type AudioState,
-  type VolumeDirection,
+import { Audio } from "../services/audio/audio.ts";
+import type {
+  AudioCallFailed,
+  AudioDevice,
+  AudioState,
+  VolumeDirection,
 } from "../services/audio/audio.ts";
 import type { PrivacyKind, PrivacyUse } from "../services/audio/privacy.ts";
 import { Settings } from "../services/settings/settings.ts";
-import { type OsdState, showOsd } from "./osd.ts";
+import { showOsd } from "./osd.ts";
+import type { OsdState } from "./osd.ts";
 import { shellRuntime } from "./runtime.ts";
 import { shellSettings } from "./settings.ts";
 
@@ -36,12 +37,12 @@ export function speakerOsd(speaker: AudioDevice, maxVolume = 1): OsdState {
     return { kind: "volume", iconName: "audio-volume-muted-symbolic", level: 0 };
   }
 
-  return {
+  const osd: OsdState = {
     kind: "volume",
     iconName: `audio-volume-${speakerIconLevel(speaker.volume)}-symbolic`,
     level: speaker.volume / maxVolume,
-    ...(speaker.volume > 1 ? { warning: true } : {}),
   };
+  return speaker.volume > 1 ? { ...osd, warning: true } : osd;
 }
 
 /** The OSD for the microphone, which shows only whether it's muted. */
@@ -70,29 +71,26 @@ function speakerIconLevel(volume: number): "low" | "medium" | "high" | "overampl
   return "low";
 }
 
-/** Logs a failed audio control to the journal, as the controls show nothing of their own. */
-function logFailure<A>(control: Effect.Effect<A, AudioCallFailed>) {
-  return control.pipe(
-    Effect.catchTag("AudioCallFailed", (error) =>
-      Effect.logError("Changing audio failed", Cause.fail(error)).pipe(Effect.as(null)),
-    ),
-  );
-}
+/** Sends a failed audio control to the journal, as the controls show nothing of their own. */
+const logFailure = { log: "Error", message: "Changing audio failed" } as const;
 
 /** Runs an audio control and shows the device it changed in the OSD. Failures go to the journal. */
-const showChange = Effect.fnUntraced(function* (
+function showChange(
   control: Effect.Effect<AudioDevice | null, AudioCallFailed>,
   osd: (device: AudioDevice) => OsdState,
   get: Atom.FnContext,
 ) {
-  const device = yield* logFailure(control);
-
-  if (device === null) {
-    return;
-  }
-
-  get.set(showOsd, osd(device));
-});
+  return control.pipe(
+    Effect.tap((device) =>
+      Effect.sync(() => {
+        if (device !== null) {
+          get.set(showOsd, osd(device));
+        }
+      }),
+    ),
+    Effect.ignore(logFailure),
+  );
+}
 
 /**
  * Moves the speaker volume one step up or down, never past the maximum volume, both from the
@@ -137,7 +135,7 @@ export const setSpeakerVolume = shellRuntime.fn(
   Effect.fn("setSpeakerVolume")(function* (volume: number, get: Atom.FnContext) {
     const audio = yield* Audio;
     const settings = yield* get.result(shellSettings);
-    yield* logFailure(audio.setVolume(volume, settings.audio.maxVolume / 100));
+    yield* audio.setVolume(volume, settings.audio.maxVolume / 100).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -160,7 +158,7 @@ export const runVolumeCap = Effect.fn("runVolumeCap")(function* (
         return Effect.void;
       }
 
-      return logFailure(audio.capVolume(maxVolume));
+      return audio.capVolume(maxVolume).pipe(Effect.ignore(logFailure));
     }),
   );
 });
@@ -178,7 +176,7 @@ export const volumeCapWatcher = shellRuntime.atom(
 export const setDefaultOutput = shellRuntime.fn(
   Effect.fn("setDefaultOutput")(function* (id: number) {
     const audio = yield* Audio;
-    yield* logFailure(audio.setDefaultOutput(id));
+    yield* audio.setDefaultOutput(id).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -189,7 +187,7 @@ export const setDefaultOutput = shellRuntime.fn(
 export const setMicVolume = shellRuntime.fn(
   Effect.fn("setMicVolume")(function* (volume: number) {
     const audio = yield* Audio;
-    yield* logFailure(audio.setMicVolume(volume));
+    yield* audio.setMicVolume(volume).pipe(Effect.ignore(logFailure));
   }),
 );
 
@@ -197,6 +195,6 @@ export const setMicVolume = shellRuntime.fn(
 export const setDefaultInput = shellRuntime.fn(
   Effect.fn("setDefaultInput")(function* (id: number) {
     const audio = yield* Audio;
-    yield* logFailure(audio.setDefaultInput(id));
+    yield* audio.setDefaultInput(id).pipe(Effect.ignore(logFailure));
   }),
 );

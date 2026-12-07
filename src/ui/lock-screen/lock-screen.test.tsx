@@ -14,10 +14,12 @@ import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
-import { SessionLock, type SessionLockState } from "../../services/session-lock.ts";
+import { SessionLock } from "../../services/session-lock.ts";
+import type { SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
 import { shellRuntime } from "../../state/runtime.ts";
-import { LockScreen, LockScreenContent } from "./lock-screen.tsx";
+import { LockScreenContent } from "./lock-screen-content.tsx";
+import { LockScreen } from "./lock-screen.tsx";
 
 const shieldHint = "Press any key or click to unlock";
 

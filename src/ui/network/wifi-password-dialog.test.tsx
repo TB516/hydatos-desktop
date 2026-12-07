@@ -3,12 +3,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Stream } from "effect";
 import { expect, test, vi } from "vitest";
-import {
-  Network,
-  type NetworkCallFailed,
-  type WifiCredentialsRequired,
-  WifiPasswordRejected,
-} from "../../services/network/network.ts";
+import { Network, WifiPasswordRejected } from "../../services/network/network.ts";
+import type { NetworkCallFailed, WifiCredentialsRequired } from "../../services/network/network.ts";
 import { wifiPasswordPrompt } from "../../state/network.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { WifiPasswordDialog } from "./wifi-password-dialog.tsx";

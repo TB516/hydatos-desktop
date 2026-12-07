@@ -4,14 +4,12 @@ import * as GLib from "@gtkx/gi/glib";
 import { Effect, Exit, Schedule, Scope } from "effect";
 import { privateBus } from "../../../tests/fixtures/dbus.ts";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
-import {
-  type FakeMenuNode,
-  type FakeTrayItemProperties,
-  fakeExternalWatcher,
-  fakeTrayApp,
-} from "../../../tests/fixtures/tray.ts";
-import { callDBus } from "../dbus.ts";
-import { Tray, type TrayItem, type TrayMenuItem } from "./tray.ts";
+import type { NextState } from "../../../tests/fixtures/streams.ts";
+import { fakeExternalWatcher, fakeTrayApp } from "../../../tests/fixtures/tray.ts";
+import type { FakeMenuNode, FakeTrayItemProperties } from "../../../tests/fixtures/tray.ts";
+import { callDBus } from "../dbus/client.ts";
+import { Tray } from "./tray.ts";
+import type { TrayItem, TrayMenuItem } from "./tray.ts";
 
 const pixmap = { width: 2, height: 1, bytes: new Uint8Array([255, 0, 0, 255, 255, 255, 0, 0]) };
 const attentionPixmap = { width: 1, height: 1, bytes: new Uint8Array([255, 255, 0, 0]) };
@@ -37,9 +35,7 @@ const chat: FakeTrayItemProperties = {
 function withTray<A, E>(
   use: (
     tray: Tray["Service"],
-    nextItems: (
-      predicate: (items: ReadonlyArray<TrayItem>) => boolean,
-    ) => Effect.Effect<ReadonlyArray<TrayItem>, unknown>,
+    nextItems: NextState<ReadonlyArray<TrayItem>>,
     bus: Gio.DBusConnection,
   ) => Effect.Effect<A, E, Scope.Scope>,
 ) {

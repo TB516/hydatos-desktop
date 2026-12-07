@@ -28,12 +28,12 @@
     "noImplicitReturns": true,
     "noFallthroughCasesInSwitch": true,
 
-    // Read by effect-tsgo, which runs in place of the stock tsc.
-    // Atom is marked unstable, but the design picked it on purpose.
+    // Read by effect-tsgo for Effect hover types, completions, and refactors.
+    // Diagnostics stay off here because oxlint owns all Effect and lint rules.
     "plugins": [
       {
         "name": "@effect/language-service",
-        "diagnosticSeverity": { "unstableApiUsage": "off" }
+        "diagnostics": false
       }
     ]
   },

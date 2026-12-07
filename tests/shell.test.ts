@@ -1,7 +1,8 @@
 // Shell tests: the built shell against the test worker's headless sway, with monitors added
 // and removed through sway's IPC socket.
 
-import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
+import type { ChildProcess } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";

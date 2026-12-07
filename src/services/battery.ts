@@ -1,7 +1,15 @@
 import * as GObject from "@gtkx/gi/gobject";
 import * as UPowerGlib from "@gtkx/gi/upowerglib";
-import { Cause, Context, Effect, Layer, Queue, Schedule, Stream } from "effect";
+import { Cause, Context, Effect, Layer, Queue, Schedule, Schema, Stream } from "effect";
 import { connectScoped } from "./gobject.ts";
+
+/** UPower couldn't be reached, or a read from it threw. */
+class UPowerUnavailable extends Schema.TaggedError<
+  UPowerUnavailable,
+  { readonly brand: unique symbol }
+>()("UPowerUnavailable", {
+  cause: Schema.Defect(),
+}) {}
 
 /** Whether the battery is charging, from UPower's device state. */
 export type BatteryChargeState =
@@ -104,20 +112,24 @@ export class Battery extends Context.Service<
       // hold up the whole shared runtime, and with it every atom. A brief retry avoids a
       // startup race permanently sticking a laptop on AC power.
       const getClient = yield* Effect.cached(
-        Effect.tryPromise(() => UPowerGlib.Client.newAsync()).pipe(
+        Effect.tryPromise({
+          try: () => UPowerGlib.Client.newAsync(),
+          catch: (cause) => new UPowerUnavailable({ cause }),
+        }).pipe(
           Effect.timeout("5 seconds"),
           Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }),
-          Effect.map((client) => {
-            // UPower returns no display device when it fails to make one.
-            const displayDevice: UPowerGlib.Device | null = client.getDisplayDevice();
-            return displayDevice === null ? null : { client, displayDevice };
-          }),
+          Effect.flatMap((client) =>
+            Effect.try({
+              try: () => {
+                // UPower returns no display device when it fails to make one.
+                const displayDevice: UPowerGlib.Device | null = client.getDisplayDevice();
+                return displayDevice === null ? null : { client, displayDevice };
+              },
+              catch: (cause) => new UPowerUnavailable({ cause }),
+            }),
+          ),
           Effect.catch((error) =>
             Effect.logWarning("UPower is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
-          ),
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
           ),
         ),
       );
@@ -148,12 +160,15 @@ export class Battery extends Context.Service<
               { bufferSize: 1, strategy: "sliding" },
             );
 
-            // Reads after the signal that ticked has finished, never inside it. A GTKX binding
-            // that throws is a defect, which would otherwise end the stream and with it `Idle`.
+            // Reads after the signal that ticked has finished, never inside it. A read that fails
+            // shows the battery as unavailable rather than ending the stream, and with it `Idle`.
             const readState = (devices: ReadonlyArray<UPowerGlib.Device>) =>
-              Effect.sync(() => batteryState(displayDevice, client.getOnBattery(), devices)).pipe(
-                Effect.catchDefect((defect) =>
-                  Effect.logWarning("UPower is unavailable", Cause.die(defect)).pipe(
+              Effect.try({
+                try: () => batteryState(displayDevice, client.getOnBattery(), devices),
+                catch: (cause) => new UPowerUnavailable({ cause }),
+              }).pipe(
+                Effect.catch((error) =>
+                  Effect.logWarning("UPower is unavailable", Cause.fail(error)).pipe(
                     Effect.as(unavailableState),
                   ),
                 ),

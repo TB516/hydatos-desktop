@@ -2,7 +2,8 @@ import type * as Gdk from "@gtkx/gi/gdk";
 import * as GObject from "@gtkx/gi/gobject";
 import type * as Gtk from "@gtkx/gi/gtk";
 import type * as GtkSessionLock from "@gtkx/gi/gtk4sessionlock";
-import { Context, Effect, FiberSet, Layer, Scope, Stream, SubscriptionRef } from "effect";
+import type { Stream } from "effect";
+import { Context, Effect, FiberSet, Layer, Scope, SubscriptionRef } from "effect";
 
 /** Current Wayland session-lock state and the monitors that need a lock surface. */
 export type SessionLockState = {

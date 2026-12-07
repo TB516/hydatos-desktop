@@ -1,6 +1,7 @@
 import { Cause, Effect, Predicate } from "effect";
 import * as Atom from "effect/reactivity/Atom";
-import { type DesktopApp, InstalledApps } from "../services/launcher/apps.ts";
+import { InstalledApps } from "../services/launcher/apps.ts";
+import type { DesktopApp } from "../services/launcher/apps.ts";
 import { Launcher } from "../services/launcher/launcher.ts";
 import { AppUsage } from "../services/launcher/usage.ts";
 import { Notifications } from "../services/notifications/notifications.ts";

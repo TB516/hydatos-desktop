@@ -2,6 +2,14 @@ import * as Gio from "@gtkx/gi/gio";
 import { Cause, Context, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { connectScoped } from "./gobject.ts";
 
+/** GNOME's desktop settings couldn't be opened. */
+class DarkStyleUnavailable extends Schema.TaggedError<
+  DarkStyleUnavailable,
+  { readonly brand: unique symbol }
+>()("DarkStyleUnavailable", {
+  cause: Schema.Defect(),
+}) {}
+
 // xdg-desktop-portal-gnome reads this key and tells apps which style to use.
 const INTERFACE_SCHEMA = "org.gnome.desktop.interface";
 const COLOR_SCHEME_KEY = "color-scheme";
@@ -44,16 +52,18 @@ export class DarkStyle extends Context.Service<
       // Opens the settings on first use. Opening a schema that isn't installed aborts the
       // process, so it's looked up first.
       const getSettings = yield* Effect.cached(
-        Effect.sync(() => {
-          const schema =
-            Gio.SettingsSchemaSource.getDefault()?.lookup(INTERFACE_SCHEMA, true) ?? null;
-          return schema !== null && schema.hasKey(COLOR_SCHEME_KEY)
-            ? Gio.Settings.new(INTERFACE_SCHEMA)
-            : null;
+        Effect.try({
+          try: () => {
+            const schema =
+              Gio.SettingsSchemaSource.getDefault()?.lookup(INTERFACE_SCHEMA, true) ?? null;
+            return schema !== null && schema.hasKey(COLOR_SCHEME_KEY)
+              ? Gio.Settings.new(INTERFACE_SCHEMA)
+              : null;
+          },
+          catch: (cause) => new DarkStyleUnavailable({ cause }),
         }).pipe(
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("The dark style setting is unavailable", Cause.die(defect)).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("The dark style setting is unavailable", Cause.fail(error)).pipe(
               Effect.as(null),
             ),
           ),

@@ -2,7 +2,7 @@ import { Cause, Effect, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Notifications } from "../services/notifications/notifications.ts";
-import type { ModuleSettings, ShellSettings } from "../services/settings/schema.ts";
+import type { ModuleSettings, ShellSettings } from "../services/settings/resolve.ts";
 import { Settings } from "../services/settings/settings.ts";
 import { shellRuntime } from "./runtime.ts";
 

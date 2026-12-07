@@ -2,11 +2,14 @@ import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Effect, Queue, Schedule, type Scope } from "effect";
+import { Effect, Queue, Schedule } from "effect";
+import type { Cause, Scope } from "effect";
 import { ownBus } from "../../../tests/fixtures/dbus.ts";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
-import { callDBus, subscribeDBusSignal } from "../dbus.ts";
-import { type NotificationEvent, Notifications } from "./notifications.ts";
+import type { NextState } from "../../../tests/fixtures/streams.ts";
+import { callDBus, subscribeDBusSignal } from "../dbus/client.ts";
+import { Notifications } from "./notifications.ts";
+import type { NotificationEvent } from "./notifications.ts";
 
 const NAME = "org.freedesktop.Notifications";
 const PATH = "/org/freedesktop/Notifications";
@@ -23,11 +26,9 @@ type Signal =
 function withDaemon<A, E>(
   use: (context: {
     readonly notifications: Notifications["Service"];
-    readonly nextEvent: (
-      predicate: (event: NotificationEvent) => boolean,
-    ) => Effect.Effect<NotificationEvent, unknown>;
+    readonly nextEvent: NextState<NotificationEvent>;
     readonly app: Gio.DBusConnection;
-    readonly nextSignal: Effect.Effect<Signal, unknown>;
+    readonly nextSignal: Effect.Effect<Signal, Cause.TimeoutError>;
   }) => Effect.Effect<A, E, Scope.Scope>,
 ) {
   return Effect.gen(function* () {
@@ -74,13 +75,10 @@ function withDaemon<A, E>(
 
 /** Calls the daemon from the stand-in app, returning the unpacked reply. */
 function callApp(app: Gio.DBusConnection, method: string, parameters?: GLib.Variant) {
-  return callDBus(app, {
-    busName: NAME,
-    objectPath: PATH,
-    interfaceName: NAME,
-    method,
-    ...(parameters === undefined ? {} : { parameters }),
-  }).pipe(Effect.map((reply) => reply.recursiveUnpack()));
+  const call = { busName: NAME, objectPath: PATH, interfaceName: NAME, method };
+  return callDBus(app, parameters === undefined ? call : { ...call, parameters }).pipe(
+    Effect.map((reply) => reply.recursiveUnpack()),
+  );
 }
 
 /** Sends a notification from the stand-in app, the way libnotify does, and returns its id. */
@@ -150,7 +148,7 @@ it.live("reads what apps send: markup, actions, urgency, hints and images", () =
           // Three bytes a pixel without padding, so the rows end two bytes short of 8.
           "image-data": new GLib.Variant("(iiibiiay)", [2, 1, 8, false, 8, 3, pixels]),
         },
-        expireTimeout: 7_000,
+        expireTimeout: 7000,
       });
       const chat = notified(yield* nextEvent((event) => notified(event)?.id === id));
 
@@ -191,7 +189,7 @@ it.live("reads what apps send: markup, actions, urgency, hints and images", () =
         urgency: "critical",
         transient: true,
         resident: true,
-        expireTimeout: 7_000,
+        expireTimeout: 7000,
       });
       expect(fallback).toMatchObject({
         image: { kind: "file", path: "/usr/share/pixmaps/chat.png" },

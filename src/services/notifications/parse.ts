@@ -1,7 +1,7 @@
 import * as Gio from "@gtkx/gi/gio";
-import * as GioUnix from "@gtkx/gi/giounix";
 import type * as GLib from "@gtkx/gi/glib";
-import { Cause, Effect, Option, Schema } from "effect";
+import { Effect, Option, Schema } from "effect";
+import { readDesktopEntry } from "../desktop-entry.ts";
 
 /** How much a notification asks for attention. Critical ones get past Do Not Disturb. */
 export type NotificationUrgency = "low" | "normal" | "critical";
@@ -58,7 +58,7 @@ export type NotifyCall = {
   readonly summary: string;
   readonly body: string;
   readonly actions: ReadonlyArray<string>;
-  readonly hints: { readonly [name: string]: unknown };
+  readonly hints: KnownHints;
   readonly expireTimeout: number;
 };
 
@@ -75,15 +75,18 @@ const knownHintKeys = [
   "resident",
 ] as const;
 
-/** Unpacks only the hints the shell reads from a `Notify` call's `a{sv}` dictionary. */
-export function readKnownHints(dict: GLib.Variant): Record<string, unknown> {
-  const hints: Record<string, unknown> = {};
+/** The hints the shell uses that an app sent, each still packed until it's read. */
+export type KnownHints = Readonly<Partial<Record<(typeof knownHintKeys)[number], GLib.Variant>>>;
+
+/** Picks only the hints the shell reads from a `Notify` call's `a{sv}` dictionary. */
+export function readKnownHints(dict: GLib.Variant): KnownHints {
+  const hints: Partial<Record<(typeof knownHintKeys)[number], GLib.Variant>> = {};
 
   for (const key of knownHintKeys) {
     const value = dict.lookupValue(key, null);
 
     if (value !== null) {
-      hints[key] = value.recursiveUnpack();
+      hints[key] = value;
     }
   }
 
@@ -93,7 +96,8 @@ export function readKnownHints(dict: GLib.Variant): Record<string, unknown> {
 /** Reads one hint, or undefined when it's missing or isn't the shape the spec gives it. */
 function hintOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
   const decode = Schema.decodeUnknownOption(schema);
-  return (value: unknown): S["Type"] | undefined => Option.getOrUndefined(decode(value));
+  return (hint: GLib.Variant | undefined): S["Type"] | undefined =>
+    hint === undefined ? undefined : Option.getOrUndefined(decode(hint.recursiveUnpack()));
 }
 
 const stringHint = hintOf(Schema.String);
@@ -148,28 +152,6 @@ export function readNotification(call: NotifyCall): Effect.Effect<Notification> 
       expireTimeout: call.expireTimeout,
     };
   });
-}
-
-/** An app's name and icon from its desktop entry, or null when it isn't installed. */
-function readDesktopEntry(
-  desktopEntry: string,
-): Effect.Effect<{ readonly name: string; readonly icon: string } | null> {
-  return Effect.sync(() => {
-    const appInfo = GioUnix.DesktopAppInfo.new(`${desktopEntry}.desktop`);
-
-    if (appInfo === null) {
-      return null;
-    }
-
-    return { name: appInfo.getName(), icon: appInfo.getIcon()?.toString() ?? "" };
-  }).pipe(
-    // A GTKX binding that throws is a defect, which would otherwise end the stream.
-    Effect.catchDefect((defect) =>
-      Effect.logDebug("A notification's desktop entry is unreadable", Cause.die(defect)).pipe(
-        Effect.as(null),
-      ),
-    ),
-  );
 }
 
 /**
@@ -261,13 +243,13 @@ function imageFromString(value: string): NotificationImage | null {
 // or `Vec<String>` are never deleted.
 const tagPattern = /<(\/?)([biu])>|<(?:a\s+href=[^<>]*|\/a|img\s+[^<>]*)>/gi;
 const entityPattern = /&(amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);/g;
-const namedEntities: { readonly [name: string]: string } = {
-  amp: "&",
-  lt: "<",
-  gt: ">",
-  quot: '"',
-  apos: "'",
-};
+const namedEntities = new Map([
+  ["amp", "&"],
+  ["lt", "<"],
+  ["gt", ">"],
+  ["quot", '"'],
+  ["apos", "'"],
+]);
 
 /**
  * Turns an app's body into Pango markup that always parses. The spec's markup is a small
@@ -330,7 +312,7 @@ function escapeText(text: string): string {
 function decodeEntities(text: string): string {
   return text.replaceAll(entityPattern, (entity, name: string) => {
     if (!name.startsWith("#")) {
-      return namedEntities[name] ?? entity;
+      return namedEntities.get(name) ?? entity;
     }
 
     const codePoint = name.startsWith("#x")
@@ -339,7 +321,7 @@ function decodeEntities(text: string): string {
 
     // Pango rejects NUL, surrogates and code points outside Unicode, so those are dropped.
     const valid =
-      codePoint > 0 && codePoint <= 0x10_ffff && (codePoint < 0xd800 || codePoint > 0xdfff);
+      codePoint > 0 && codePoint <= 0x10_ff_ff && (codePoint < 0xd8_00 || codePoint > 0xdf_ff);
 
     return valid ? String.fromCodePoint(codePoint) : "";
   });

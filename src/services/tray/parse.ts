@@ -1,4 +1,5 @@
-import { Option, Schema } from "effect";
+import { Schema } from "effect";
+import { booleanProperty, propertyOf, stringProperty } from "../dbus/client.ts";
 
 /** Where an item lives when it registers with only its bus name. */
 const DEFAULT_ITEM_PATH = "/StatusNotifierItem";
@@ -54,14 +55,6 @@ export type TrayMenuItem = {
   readonly children: ReadonlyArray<TrayMenuItem>;
 };
 
-/** Reads one property, or undefined when it's missing or isn't the shape the spec gives it. */
-function propertyOf<S extends Schema.ConstraintDecoder<unknown>>(schema: S) {
-  const decode = Schema.decodeUnknownOption(schema);
-  return (value: unknown): S["Type"] | undefined => Option.getOrUndefined(decode(value));
-}
-
-const stringProperty = propertyOf(Schema.String);
-const booleanProperty = propertyOf(Schema.Boolean);
 const pixmapsProperty = propertyOf(
   Schema.Array(Schema.Tuple([Schema.Int, Schema.Int, Schema.Uint8Array])),
 );
@@ -92,6 +85,7 @@ type ItemProperties = {
   readonly Menu: string | undefined;
 };
 
+// oxlint-disable-next-line quality/no-unsafe-dictionary-type -- raw a{sv} properties, read one by one below
 export function itemProperties(properties: { readonly [name: string]: unknown }): ItemProperties {
   return {
     Id: stringProperty(properties["Id"]),
@@ -134,14 +128,14 @@ const MenuNode = Schema.Tuple([
 
 export const decodeMenuLayout = Schema.decodeUnknownEffect(Schema.Tuple([Schema.Int, MenuNode]));
 
+/** Where a tray item lives on the bus. */
+export type ItemAddress = { readonly busName: string; readonly objectPath: string };
+
 /**
  * The bus name and object path in a watcher entry or item key, `:1.42/StatusNotifierItem`. Some
  * watchers list items by bus name alone, which means the default path.
  */
-export function itemAddress(entry: string): {
-  readonly busName: string;
-  readonly objectPath: string;
-} {
+export function itemAddress(entry: string): ItemAddress {
   const slash = entry.indexOf("/");
 
   if (slash === -1) {

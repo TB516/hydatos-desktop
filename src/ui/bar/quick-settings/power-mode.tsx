@@ -1,10 +1,7 @@
 import { useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import {
-  type PowerProfile,
-  powerProfilesState,
-  setPowerProfile,
-} from "../../../state/power-profiles.ts";
+import { powerProfilesState, setPowerProfile } from "../../../state/power-profiles.ts";
+import type { PowerProfile } from "../../../state/power-profiles.ts";
 import { DrawerRow } from "./drawer.tsx";
 import type { QuickToggleTile } from "./quick-toggle.tsx";
 

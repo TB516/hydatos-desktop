@@ -1,7 +1,8 @@
 import * as NodeChildProcessSpawner from "@effect/platform-node/NodeChildProcessSpawner";
 import * as NodeFileSystem from "@effect/platform-node/NodeFileSystem";
 import * as NodePath from "@effect/platform-node/NodePath";
-import { Layer, Logger, type LogLevel } from "effect";
+import { Layer, Logger } from "effect";
+import type { LogLevel } from "effect";
 import * as Atom from "effect/reactivity/Atom";
 import { Audio } from "../services/audio/audio.ts";
 import { Authenticator } from "../services/authenticator.ts";
@@ -9,6 +10,7 @@ import { Battery } from "../services/battery.ts";
 import { Bluetooth } from "../services/bluetooth.ts";
 import { Brightness } from "../services/brightness.ts";
 import { DarkStyle } from "../services/dark-style.ts";
+import { NotificationCenter } from "../services/notifications/center.ts";
 import { DoNotDisturb } from "../services/notifications/do-not-disturb.ts";
 import { IdleMonitor } from "../services/idle-monitor.ts";
 import { KeyboardBacklight } from "../services/keyboard-backlight.ts";
@@ -20,7 +22,7 @@ import { Media } from "../services/media/media.ts";
 import { Monitors } from "../services/monitors.ts";
 import { Network } from "../services/network/network.ts";
 import { Notifications } from "../services/notifications/notifications.ts";
-import { Polkit } from "../services/polkit.ts";
+import { Polkit } from "../services/polkit/polkit.ts";
 import { PowerProfiles } from "../services/power-profiles.ts";
 import { SessionLock } from "../services/session-lock.ts";
 import { Settings } from "../services/settings/settings.ts";
@@ -60,7 +62,6 @@ const shellLayer = Layer.mergeAll(
   Bluetooth.layer,
   Brightness.layer,
   DarkStyle.layer,
-  DoNotDisturb.layer,
   IdleMonitor.layer,
   InstalledApps.layer,
   KeyboardBacklight.layer,
@@ -68,7 +69,9 @@ const shellLayer = Layer.mergeAll(
   Media.layer,
   Monitors.layer,
   Network.layer,
-  Notifications.layer,
+  NotificationCenter.layer.pipe(
+    Layer.provideMerge(Layer.mergeAll(Notifications.layer, DoNotDisturb.layer)),
+  ),
   Polkit.layer,
   PowerProfiles.layer,
   SessionLock.layer,

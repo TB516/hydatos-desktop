@@ -2,8 +2,6 @@ import { TYPE_BOOLEAN } from "@gtkx/runtime";
 import { Cause, Context, Effect, Exit, Layer, Scope, Semaphore, Stream } from "effect";
 import {
   AudioCallFailed,
-  type AudioDevice,
-  type AudioState,
   connect,
   defaultNodeId,
   emitPluginAction,
@@ -16,6 +14,7 @@ import {
   unavailableState,
   watchState,
 } from "./wireplumber.ts";
+import type { AudioDevice, AudioState } from "./wireplumber.ts";
 
 export type { AudioDevice, AudioState };
 export { AudioCallFailed };
@@ -105,10 +104,6 @@ export class Audio extends Context.Service<
           }).pipe(
             Effect.catch((error) =>
               Effect.logWarning("PipeWire is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
-            ),
-            // A GTKX binding that throws is a defect, which would otherwise stay cached.
-            Effect.catchDefect((defect) =>
-              Effect.logWarning("PipeWire is unavailable", Cause.die(defect)).pipe(Effect.as(null)),
             ),
           ),
         );

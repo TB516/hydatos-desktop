@@ -86,7 +86,7 @@ export function makeMessageFramer(): (chunk: Uint8Array) => ReadonlyArray<Waylan
 
       messages.push({
         objectId: view.getUint32(offset, littleEndian),
-        opcode: sizeAndOpcode & 0xffff,
+        opcode: sizeAndOpcode & 0xff_ff,
         args: bytes.slice(offset + HEADER_SIZE, offset + size),
       });
       offset += size;

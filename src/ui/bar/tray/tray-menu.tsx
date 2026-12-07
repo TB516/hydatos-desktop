@@ -7,13 +7,8 @@ import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkSeparator } from "@gtkx/jsx/g
 import type { Exit } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useEffect, useRef, useState } from "react";
-import {
-  openTraySubmenu,
-  readTrayMenu,
-  type TrayItem,
-  type TrayMenuItem,
-  triggerTrayMenuItem,
-} from "../../../state/tray.ts";
+import { openTraySubmenu, readTrayMenu, triggerTrayMenuItem } from "../../../state/tray.ts";
+import type { TrayItem, TrayMenuItem } from "../../../state/tray.ts";
 import { menuRow } from "../../components/bar-dropdown.tsx";
 import { FittedLabel } from "../../components/fitted-label.tsx";
 import { theme } from "../../theme.ts";
@@ -81,9 +76,8 @@ export function TrayMenu(props: { item: TrayItem; onDone: () => void }) {
 
   useEffect(() => {
     moves.current++;
-    setLevels([{ parent: null, entries: loading }]);
     fill(0, readMenu(key));
-  }, [key]);
+  }, [key, readMenu]);
 
   const level = levels.at(-1) ?? { parent: null, entries: loading };
 

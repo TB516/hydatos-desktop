@@ -6,15 +6,15 @@ This document covers what the shell does and why. It's a living document: update
 
 ## Names
 
-| Thing               | Name                                                                                 |
-| ------------------- | ------------------------------------------------------------------------------------ |
-| OS                  | Hydatos (image `ghcr.io/tb516/hydatos`; the OS repo gets renamed to `hydatos` later) |
-| This repo           | `hydatos-desktop`                                                                    |
-| Shell executable    | `hydatos-shell`                                                                      |
-| Settings executable | `hydatos-settings`                                                                   |
-| Shell user unit     | `hydatos-shell.service`                                                              |
-| Shell app ID        | `io.github.TB516.HydatosShell`                                                       |
-| Settings app ID     | `io.github.TB516.HydatosSettings`                                                    |
+| Thing               | Name                                    |
+| ------------------- | --------------------------------------- |
+| OS                  | Hydatos (image `ghcr.io/tb516/hydatos`) |
+| This repo           | `hydatos-desktop`                       |
+| Shell executable    | `hydatos-shell`                         |
+| Settings executable | `hydatos-settings`                      |
+| Shell user unit     | `hydatos-shell.service`                 |
+| Shell app ID        | `io.github.TB516.HydatosShell`          |
+| Settings app ID     | `io.github.TB516.HydatosSettings`       |
 
 The app IDs double as the D-Bus names.
 

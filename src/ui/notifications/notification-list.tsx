@@ -2,12 +2,10 @@ import { useAtomSet } from "@effect/atom-react";
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkScrolledWindow, GtkSwitch } from "@gtkx/jsx/gtk";
-import { type ReactNode, useCallback, useRef } from "react";
-import {
-  clearNotifications,
-  type NotificationCenterState,
-  setDoNotDisturb,
-} from "../../state/notifications.ts";
+import { useCallback, useRef } from "react";
+import { clearNotifications, setDoNotDisturb } from "../../state/notifications.ts";
+import type { NotificationCenterState } from "../../state/notifications.ts";
+import { MediaControls } from "../media/media-controls.tsx";
 import { theme } from "../theme.ts";
 import { NotificationCard } from "./notification-card.tsx";
 
@@ -50,7 +48,7 @@ const clearDisabled = css`
 export function NotificationList(props: {
   state: NotificationCenterState;
   now: number;
-  header?: (keepFocusInside: () => void) => ReactNode;
+  onRaiseMedia: () => void;
 }) {
   const setDnd = useAtomSet(setDoNotDisturb);
   const clear = useAtomSet(clearNotifications);
@@ -70,8 +68,6 @@ export function NotificationList(props: {
     }
   };
 
-  const header = props.header?.(focusDndSwitch);
-
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} vexpand>
       <GtkScrolledWindow
@@ -82,7 +78,7 @@ export function NotificationList(props: {
         cssClasses={["hydatos-notification-list"]}
       >
         <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} vexpand>
-          {header}
+          <MediaControls onRaise={props.onRaiseMedia} onFocusLeaving={focusDndSwitch} />
           {!hasNotifications ? (
             <GtkBox
               orientation={Gtk.Orientation.VERTICAL}

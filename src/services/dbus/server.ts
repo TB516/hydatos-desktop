@@ -1,9 +1,8 @@
 import * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Effect, Schema, type Scope } from "effect";
-
-const DBUS_BUS_NAME = "org.freedesktop.DBus";
-const PROPERTIES_INTERFACE = "org.freedesktop.DBus.Properties";
+import { Effect } from "effect";
+import type { Scope } from "effect";
+import { PROPERTIES_INTERFACE } from "./client.ts";
 
 /** Common D-Bus type signatures accepted by our exported interfaces. */
 export type DBusSignature =
@@ -82,146 +81,6 @@ export type DBusPropertyHandlers<Spec extends DBusInterfaceSpec> = {
   readonly get: (name: DBusPropertyName<Spec>) => GLib.Variant;
   readonly set: (name: DBusPropertyName<Spec>, value: GLib.Variant) => void;
 };
-
-/** Subscription filter for `Gio.DBusConnection.signalSubscribe`. */
-export type DBusSignalFilter = {
-  readonly sender: string | null;
-  readonly interfaceName: string | null;
-  readonly member: string | null;
-  readonly objectPath: string | null;
-  readonly arg0?: string | null | undefined;
-};
-
-/** A D-Bus method call failed, its service isn't running, or its reply had the wrong type. */
-export class DBusCallFailed extends Schema.TaggedError<
-  DBusCallFailed,
-  { readonly brand: unique symbol }
->()("DBusCallFailed", {
-  message: Schema.String,
-}) {}
-
-/** One D-Bus method call. */
-export type DBusCall = {
-  readonly busName: string;
-  readonly objectPath: string;
-  readonly interfaceName: string;
-  readonly method: string;
-  readonly parameters?: GLib.Variant;
-  /** The reply's type, such as `(a{sv})`, which GIO checks before the reply is returned. */
-  readonly replyType?: string;
-  /** How long to wait for the reply, in milliseconds. Defaults to GIO's own timeout. */
-  readonly timeoutMs?: number;
-};
-
-/** Connects to the system D-Bus, returning null when the system bus is unavailable. */
-export const getSystemBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
-  Gio.busGetSync(Gio.BusType.SYSTEM, null),
-).pipe(Effect.orElseSucceed(() => null));
-
-/** Connects to the session D-Bus, returning null when the session bus is unavailable. */
-export const getSessionBus: Effect.Effect<Gio.DBusConnection | null> = Effect.try(() =>
-  Gio.busGetSync(Gio.BusType.SESSION, null),
-).pipe(Effect.orElseSucceed(() => null));
-
-/**
- * Calls a D-Bus method and returns its reply. It never starts a service that isn't running:
- * optional services report themselves unavailable instead of the shell activating them.
- */
-export function callDBus(
-  bus: Gio.DBusConnection,
-  call: DBusCall,
-): Effect.Effect<GLib.Variant, DBusCallFailed> {
-  return Effect.tryPromise({
-    try: () =>
-      bus.call(
-        call.busName,
-        call.objectPath,
-        call.interfaceName,
-        call.method,
-        call.parameters ?? null,
-        call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
-        Gio.DBusCallFlags.NO_AUTO_START,
-        call.timeoutMs ?? -1,
-      ),
-    catch: (error) =>
-      new DBusCallFailed({ message: error instanceof Error ? error.message : String(error) }),
-  });
-}
-
-/** Sets one property through `org.freedesktop.DBus.Properties.Set`. */
-export function setDBusProperty(
-  bus: Gio.DBusConnection,
-  target: { readonly busName: string; readonly objectPath: string; readonly interfaceName: string },
-  name: string,
-  value: GLib.Variant,
-): Effect.Effect<void, DBusCallFailed> {
-  return callDBus(bus, {
-    busName: target.busName,
-    objectPath: target.objectPath,
-    interfaceName: PROPERTIES_INTERFACE,
-    method: "Set",
-    parameters: new GLib.Variant("(ssv)", [target.interfaceName, name, value]),
-  }).pipe(Effect.asVoid);
-}
-
-/**
- * Filter for the bus's `NameOwnerChanged` signal about `name`, for a service starting or stopping,
- * or about every name when null.
- */
-export function nameOwnerChanged(name: string | null): DBusSignalFilter {
-  return {
-    sender: DBUS_BUS_NAME,
-    interfaceName: DBUS_BUS_NAME,
-    member: "NameOwnerChanged",
-    objectPath: "/org/freedesktop/DBus",
-    arg0: name,
-  };
-}
-
-/**
- * Filter for `PropertiesChanged` from `sender`, on `objectPath` or on every path when null, and
- * only for the properties of `changedInterface` when given.
- */
-export function propertiesChanged(
-  sender: string,
-  objectPath: string | null,
-  changedInterface?: string,
-): DBusSignalFilter {
-  return {
-    sender,
-    interfaceName: PROPERTIES_INTERFACE,
-    member: "PropertiesChanged",
-    objectPath,
-    arg0: changedInterface,
-  };
-}
-
-/**
- * Subscribes to a D-Bus signal within the current `Scope` and unsubscribes automatically when
- * the scope closes.
- */
-export function subscribeDBusSignal(
-  bus: Gio.DBusConnection,
-  filter: DBusSignalFilter,
-  handler: (parameters: GLib.Variant) => void,
-): Effect.Effect<number, never, Scope.Scope> {
-  return Effect.acquireRelease(
-    Effect.sync(() =>
-      bus.signalSubscribe(
-        filter.sender,
-        filter.interfaceName,
-        filter.member,
-        filter.objectPath,
-        filter.arg0 ?? null,
-        Gio.DBusSignalFlags.NONE,
-        (_connection, _sender, _path, _iface, _signal, parameters) => {
-          handler(parameters);
-        },
-      ),
-    ),
-    (subscriptionId) => Effect.sync(() => bus.signalUnsubscribe(subscriptionId)),
-  );
-}
 
 /**
  * Converts a typed `DBusInterfaceSpec` into GIO's `DBusInterfaceInfo` via `DBusNodeInfo.newForXml`.

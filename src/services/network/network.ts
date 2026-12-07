@@ -4,20 +4,22 @@ import * as NM from "@gtkx/gi/nm";
 import { Cause, Context, Effect, Layer, Schedule, Schema, Stream } from "effect";
 import {
   accessPointSecurity,
-  type ConnectionStatus,
   isVpn,
-  type NetworkState,
-  type PrimaryConnection,
   savedWifiConnections,
   ssidText,
   unavailableState,
-  type VpnConnection,
   watchState,
-  type WifiNetwork,
-  type WifiSecurity,
-  type WiredNetwork,
   wifiDevice,
   wiredDevice,
+} from "./state.ts";
+import type {
+  ConnectionStatus,
+  NetworkState,
+  PrimaryConnection,
+  VpnConnection,
+  WifiNetwork,
+  WifiSecurity,
+  WiredNetwork,
 } from "./state.ts";
 
 export type {
@@ -29,6 +31,14 @@ export type {
   WifiSecurity,
   WiredNetwork,
 };
+
+/** libnm couldn't connect to NetworkManager. */
+class NetworkManagerUnavailable extends Schema.TaggedError<
+  NetworkManagerUnavailable,
+  { readonly brand: unique symbol }
+>()("NetworkManagerUnavailable", {
+  cause: Schema.Defect(),
+}) {}
 
 /** NetworkManager refused a change, or isn't running. */
 export class NetworkCallFailed extends Schema.TaggedError<
@@ -115,17 +125,14 @@ export class Network extends Context.Service<
       // Connects on first use and only once, so waiting for NetworkManager never holds up the
       // shared runtime. A brief retry avoids a startup race leaving networking unavailable.
       const getClient = yield* Effect.cached(
-        Effect.tryPromise(() => NM.Client.newAsync(null)).pipe(
+        Effect.tryPromise({
+          try: () => NM.Client.newAsync(null),
+          catch: (cause) => new NetworkManagerUnavailable({ cause }),
+        }).pipe(
           Effect.timeout("5 seconds"),
           Effect.retry({ times: 2, schedule: Schedule.spaced("1 second") }),
           Effect.catch((error) =>
             Effect.logWarning("NetworkManager is unavailable", Cause.fail(error)).pipe(
-              Effect.as(null),
-            ),
-          ),
-          // A GTKX binding that throws is a defect, which would otherwise stay cached.
-          Effect.catchDefect((defect) =>
-            Effect.logWarning("NetworkManager is unavailable", Cause.die(defect)).pipe(
               Effect.as(null),
             ),
           ),

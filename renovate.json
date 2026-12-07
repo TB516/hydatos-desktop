@@ -1,0 +1,60 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["config:recommended"],
+  "enabledManagers": ["npm", "cargo", "github-actions"],
+  "automerge": false,
+  "reviewers": ["TB516"],
+  "prHourlyLimit": 10,
+  "packageRules": [
+    {
+      "matchManagers": ["npm"],
+      "rangeStrategy": "pin",
+      "minimumReleaseAge": "1 day"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["effect", "/^@effect\\//"],
+      "groupName": "Effect"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["/^@gtkx\\//"],
+      "groupName": "GTKX"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["oxlint", "oxlint-tsgolint", "oxfmt", "@cloudflare/oxlint-config"],
+      "groupName": "lint and format tooling"
+    },
+    {
+      "matchManagers": ["npm"],
+      "matchPackageNames": ["react", "@types/react"],
+      "groupName": "React"
+    },
+    {
+      "matchManagers": ["cargo"],
+      "rangeStrategy": "bump",
+      "groupName": "PAM helper crates"
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["action"],
+      "pinDigests": true
+    },
+    {
+      "matchManagers": ["github-actions"],
+      "matchDepTypes": ["github-runner"],
+      "enabled": false
+    },
+    {
+      "description": "Group and automerge weekly workflow updates that don't touch ci.yml.",
+      "matchManagers": ["github-actions"],
+      "matchFileNames": ["!.github/workflows/ci.yml"],
+      "groupName": "workflow automation",
+      "schedule": ["on monday"],
+      "minimumReleaseAge": "1 day",
+      "automerge": true,
+      "platformAutomerge": false
+    }
+  ]
+}

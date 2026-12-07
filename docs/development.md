@@ -46,7 +46,14 @@ The shell runs TypeScript on Node 26 with GTKX 2.0 (React + GTK4/libadwaita/gtk4
 - **Fixed panel width:** Ellipsizing GTK labels report their full unwrapped natural width (even inside closed revealers), which widens Quick Settings and the clock column. Long labels use `FittedLabel` (`src/ui/components/fitted-label.tsx`).
 - **Sliders:** Only react to `change-value` (user input) and hold the dragged value while an async write is in flight so stale system events don't pull the thumb back.
 - **Notifications & wallpapers:** Notification body markup is rebuilt via `toSafeMarkup` (never trusted as raw Pango markup). `WallpaperSurface` shares decoded `Gdk.Texture`s by path via an atom family and crossfades only after the new image loads.
+- **Active monitor:** The lock screen and greeter render their interactive content on one monitor only (`useActiveMonitor` + `monitorActivationControllers` in `src/ui/components/active-monitor.tsx`), so state that must survive the move (lock mode and password, the greeter's typed response) lives in atoms rather than widgets.
 - **Logger:** One global syslog-prefixed stderr logger (`Atom.runtime.addGlobalLayer`) so `journalctl --user -u hydatos-shell -p err` filters cleanly.
+
+### Greeter (`src/services/greeter/`, `src/state/greeter.ts`)
+
+- **Own runtime:** `greeterRuntime` builds only greetd, users, sessions, settings, time zone, logind and monitors, so none of the session daemons (notifications, tray, MPRIS, idle, polkit, session lock) start in the greeter. `src/ui/greeter/` must only use atoms from `state/greeter.ts` (plus runtime-free ones like `state/wallpaper.ts`), never `shellRuntime` atoms, or the whole shell layer gets built.
+- **One greetd connection:** greetd drops a login in progress when its connection closes, so `Greetd` keeps one connection (an `RcRef` with infinite idle time) and serializes requests; a failed or interrupted request invalidates it so the next one reconnects.
+- **argv and exit:** GTKX hands `process.argv` to `GApplication.run`, which would treat `greeter` as a file to open, so `startGreeter` clears the parsed arguments first. greetd only starts the session after the greeter exits, and open GLib sources and file watchers would keep Node alive, so `runMain`'s teardown always calls `process.exit`.
 
 ### Effect vs GLib
 
@@ -59,7 +66,7 @@ The shell runs TypeScript on Node 26 with GTKX 2.0 (React + GTK4/libadwaita/gtk4
 
 - **Lint & type-check:** `oxlint.config.ts` combines `@cloudflare/oxlint-config` with `@effect/tsgo`'s `correctness` and `antipattern` presets, running type-aware via `oxlint-tsgolint`. `pnpm check` passes `--type-check` on the CLI so TypeScript errors are checked in one pass without making Zed's `oxlint` LSP duplicate them alongside `typescript-ls`. Unused `oxlint-disable` directives fail `pnpm check`.
 - **Packaging (`packaging/`):**
-  - `packaging/hydatos-shell` (`/usr/bin/hydatos-shell`) runs `/usr/lib/hydatos-shell/bundle.mjs` (or `$HYDATOS_SHELL_DIR`) using the image's private Node (`/usr/libexec/hydatos/node`) and sets `LD_PRELOAD=libgtk4-layer-shell.so.0` only when starting the shell (not CLI subcommands). `gtk4-layer-shell` must preload before `libwayland-client`.
+  - `packaging/hydatos-shell` (`/usr/bin/hydatos-shell`) runs `/usr/lib/hydatos-shell/bundle.mjs` (or `$HYDATOS_SHELL_DIR`) using the image's private Node (`/usr/libexec/hydatos/node`) and sets `LD_PRELOAD=libgtk4-layer-shell.so.0` only when starting the shell or `greeter` (not the other CLI subcommands). `gtk4-layer-shell` must preload before `libwayland-client`.
   - `packaging/hydatos-shell.service` ties to `graphical-session.target` and sets `SuccessExitStatus=130` so Effect's normal stop exit code isn't marked failed on logout.
 - **BuildStream & releases:** Releases are `0.x` git tags. The OS repo builds `hydatos-shell` offline with its local `pnpm` BuildStream plugin against the image's GIR files, and builds the PAM helper separately as a `cargo` element from `native/hydatos-shell-pam/Cargo.lock`.
 - **CI (`.github/workflows/ci.yml`):** Runs `pnpm check`, `pnpm test`, and `pnpm build` in a Fedora 45 container, caching the test sway build, Cargo target dir, and pnpm store.
@@ -85,8 +92,9 @@ Builds a pinned minimal static sway + wlroots (`sway 1.12` + `wlroots 0.20.2`) i
 
 - **Effect tests:** Use `it.effect` (`TestClock`) or `it.live` (real time). Both close scopes on timeout via Vitest's abort signal. Logic/component tests build a fresh `AtomRegistry` / `RegistryProvider`.
 - **Private daemons:** `Audio` spawns private PipeWire + WirePlumber per test under `/tmp` (`tests/fixtures/pipewire.ts`, keeping Unix socket paths under 108 bytes). `Notifications` spawns a private `dbus-daemon` (`ownBus` in `tests/fixtures/dbus.ts`) because `@gtkx/cli/vitest-plugin` owns `org.freedesktop.Notifications` on the worker bus.
-- **Stand-in D-Bus daemons:** `Bluetooth`, `PowerProfiles`, `KeyboardBacklight`, `Logind` (`watchSleepInhibited`), `Tray`, and `Media` accept a test bus via `layerOn` and run against minimal D-Bus fixtures in `tests/fixtures/` inside the `ui` project (for its private bus).
-- **What stays manual (VM / hardware):** Real NetworkManager/UPower hardware state, camera/screencast PipeWire nodes, real PAM unlocks, niri overview wallpaper backdrop, and long-running memory checks. Never toggle real host networking, Bluetooth, power profiles, or session power from automated tests.
+- **Stand-in greetd:** `tests/fixtures/greetd.ts` serves greetd's real framing and messages on a private Unix socket under `/tmp`, with a password per user standing in for PAM, since the real greetd runs as root and starts sessions. Greeter UI tests use it with the real users (a temp passwd file) and sessions (a temp folder of desktop entries) services.
+- **Stand-in D-Bus daemons:** `UserAccounts` (AccountsService and `systemd-homed`), `Bluetooth`, `PowerProfiles`, `KeyboardBacklight`, `Logind` (`watchSleepInhibited`), `Tray`, and `Media` accept a test bus via `layerOn` and run against minimal D-Bus fixtures in `tests/fixtures/` inside the `ui` project (for its private bus).
+- **What stays manual (VM / hardware):** Real NetworkManager/UPower hardware state, camera/screencast PipeWire nodes, real PAM unlocks and greetd logins, niri overview wallpaper backdrop, and long-running memory checks. Never toggle real host networking, Bluetooth, power profiles, or session power from automated tests.
 - **Shell tests (`tests/shell.test.ts`):** Build to `.cache/shell-build`, run the real shell against worker sway with empty `XDG_CONFIG_HOME`/`XDG_CONFIG_DIRS`, and test monitor hotplug via sway IPC (`sway-ipc.*.sock` in `$XDG_RUNTIME_DIR`).
 
 ## Open Questions

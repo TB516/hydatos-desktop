@@ -8,14 +8,24 @@ import { useMemo } from "react";
 const ACCOUNTS_SERVICE_ICONS = "/var/lib/AccountsService/icons";
 
 /**
- * A user's round avatar for the lock screen and Polkit: their account picture, or else their
- * initials on a color picked from their name. `iconPath` stands in for the account picture
- * lookup, with `null` for initials only.
+ * Where `systemd-homed` keeps each user's blob folder, outside their encrypted home, so their
+ * `avatar` can show before they log in.
+ */
+const HOMED_BLOBS = "/var/cache/systemd/home";
+
+const avatarSizes = { sm: 40, md: 64, lg: 88 };
+
+/**
+ * A user's round avatar for the lock screen, the login screen and Polkit: their account picture, or
+ * else the initials of `name` (their `userDisplayName` by default) on a color picked from it.
+ * `iconPath` is tried ahead of the usual account picture paths, since one in a home that isn't
+ * mounted yet won't load, and `null` means initials only.
  */
 export function UserAvatar(props: {
   username: string;
-  size: "md" | "lg";
-  iconPath?: string | null;
+  size: keyof typeof avatarSizes;
+  name?: string;
+  iconPath?: string | null | undefined;
 }) {
   const { username, iconPath } = props;
   const picture = useMemo(
@@ -25,8 +35,8 @@ export function UserAvatar(props: {
 
   return (
     <AdwAvatar
-      size={props.size === "lg" ? 88 : 64}
-      text={userDisplayName(username)}
+      size={avatarSizes[props.size]}
+      text={props.name ?? userDisplayName(username)}
       showInitials
       customImage={picture}
       halign={Gtk.Align.CENTER}
@@ -49,26 +59,31 @@ export function userDisplayName(username: string): string {
   return realName === "" || realName === "Unknown" ? username : realName;
 }
 
-/** The paths to try for the avatar's picture: `iconPath` when given, else the account picture's. */
+/** The paths to try for the avatar's picture: `iconPath` first when given, then the account picture's. */
 function picturePaths(
   username: string,
   iconPath: string | null | undefined,
 ): ReadonlyArray<string> {
-  if (iconPath === undefined) {
-    return accountPicturePaths(username);
+  if (iconPath === null) {
+    return [];
   }
 
-  return iconPath === null ? [] : [iconPath];
+  const paths = accountPicturePaths(username);
+
+  return iconPath === undefined ? paths : [iconPath, ...paths];
 }
 
-/** Where `username`'s picture may be, best first: AccountsService's, then the user's `~/.face`. */
+/**
+ * Where `username`'s picture may be, best first: AccountsService's, homed's blob folder, then the
+ * user's `~/.face`.
+ */
 function accountPicturePaths(username: string): ReadonlyArray<string> {
   // The name becomes part of a path, so one that could leave the folder gets no picture.
   if (username === "" || username === "." || username === ".." || /[/\0]/.test(username)) {
     return [];
   }
 
-  const paths = [`${ACCOUNTS_SERVICE_ICONS}/${username}`];
+  const paths = [`${ACCOUNTS_SERVICE_ICONS}/${username}`, `${HOMED_BLOBS}/${username}/avatar`];
 
   // Only the shell's own user's home is known, and readable.
   if (username === GLib.getUserName()) {

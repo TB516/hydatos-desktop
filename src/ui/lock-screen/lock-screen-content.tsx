@@ -16,7 +16,7 @@ import {
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useRef } from "react";
-import { currentTime, formatClockDate, formatClockTime } from "../../state/clock.ts";
+import { currentTime, formatClockTime, formatDateAndTime } from "../../state/clock.ts";
 import {
   lockAuthError,
   lockAuthPending,
@@ -24,13 +24,9 @@ import {
   lockScreenMode,
   submitLockPassword,
 } from "../../state/lock-screen.ts";
+import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
-
-// Clear, so the wallpaper shows through.
-const lockContent = css`
-  color: ${theme.cardFg};
-`;
 
 const shieldClock = css`
   font-size: 4.5em;
@@ -48,41 +44,6 @@ const shieldDate = css`
 const shieldHint = css`
   color: alpha(${theme.cardFg}, 0.78);
   text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
-`;
-
-const topClock = css`
-  font-weight: bold;
-  font-feature-settings: "tnum";
-  color: alpha(${theme.cardFg}, 0.9);
-  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
-`;
-
-const usernameLabel = css`
-  font-size: 1.25em;
-  font-weight: 700;
-  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
-`;
-
-const unlockEntry = css`
-  min-height: 40px;
-  padding: 0 10px;
-  border-radius: 999px;
-  border: 1px solid alpha(${theme.cardFg}, 0.22);
-  background-color: alpha(${theme.cardBg}, 0.55);
-  color: ${theme.cardFg};
-
-  &:focus-within {
-    border-color: var(--accent-bg-color);
-    outline-color: alpha(var(--accent-bg-color), 0.35);
-  }
-`;
-
-const errorLabel = css`
-  color: ${theme.errorFg};
-  font-weight: 600;
-  padding: 4px 12px;
-  border-radius: 999px;
-  background-color: alpha(${theme.lockBg}, 0.65);
 `;
 
 // Held with a key, these make it a shortcut rather than typing, like a compositor binding, which
@@ -122,8 +83,8 @@ const nonWakingKeys = new Set<number>([
 ]);
 
 /**
- * The interactive shield → unlock view rendered inside each lock surface. Every monitor shows one,
- * sharing its mode and password, so whichever surface the compositor focuses wakes them all.
+ * The interactive shield → unlock view, shown on the active monitor's lock surface. Its mode and
+ * password live in atoms, so they carry over when another monitor becomes the active one.
  * Component tests render it on its own, to exercise the shield and password flow without a
  * session-lock compositor.
  */
@@ -133,6 +94,7 @@ export function LockScreenContent() {
   const pending = useAtomValue(lockAuthPending);
   const setError = useAtomSet(lockAuthError);
   const submit = useAtomSet(submitLockPassword);
+  const shakeClasses = useShakeOnError(error);
 
   const mode = useAtomValue(lockScreenMode);
   const setMode = useAtomSet(lockScreenMode);
@@ -158,7 +120,8 @@ export function LockScreenContent() {
 
   // Key presses only reach a widget that has focus or holds it, and the shield shows only labels,
   // so the surface takes focus itself whenever the shield shows, including after Escape. Opening the
-  // prompt focuses the entry here, with the cursor at the end.
+  // prompt focuses the entry here, with the cursor at the end, and so does a failed attempt, since
+  // the entry loses focus while it's insensitive.
   useEffect(() => {
     if (mode === "shield") {
       // With animations off, the stack switches pages without a transition to wait for.
@@ -172,22 +135,11 @@ export function LockScreenContent() {
 
     const entry = entryRef.current;
 
-    if (entry !== null) {
+    if (!pending && entry !== null) {
       entry.grabFocus();
       entry.setPosition(-1);
     }
-  }, [mode, clearPrompt]);
-
-  // Typing on another monitor resets this entry's text, which puts its cursor at the start. Keep it
-  // at the end, so focus moving here mid-password carries on typing after what's there. The entry
-  // focuses its inner text, so that's what knows whether it has the keyboard.
-  useEffect(() => {
-    const entry = entryRef.current;
-
-    if (entry !== null && entry.getDelegate()?.hasFocus() !== true) {
-      entry.setPosition(-1);
-    }
-  }, [password]);
+  }, [mode, pending, clearPrompt]);
 
   const revealUnlock = () => {
     clearPrompt();
@@ -219,7 +171,7 @@ export function LockScreenContent() {
       vexpand
       // Only the shield needs the surface to hold focus; in the prompt, Tab skips it.
       focusable={mode === "shield"}
-      cssClasses={["hydatos-lock-screen", lockContent]}
+      cssClasses={["hydatos-lock-screen", lockStyles.content]}
       controllers={[
         <GtkEventControllerKey
           key="keys"
@@ -303,7 +255,7 @@ export function LockScreenContent() {
                   label={topBarClockLabel}
                   halign={Gtk.Align.CENTER}
                   marginTop={16}
-                  cssClasses={[topClock]}
+                  cssClasses={[lockStyles.topClock]}
                 />
               ) : undefined
             }
@@ -313,33 +265,37 @@ export function LockScreenContent() {
                 halign={Gtk.Align.CENTER}
                 valign={Gtk.Align.CENTER}
                 widthRequest={280}
-                spacing={14}
+                spacing={22}
               >
-                <UserAvatar username={username} size="lg" />
-                <GtkLabel
-                  label={userDisplayName(username)}
-                  halign={Gtk.Align.CENTER}
-                  cssClasses={[usernameLabel]}
-                />
-                {/* Enter submits, like GNOME's. */}
-                <GtkPasswordEntry
-                  ref={entryRef}
-                  text={password}
-                  placeholderText="Password"
-                  showPeekIcon
-                  sensitive={!pending}
-                  cssClasses={[unlockEntry]}
-                  onChanged={(entry) => setPassword(entry.getText())}
-                  onActivate={handleSubmit}
-                />
-                {error !== null && (
+                <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={10}>
+                  <UserAvatar username={username} size="lg" />
                   <GtkLabel
-                    label={error}
-                    wrap
-                    justify={Gtk.Justification.CENTER}
-                    cssClasses={[errorLabel]}
+                    label={userDisplayName(username)}
+                    halign={Gtk.Align.CENTER}
+                    cssClasses={[lockStyles.usernameLabel]}
                   />
-                )}
+                </GtkBox>
+                <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+                  {/* Enter submits, like GNOME's. */}
+                  <GtkPasswordEntry
+                    ref={entryRef}
+                    text={password}
+                    placeholderText="Password"
+                    showPeekIcon
+                    sensitive={!pending}
+                    cssClasses={[lockStyles.unlockEntry, ...shakeClasses]}
+                    onChanged={(entry) => setPassword(entry.getText())}
+                    onActivate={handleSubmit}
+                  />
+                  {error !== null && (
+                    <GtkLabel
+                      label={error}
+                      wrap
+                      justify={Gtk.Justification.CENTER}
+                      cssClasses={[lockStyles.errorLabel]}
+                    />
+                  )}
+                </GtkBox>
               </GtkBox>
             }
           />
@@ -363,7 +319,7 @@ function formatLockClock(timeResult: AsyncResult.AsyncResult<DateTime.Zoned, unk
       month: "long",
       day: "numeric",
     }),
-    topBarClockLabel: `${formatClockDate(timeResult.value)}\u2003${clockLabel}`,
+    topBarClockLabel: formatDateAndTime(timeResult.value),
   };
 }
 

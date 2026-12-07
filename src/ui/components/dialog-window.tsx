@@ -21,6 +21,8 @@ const card = css`
 
 /** Styles for what goes inside a `DialogWindow`, so every dialog reads the same. */
 export const dialogStyles = {
+  /** The dialog's card itself, for a dialog drawn inside another full-screen window. */
+  card,
   heading: css`
     font-size: 1.25em;
     font-weight: 800;

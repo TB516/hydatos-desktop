@@ -5,11 +5,11 @@ set -eu
 
 dir="${HYDATOS_SHELL_DIR:-/usr/lib/hydatos-shell}"
 
-# Only the shell UI loads GTK, and gtk4-layer-shell has to load before libwayland-client.
-# Subcommands never start with `-` and only talk over D-Bus, whereas flags like `--log-level`
-# still start the shell UI.
+# Only the shell UI and the greeter load GTK, and gtk4-layer-shell has to load before
+# libwayland-client. Other subcommands never start with `-` and only talk over D-Bus, whereas
+# flags like `--log-level` still start the shell UI.
 case "${1-}" in
-"" | -*)
+"" | -* | greeter)
 	export LD_PRELOAD="libgtk4-layer-shell.so.0${LD_PRELOAD:+:$LD_PRELOAD}"
 	;;
 esac

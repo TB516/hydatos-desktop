@@ -1,0 +1,156 @@
+import { css } from "@gtkx/css";
+import * as Gtk from "@gtkx/gi/gtk";
+import { GtkBox, GtkOverlay } from "@gtkx/jsx/gtk";
+import { useEffect, useRef, useState } from "react";
+import type { ReactNode } from "react";
+import type { Wallpaper } from "../../state/wallpaper.ts";
+import { theme } from "../theme.ts";
+import { WallpaperSurface } from "../wallpaper/wallpaper-surface.tsx";
+
+// Blurs the wallpaper image behind the scrim, like GNOME Shell, scaled slightly inside an
+// overflow-hidden parent so the blur doesn't fade in at the screen edges.
+const blurredWallpaper = css`
+  filter: blur(24px);
+  transform: scale(1.1);
+`;
+
+// Dims the wallpaper, so the clock and the prompt stay readable on a bright one.
+const scrim = css`
+  background-color: alpha(${theme.lockBg}, 0.65);
+`;
+
+/**
+ * Styles shared by the lock screen and the login screen, so both read the same: the window's
+ * dark background, the small clock at the top, the user's name, the round glass password entry and the
+ * inline error text.
+ */
+export const lockStyles = {
+  window: css`
+    background-color: ${theme.lockBg};
+    color: ${theme.cardFg};
+  `,
+  /** Clear, so the wallpaper shows through. */
+  content: css`
+    color: ${theme.cardFg};
+  `,
+  topClock: css`
+    font-weight: bold;
+    font-feature-settings: "tnum";
+    color: alpha(${theme.cardFg}, 0.9);
+    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
+  `,
+  usernameLabel: css`
+    font-size: 1.25em;
+    font-weight: 700;
+    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
+  `,
+  unlockEntry: css`
+    min-height: 40px;
+    padding: 0 12px 0 16px;
+    border-radius: 999px;
+    border: 1px solid alpha(${theme.cardFg}, 0.18);
+    background-color: alpha(${theme.cardFg}, 0.1);
+    color: ${theme.cardFg};
+
+    &:hover {
+      border-color: alpha(${theme.cardFg}, 0.24);
+      background-color: alpha(${theme.cardFg}, 0.17);
+    }
+
+    /* One accent ring: the border plus a soft halo, without Adwaita's outline doubling it. */
+    &:focus-within {
+      border-color: var(--accent-bg-color);
+      background-color: alpha(${theme.cardFg}, 0.17);
+      outline: none;
+      box-shadow: 0 0 0 2px alpha(var(--accent-bg-color), 0.3);
+    }
+  `,
+  /** Calm soft white, like GNOME Shell's, so it reads over any wallpaper without clashing. */
+  errorLabel: css`
+    color: alpha(${theme.cardFg}, 0.85);
+    font-size: 0.92em;
+    font-weight: normal;
+    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
+  `,
+};
+
+// A quick damped side-to-side shake for a failed attempt. GTK restarts an animation only when its
+// name changes, so two identical copies take turns, and every failure shakes again.
+const shakeKeyframes = (name: string) => `
+  @keyframes ${name} {
+    0% { transform: translateX(0); }
+    15% { transform: translateX(-6px); }
+    30% { transform: translateX(5px); }
+    45% { transform: translateX(-4px); }
+    60% { transform: translateX(3px); }
+    75% { transform: translateX(-1px); }
+    100% { transform: translateX(0); }
+  }
+`;
+
+const shakeEven = css`
+  ${shakeKeyframes("hydatos-lock-shake-a")}
+  animation: hydatos-lock-shake-a 300ms ease-out;
+`;
+
+const shakeOdd = css`
+  ${shakeKeyframes("hydatos-lock-shake-b")}
+  animation: hydatos-lock-shake-b 300ms ease-out;
+`;
+
+/**
+ * The CSS classes that shake a password entry each time `error` turns non-null, as a failed
+ * attempt does after clearing it on submit. An error already showing when it mounts doesn't shake.
+ */
+export function useShakeOnError(error: string | null): Array<string> {
+  const [shakes, setShakes] = useState(0);
+  const mounted = useRef(false);
+
+  useEffect(() => {
+    if (mounted.current && error !== null) {
+      setShakes((count) => count + 1);
+    }
+
+    mounted.current = true;
+  }, [error]);
+
+  return shakes === 0 ? [] : [shakes % 2 === 0 ? shakeEven : shakeOdd];
+}
+
+/**
+ * A monitor's lock or login backdrop: `wallpaper` blurred behind a dark scrim
+ * (`.hydatos-lock-scrim`), or the plain dark background when it's null, with `content` over it,
+ * if any. Neither the wallpaper nor the scrim takes clicks.
+ */
+export function LockSurface(props: { wallpaper: Wallpaper | null; content: ReactNode }) {
+  return (
+    <GtkOverlay
+      overlay={[
+        <GtkBox
+          key="scrim"
+          visible={props.wallpaper !== null}
+          canTarget={false}
+          cssClasses={["hydatos-lock-scrim", scrim]}
+        />,
+        ...(props.content === null
+          ? []
+          : [
+              <GtkBox key="content" hexpand vexpand>
+                {props.content}
+              </GtkBox>,
+            ]),
+      ]}
+    >
+      <GtkBox hexpand vexpand canTarget={false} overflow={Gtk.Overflow.HIDDEN}>
+        <GtkBox
+          hexpand
+          vexpand
+          canTarget={false}
+          cssClasses={props.wallpaper?.kind === "image" ? [blurredWallpaper] : []}
+        >
+          <WallpaperSurface wallpaper={props.wallpaper} />
+        </GtkBox>
+      </GtkBox>
+    </GtkOverlay>
+  );
+}

@@ -13,6 +13,7 @@ export type DBusSignature =
   | "o"
   | "v"
   | "as"
+  | "ao"
   | "a{ss}"
   | "a{sv}"
   | "aa{sv}"
@@ -20,7 +21,8 @@ export type DBusSignature =
   | "a{oa{sa{sv}}}"
   | "a(iiay)"
   | "(sa(iiay)ss)"
-  | "(ia{sv}av)";
+  | "(ia{sv}av)"
+  | "a(susussso)";
 
 /** One argument of an exported D-Bus method. */
 export type DBusArgSpec = {

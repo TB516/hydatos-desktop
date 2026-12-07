@@ -3,21 +3,22 @@ import { NodeServices } from "@effect/platform-node";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
-import { act, fireEvent, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { Effect, Layer, Schema, Stream, SubscriptionRef } from "effect";
+import { act, render, screen, userEvent, waitFor } from "@gtkx/testing";
+import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactNode } from "react";
 import { assert, expect, onTestFinished, test, vi } from "vitest";
 import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
-import { swaymsg } from "../../../tests/fixtures/sway.ts";
+import { addMonitor, firstMonitor, swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
 import { SessionLock } from "../../services/session-lock.ts";
 import type { SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
 import { shellRuntime } from "../../state/runtime.ts";
+import { lockStyles } from "../components/lock-surface.tsx";
 import { LockScreenContent } from "./lock-screen-content.tsx";
 import { LockScreen } from "./lock-screen.tsx";
 
@@ -84,62 +85,6 @@ async function renderLockScreen(
   );
 }
 
-const Outputs = Schema.Array(Schema.Struct({ name: Schema.String }));
-
-function outputNames(): Array<string> {
-  const outputs = Schema.decodeSync(Schema.fromJsonString(Outputs))(swaymsg("-t", "get_outputs"));
-  return outputs.map((output) => output.name);
-}
-
-function gdkMonitor(connector: string): Gdk.Monitor | undefined {
-  const monitors = Gdk.Display.getDefault()?.getMonitors();
-
-  for (let index = 0; index < (monitors?.getNItems() ?? 0); index++) {
-    const monitor = monitors?.getItem(index);
-
-    if (monitor instanceof Gdk.Monitor && monitor.getConnector() === connector) {
-      return monitor;
-    }
-  }
-
-  return undefined;
-}
-
-/** Adds a headless monitor to the worker's sway for this test, and returns GDK's view of it. */
-async function addMonitor(): Promise<Gdk.Monitor> {
-  const before = new Set(outputNames());
-  swaymsg("create_output");
-
-  const connector = outputNames().find((name) => !before.has(name));
-
-  if (connector === undefined) {
-    throw new Error("create_output added no output");
-  }
-
-  // Registered before waiting on GDK, so a timeout still removes the output, and waits for GDK to
-  // drop it, so the next test doesn't see it.
-  onTestFinished(async () => {
-    swaymsg("output", connector, "unplug");
-    await waitFor(() => expect(gdkMonitor(connector)).toBeUndefined());
-  });
-
-  return waitFor(() => {
-    const monitor = gdkMonitor(connector);
-    assert(monitor, `GDK has no monitor for ${connector}`);
-    return monitor;
-  });
-}
-
-function firstMonitor(): Gdk.Monitor {
-  const monitor = Gdk.Display.getDefault()?.getMonitors().getItem(0);
-
-  if (!(monitor instanceof Gdk.Monitor)) {
-    throw new Error("The worker's sway has no monitor");
-  }
-
-  return monitor;
-}
-
 test("opens on the shield, reveals unlock on click, shows error on wrong password, and unlocks on right password", async () => {
   const unlock = vi.fn(() => Effect.void);
   const authenticate = vi.fn((_user: string, password: string) =>
@@ -166,6 +111,20 @@ test("opens on the shield, reveals unlock on click, shows error on wrong passwor
 
   expect(authenticate).toHaveBeenCalledTimes(2);
   expect(unlock).toHaveBeenCalledOnce();
+});
+
+test("gives the password entry the keyboard back after a wrong password", async () => {
+  // Slow enough that the entry is insensitive, and loses focus, while PAM checks.
+  await renderLockScreen(<LockScreenContent />, {
+    authenticate: () => Effect.sleep("50 millis").pipe(Effect.as(false)),
+  });
+  await userEvent.click(await screen.findByText(shieldHint));
+
+  const entry = await screen.findByPlaceholderText("Password");
+  await userEvent.type(entry, "wrong{Enter}");
+
+  expect(await screen.findByText("Sorry, that didn't work. Please try again.")).toBeVisible();
+  await waitFor(() => expect(entry).toHaveFocus());
 });
 
 test("wakes on the first key without a click, leaving the password empty, and again after Escape", async () => {
@@ -203,47 +162,65 @@ test("a shortcut, a bare modifier or Escape leaves the shield up, and an arrow k
   expect(await screen.findByPlaceholderText("Password")).toHaveValue("");
 });
 
-test("every monitor can wake the lock screen, and they share the prompt", async () => {
+/** The lock windows on screen, one per monitor. */
+function lockWindows(): Array<Gtk.Window> {
+  const toplevels = Gtk.Window.getToplevels();
+  const windows: Array<Gtk.Window> = [];
+
+  for (let index = 0; index < toplevels.getNItems(); index++) {
+    const window = toplevels.getItem(index);
+
+    if (window instanceof Gtk.Window && window.hasCssClass(lockStyles.window)) {
+      windows.push(window);
+    }
+  }
+
+  return windows;
+}
+
+/** Gives the keyboard to `window`, as the compositor does when the user moves to its monitor. */
+async function focusWindow(window: Gtk.Window, title: string) {
+  window.setTitle(title);
+  await waitFor(() => swaymsg(`[title="${title}"]`, "focus"));
+  await waitFor(() => expect(window.isActive()).toBe(true));
+}
+
+test("shows the prompt only on the active monitor, which follows the keyboard, keeping what was typed", async () => {
   const authenticate = vi.fn(() => Effect.succeed(false));
   const monitors = [firstMonitor(), await addMonitor()];
 
   await renderLockScreen(<LockScreen />, { authenticate, monitors });
 
-  const hints = await screen.findAllByText(shieldHint);
-  expect(hints).toHaveLength(monitors.length);
-  const [, secondHint] = hints;
-  assert(secondHint);
+  await waitFor(() => expect(lockWindows()).toHaveLength(monitors.length));
+  const [firstWindow, secondWindow] = lockWindows();
+  assert(firstWindow && secondWindow);
+  await focusWindow(firstWindow, "first-lock");
 
-  // The compositor gives the keyboard to the second monitor's surface, as when the user's there.
-  const secondWindow = secondHint.getRoot();
-  assert(secondWindow instanceof Gtk.Window);
-  secondWindow.setTitle("second-lock");
-  await waitFor(() => swaymsg('[title="second-lock"]', "focus"));
-  await waitFor(() => expect(secondWindow.isActive()).toBe(true));
+  // Only the active monitor shows the shield. The other shows just the backdrop.
+  const [hint, ...otherHints] = await screen.findAllByText(shieldHint);
+  assert(hint);
+  expect(otherHints).toHaveLength(0);
+  expect(hint.getRoot()).toBe(firstWindow);
 
-  // A key on the second monitor wakes both.
-  await userEvent.keyboard(secondHint, "p");
+  await userEvent.click(hint);
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "pw");
 
-  const entries = await screen.findAllByPlaceholderText("Password");
-  expect(entries).toHaveLength(monitors.length);
-  const [firstEntry, secondEntry] = entries;
-  assert(firstEntry && secondEntry);
+  // The compositor gives the keyboard to the second monitor's surface, and the prompt follows it
+  // with the password typed so far.
+  await focusWindow(secondWindow, "second-lock");
 
-  await userEvent.type(secondEntry, "pw");
-  expect(firstEntry).toHaveValue("pw");
+  await waitFor(() => {
+    const entries = screen.getAllByPlaceholderText("Password");
+    expect(entries).toHaveLength(1);
+    expect(entries[0]?.getRoot()).toBe(secondWindow);
+  });
+  const entry = screen.getByPlaceholderText("Password");
+  expect(entry).toHaveValue("pw");
+  expect(entry).toHaveFocus();
 
-  // Focus moving to the first monitor mid-password carries on after what's there. `type` would
-  // move the cursor to the end itself, so this types at the entry's own cursor, as a key does.
-  assert(firstEntry instanceof Gtk.PasswordEntry);
-  const firstText = firstEntry.getDelegate();
-  assert(firstText);
-  await fireEvent(firstText, "insert-at-cursor", "X");
-  expect(firstEntry).toHaveValue("pwX");
+  await userEvent.keyboard(entry, "{Enter}");
 
-  // Submitting on the first monitor sends what was typed on both.
-  await userEvent.keyboard(firstEntry, "{Enter}");
-
-  expect(authenticate).toHaveBeenCalledWith(expect.any(String), "pwX");
+  expect(authenticate).toHaveBeenCalledWith(expect.any(String), "pw");
 });
 
 test("shows the lock screen's wallpaper behind the shield, and none once set to null", async () => {

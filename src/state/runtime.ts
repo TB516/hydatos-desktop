@@ -50,7 +50,8 @@ const journalLogger = Logger.withConsoleError(
 
 Atom.runtime.addGlobalLayer(Logger.layer([journalLogger]));
 
-const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
+/** Node's file system, paths and child processes, for every runtime's services. */
+export const nodePlatformLayer = NodeChildProcessSpawner.layer.pipe(
   Layer.provideMerge(Layer.mergeAll(NodeFileSystem.layer, NodePath.layer)),
 );
 

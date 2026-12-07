@@ -48,6 +48,26 @@ layer-rule {
 
 To use another wallpaper tool instead, turn the shell's off with `"modules": { "wallpaper": false }`.
 
+## Log in
+
+`hydatos-shell greeter` is a login screen for [greetd](https://sr.ht/~kennylevinsen/greetd/) with the lock screen's look: your OS's wallpaper, blurred and dimmed, with the date and time at the top and a power menu in the top right corner. With only one person on the computer, it goes straight to their password. With several, it lists them to pick from, and "Not listed?" lets you type a username instead. Escape or the "Switch user" button in the bottom left corner goes back. When more than one desktop session is installed, a button in the bottom right corner picks which one starts. It remembers the session each person last started and picks it for them next time. With several monitors, the login shows on the one you last clicked or that has the keyboard, and the others show just the wallpaper.
+
+The greeter needs a Wayland compositor that supports layer-shell to run in, such as niri or sway, which should exit once the greeter does. For example, with sway, greetd's `/etc/greetd/config.toml`:
+
+```toml
+[default_session]
+command = "sway --config /etc/greetd/sway-config"
+user = "greeter"
+```
+
+and `/etc/greetd/sway-config`:
+
+```
+exec "hydatos-shell greeter; swaymsg exit"
+```
+
+It reads the wallpaper from your OS's settings in `/etc/xdg/hydatos-shell/settings.jsonc`, the same way as the [lock screen](#set-a-wallpaper), and the people to list from AccountsService and `systemd-homed`, or `/etc/passwd` without either. It doesn't read a stylesheet, so it always has the default look.
+
 ## Change settings
 
 The shell reads its settings from `~/.config/hydatos-shell/settings.jsonc`, a JSON file that allows `//` comments. Create the file and put in only what you want to change; everything you leave out keeps its default, or the one your OS ships. The shell applies the file every time you save it, and deleting it goes back to the defaults. If something in the file is wrong, the shell shows a notification saying where, like the line and column or the setting's name, and keeps your last working settings until you fix it.
@@ -109,7 +129,7 @@ The simplest change is a color, how round the corners are or how deep the shadow
 | `--hydatos-row-hover-bg`    | A hovered menu row or button                                                         |
 | `--hydatos-dim-fg`          | Quieter text, like weekdays and hints                                                |
 | `--hydatos-lock-bg`         | The lock screen background, and behind wallpapers that can't be shown                |
-| `--hydatos-error-fg`        | Error text in authentication prompts                                                 |
+| `--hydatos-error-fg`        | Error text in authentication dialogs, like Polkit's (not the lock screen)            |
 | `--hydatos-privacy-bg`      | The privacy pill, shown while an app uses the microphone, camera or screen           |
 | `--hydatos-radius-panel`    | The corners of big panels: the launcher, Quick Settings and the clock panel (`30px`) |
 | `--hydatos-radius-drawer`   | The corners of Quick Settings' drawers (`24px`)                                      |

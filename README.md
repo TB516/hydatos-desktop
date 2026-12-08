@@ -1,6 +1,6 @@
 # Hydatos Desktop
 
-The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, media controls, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
+The desktop shell for Hydatos: a bar at the top of your screen, with a menu of your own commands on the left, a clock with your notifications, media controls, Do Not Disturb and a calendar in the middle, and quick settings on the right for sound and microphone, brightness, Wi-Fi, wired and VPN networking, Tailscale, Bluetooth, the keyboard backlight, dark style, keeping the screen awake, your battery and your connected devices' batteries, and power. It looks like GNOME Shell, but you can restyle it.
 
 ## Launch apps
 
@@ -47,6 +47,18 @@ layer-rule {
 ```
 
 To use another wallpaper tool instead, turn the shell's off with `"modules": { "wallpaper": false }`.
+
+## Control Tailscale
+
+When [Tailscale](https://tailscale.com) is installed and logged in, quick settings shows a Tailscale toggle that turns it on and off. Its arrow opens a menu with this computer's Tailscale address and your other online devices (click one to copy its address), the exit node to send your traffic through, with your tailnet's own exit nodes and Mullvad's by country, whether to keep reaching your local network while using one, and your other Tailscale accounts to switch to.
+
+Tailscale only lets root and one chosen user change it. If the menu says so, run this once to make that you:
+
+```sh
+sudo tailscale set --operator=$USER
+```
+
+To hide the toggle, set `"modules": { "tailscale": false }`.
 
 ## Log in
 
@@ -96,20 +108,20 @@ For example, a bar at the bottom of two monitors, your own command menu, bigger 
 }
 ```
 
-| Setting                 | What it does                                                                                                                                                                                                     | Default                                          |
-| ----------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
-| `bar.edge`              | Puts the bar at the `"top"` or `"bottom"` of the screen                                                                                                                                                          | `"top"`                                          |
-| `bar.monitors`          | `"first"` for one bar on the first monitor, `"all"` for a bar on every monitor, or a list of monitor names like `["DP-1"]`. If none of the named monitors is plugged in, the first monitor gets the bar          | `"first"`                                        |
-| `commands`              | The command menu's entries, in order. Each has a `label`, an optional `icon` name (an app shows its own icon without one), and either the `app` ID of an installed app or a `command` to run, as a list of words | Your system's default Terminal and Files         |
-| `audio.volumeStep`      | How far one press of a volume key goes, in percent (1 to 25)                                                                                                                                                     | `5`                                              |
-| `audio.maxVolume`       | How loud the volume keys and slider go, in percent (100 to 150). Above 100 makes quiet sound louder, but can distort it. Lowering it turns a louder volume down to it                                            | `100`                                            |
-| `idle.battery`          | How many seconds without input before the screen dims (`dimAfterSeconds`), locks and turns off (`lockAfterSeconds`) and the computer suspends (`suspendAfterSeconds`), on battery. `null` skips a step           | Dim after 180, lock after 300, suspend after 900 |
-| `idle.ac`               | The same, while plugged in                                                                                                                                                                                       | Dim after 240, lock after 300, never suspend     |
-| `idle.screenOffCommand` | A command that turns the screens off after locking, like niri's `["niri", "msg", "action", "power-off-monitors"]`, or `null`                                                                                     | Your OS's, or none                               |
-| `modules`               | Turns parts of the shell off, to use another tool instead: `lockScreen`, `idle`, `polkit` (password prompts), `notifications`, `launcher` and `wallpaper`, each `true` or `false`                                | All on                                           |
-| `wallpaper.default`     | The wallpaper on every monitor without its own: an image `path` with an optional `fit`, a hex `color`, or `null` for the plain dark background. See [Set a wallpaper](#set-a-wallpaper)                          | Plain dark (`null`)                              |
-| `wallpaper.monitors`    | Wallpapers for single monitors, by monitor name, like `{ "DP-1": { "path": "~/Pictures/left.png" } }`                                                                                                            | None                                             |
-| `wallpaper.lockScreen`  | The lock screen's wallpaper on every monitor, or `null` for the plain dark background                                                                                                                            | Each monitor's own wallpaper                     |
+| Setting                 | What it does                                                                                                                                                                                                                | Default                                          |
+| ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------ |
+| `bar.edge`              | Puts the bar at the `"top"` or `"bottom"` of the screen                                                                                                                                                                     | `"top"`                                          |
+| `bar.monitors`          | `"first"` for one bar on the first monitor, `"all"` for a bar on every monitor, or a list of monitor names like `["DP-1"]`. If none of the named monitors is plugged in, the first monitor gets the bar                     | `"first"`                                        |
+| `commands`              | The command menu's entries, in order. Each has a `label`, an optional `icon` name (an app shows its own icon without one), and either the `app` ID of an installed app or a `command` to run, as a list of words            | Your system's default Terminal and Files         |
+| `audio.volumeStep`      | How far one press of a volume key goes, in percent (1 to 25)                                                                                                                                                                | `5`                                              |
+| `audio.maxVolume`       | How loud the volume keys and slider go, in percent (100 to 150). Above 100 makes quiet sound louder, but can distort it. Lowering it turns a louder volume down to it                                                       | `100`                                            |
+| `idle.battery`          | How many seconds without input before the screen dims (`dimAfterSeconds`), locks and turns off (`lockAfterSeconds`) and the computer suspends (`suspendAfterSeconds`), on battery. `null` skips a step                      | Dim after 180, lock after 300, suspend after 900 |
+| `idle.ac`               | The same, while plugged in                                                                                                                                                                                                  | Dim after 240, lock after 300, never suspend     |
+| `idle.screenOffCommand` | A command that turns the screens off after locking, like niri's `["niri", "msg", "action", "power-off-monitors"]`, or `null`                                                                                                | Your OS's, or none                               |
+| `modules`               | Turns parts of the shell off, to use another tool instead: `lockScreen`, `idle`, `polkit` (password prompts), `notifications`, `launcher`, `wallpaper` and `tailscale` (the Tailscale quick toggle), each `true` or `false` | All on                                           |
+| `wallpaper.default`     | The wallpaper on every monitor without its own: an image `path` with an optional `fit`, a hex `color`, or `null` for the plain dark background. See [Set a wallpaper](#set-a-wallpaper)                                     | Plain dark (`null`)                              |
+| `wallpaper.monitors`    | Wallpapers for single monitors, by monitor name, like `{ "DP-1": { "path": "~/Pictures/left.png" } }`                                                                                                                       | None                                             |
+| `wallpaper.lockScreen`  | The lock screen's wallpaper on every monitor, or `null` for the plain dark background                                                                                                                                       | Each monitor's own wallpaper                     |
 
 Each idle step has to come no earlier than the one before it, so a lock after 60 seconds needs dimming at 60 seconds or sooner, or turned off with `null`. Changing a list, like `commands`, replaces your OS's whole list, while changing one setting inside an object, like `idle.ac.suspendAfterSeconds`, keeps the rest. A wallpaper replaces your OS's as a whole, so a `color` can take the place of its image, and `wallpaper.monitors` keeps your OS's wallpapers for monitors you don't name. To find your monitors' names, run `niri msg outputs`, or your compositor's equivalent.
 

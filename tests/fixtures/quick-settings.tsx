@@ -5,6 +5,8 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton } from "@gtkx/jsx/gtk";
 import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Latch, Layer, Stream, SubscriptionRef } from "effect";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { expect, vi } from "vitest";
 import { Audio } from "../../src/services/audio/audio.ts";
 import type { AudioDevice, AudioState } from "../../src/services/audio/audio.ts";
@@ -23,6 +25,8 @@ import type { NetworkState, VpnConnection } from "../../src/services/network/net
 import { PowerProfiles } from "../../src/services/power-profiles.ts";
 import type { PowerProfilesState } from "../../src/services/power-profiles.ts";
 import { SessionLock } from "../../src/services/session-lock.ts";
+import type { Settings } from "../../src/services/settings/settings.ts";
+import { Tailscale } from "../../src/services/tailscale.ts";
 import { toggleSpeakerMute } from "../../src/state/audio.ts";
 import { shellRuntime } from "../../src/state/runtime.ts";
 import { Osd } from "../../src/ui/osd/osd.tsx";
@@ -246,8 +250,17 @@ export const laptop: Machine = {
 // Every service is a stand-in. NetworkManager and UPower can't run privately in the local tier,
 // and the other services' own tests cover talking to their daemons, so these report a made-up
 // machine and record which controls the panel calls. They also keep a test from ever toggling
-// real Wi-Fi, wired networking, VPNs, Bluetooth, the dark style or power.
-export async function renderQuickSettings(machine: Machine) {
+// real Wi-Fi, wired networking, VPNs, Bluetooth, the dark style or power. Tailscale is the real
+// service, talking to the stand-in tailscaled at `options.tailscaleSocket`, or to no socket at all
+// so it reports unavailable, and never to the machine's own tailscaled.
+export async function renderQuickSettings(
+  machine: Machine,
+  options: {
+    readonly tailscaleSocket?: string;
+    /** The settings service, for tests that turn modules off. */
+    readonly settings?: Layer.Layer<Settings>;
+  } = {},
+) {
   // The backlight, which the brightness keys or another program may also change.
   let backlight = machine.brightness;
   // Connected devices come and go.
@@ -295,7 +308,10 @@ export async function renderQuickSettings(machine: Machine) {
   };
 
   const services = Layer.mergeAll(
-    defaultSettingsLayer,
+    options.settings ?? defaultSettingsLayer,
+    Tailscale.layerAt(
+      options.tailscaleSocket ?? join(tmpdir(), `hydatos-shell-no-tailscaled-${process.pid}.sock`),
+    ),
     Layer.succeed(
       Audio,
       Audio.of({

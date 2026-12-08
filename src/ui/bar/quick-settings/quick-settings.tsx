@@ -34,6 +34,7 @@ import { useKeyboardBacklightToggle } from "./keyboard-backlight.tsx";
 import { networkIconName, useVpnToggle, useWifiToggle, useWiredToggle } from "./network.tsx";
 import { usePowerModeToggle } from "./power-mode.tsx";
 import { QuickToggle } from "./quick-toggle.tsx";
+import { useTailscaleToggle } from "./tailscale.tsx";
 import type { QuickToggleTile } from "./quick-toggle.tsx";
 import { BrightnessSlider, MicrophoneSlider, VolumeSlider } from "./sliders.tsx";
 
@@ -204,6 +205,7 @@ function QuickSettingsPanel(props: {
     useWiredToggle(),
     useBluetoothToggle(),
     useVpnToggle(),
+    useTailscaleToggle(),
     usePowerModeToggle(),
     useKeyboardBacklightToggle(),
     useDarkStyleToggle(),

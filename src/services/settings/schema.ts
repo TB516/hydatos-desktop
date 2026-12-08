@@ -20,6 +20,7 @@ const builtInDefaults = {
     notifications: true,
     launcher: true,
     wallpaper: true,
+    tailscale: true,
   },
   wallpaper: { default: null, monitors: {}, lockScreen: undefined },
 } as const;
@@ -205,6 +206,10 @@ const Modules = Schema.Struct({
   wallpaper: ModuleToggle(
     "Wallpaper",
     "The desktop wallpaper behind windows. Off leaves the desktop to another tool.",
+  ),
+  tailscale: ModuleToggle(
+    "Tailscale",
+    "The Tailscale quick toggle, shown while tailscaled is running and logged in.",
   ),
 }).annotate({
   title: "Modules",

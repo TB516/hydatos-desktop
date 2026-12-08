@@ -87,6 +87,11 @@ const message = css`
   color: ${theme.dimFg};
 `;
 
+const rowSubtitle = css`
+  font-size: 0.85em;
+  color: ${theme.dimFg};
+`;
+
 // Animates dimming both ways, so a control brightens back as smoothly as it fades.
 const dimmable = css`
   transition: opacity 200ms;
@@ -193,7 +198,8 @@ export function Drawer(props: {
 export function DrawerRow(props: {
   label: string;
   onClicked: () => void;
-  iconName?: string;
+  subtitle?: string | undefined;
+  iconName?: string | undefined;
   checked?: boolean;
   trailing?: ReactNode;
   sensitive?: boolean;
@@ -207,7 +213,14 @@ export function DrawerRow(props: {
     >
       <GtkBox spacing={10}>
         {props.iconName !== undefined && <GtkImage iconName={props.iconName} />}
-        <FittedLabel label={props.label} hexpand />
+        {props.subtitle === undefined ? (
+          <FittedLabel label={props.label} hexpand />
+        ) : (
+          <GtkBox orientation={Gtk.Orientation.VERTICAL} hexpand spacing={1}>
+            <FittedLabel label={props.label} />
+            <FittedLabel label={props.subtitle} cssClasses={[rowSubtitle]} />
+          </GtkBox>
+        )}
         {props.checked === true && <GtkImage iconName="object-select-symbolic" />}
         {props.trailing}
       </GtkBox>

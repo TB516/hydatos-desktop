@@ -10,7 +10,7 @@
     "verbatimModuleSyntax": true,
     "erasableSyntaxOnly": true,
     "rewriteRelativeImportExtensions": true,
-    "types": ["node", "react"],
+    "types": ["node", "react", "@gtkx/cli/env"],
 
     // GTKX generates its bindings into node_modules/.gtkx
     "jsx": "react-jsx",

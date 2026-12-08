@@ -6,6 +6,7 @@ import { GtkBox, GtkCenterBox, GtkEventControllerLegacy, GtkWindow } from "@gtkx
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { BarEdge } from "../../state/settings.ts";
 import { BarDropdownEdge, BarDropdownTracker } from "../components/bar-dropdown.tsx";
+import { useDesktopFadeIn } from "../components/desktop-fade-in.ts";
 import { theme } from "../theme.ts";
 import { ClockButton } from "./clock/clock-button.tsx";
 import { CommandMenu } from "./command-menu/command-menu.tsx";
@@ -143,6 +144,8 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
     return false;
   };
 
+  const fadeIn = useDesktopFadeIn("hydatos-bar", bar);
+
   // Runs before GTK first shows the window, which layer-shell requires. The window stays
   // hidden until then.
   const makeLayerSurface = useCallback(
@@ -175,7 +178,7 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
     <GtkWindow
       ref={makeLayerSurface}
       visible={isLayerSurface}
-      cssClasses={["hydatos-bar", bar]}
+      {...fadeIn}
       controllers={
         <GtkEventControllerLegacy
           propagationPhase={Gtk.PropagationPhase.CAPTURE}

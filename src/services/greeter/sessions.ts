@@ -11,7 +11,11 @@ export type WaylandSession = {
   /** The entry's file name without `.desktop`, like `niri`. */
   readonly id: string;
   readonly name: string;
-  /** The command line to start it, split into its arguments. */
+  /**
+   * The command line to start it, split into its arguments. It runs under `systemd-cat` when
+   * that's installed, so what the session's wrapper prints goes to the journal rather than the
+   * console behind the login screen.
+   */
   readonly command: ReadonlyArray<string>;
   /** The desktop names for `XDG_CURRENT_DESKTOP`, from `DesktopNames`. */
   readonly desktopNames: ReadonlyArray<string>;
@@ -58,7 +62,7 @@ function isInstalled(tryExec: string): boolean {
  * The session in the desktop entry at `path`, or null when it's hidden from session pickers
  * (`Hidden` or `NoDisplay`), its `TryExec` program isn't installed, or it has no command.
  */
-function readSessionEntry(path: string, id: string) {
+function readSessionEntry(path: string, id: string, systemdCat: string | null) {
   return Effect.try({
     try: (): WaylandSession | null => {
       const entry = new GLib.KeyFile();
@@ -94,7 +98,10 @@ function readSessionEntry(path: string, id: string) {
       return {
         id,
         name: entry.getLocaleString(DESKTOP_ENTRY_GROUP, "Name", null),
-        command,
+        command:
+          systemdCat === null
+            ? command
+            : [systemdCat, `--identifier=${id}`, "--stderr-priority=warning", "--", ...command],
         desktopNames: has("DesktopNames")
           ? entry.getStringList(DESKTOP_ENTRY_GROUP, "DesktopNames")
           : [],
@@ -112,13 +119,18 @@ export class WaylandSessions extends Context.Service<
     readonly list: Effect.Effect<ReadonlyArray<WaylandSession>>;
   }
 >()("hydatos-shell/WaylandSessions") {
-  /** Reads the sessions in `directory`, which tests point at a temporary folder. */
-  static layerAt(directory: string) {
+  /**
+   * Reads the sessions in `directory`, which tests point at a temporary folder. Sessions run
+   * under `systemdCat`, by default `systemd-cat` from `PATH`, or as they are when it's null.
+   */
+  static layerAt(directory: string, systemdCat?: string | null) {
     return Layer.effect(
       WaylandSessions,
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const path = yield* Path.Path;
+        const logger =
+          systemdCat === undefined ? GLib.findProgramInPath("systemd-cat") : systemdCat;
 
         const list = Effect.gen(function* () {
           const files = yield* fs
@@ -134,7 +146,11 @@ export class WaylandSessions extends Context.Service<
           const sessions = yield* Effect.forEach(
             files.filter((file) => file.endsWith(".desktop")),
             (file) =>
-              readSessionEntry(path.join(directory, file), file.slice(0, -".desktop".length)).pipe(
+              readSessionEntry(
+                path.join(directory, file),
+                file.slice(0, -".desktop".length),
+                logger,
+              ).pipe(
                 Effect.catch((error) =>
                   Effect.logWarning("Skipping an unreadable session", Cause.fail(error)).pipe(
                     Effect.annotateLogs({ path: error.path }),

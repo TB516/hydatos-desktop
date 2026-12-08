@@ -1,11 +1,12 @@
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
+import { css } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import type * as Gdk from "@gtkx/gi/gdk";
 import * as Gio from "@gtkx/gi/gio";
 import type * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { AdwApplication } from "@gtkx/jsx/adw";
-import { GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkOverlay, GtkWindow } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
@@ -18,27 +19,27 @@ import { lockWallpaper } from "../../state/wallpaper.ts";
 import type { Wallpaper } from "../../state/wallpaper.ts";
 import { monitorActivationControllers, useActiveMonitor } from "../components/active-monitor.tsx";
 import { LockSurface, lockStyles } from "../components/lock-surface.tsx";
+import { theme } from "../theme.ts";
 import { GreeterContent } from "./greeter-content.tsx";
 
 // Its own ID, so it never stands in for a running shell. A greeter has no session bus to
 // register on, which a non-unique app doesn't need.
 const GREETER_APP_ID = "io.github.TB516.HydatosGreeter";
 
+// Quick, so logging in never waits on it, but long enough that the screen settles into the
+// compositor's first black frame rather than cutting to it.
+const FADE_OUT_MS = 150;
+
+const veil = css`
+  background-color: ${theme.transitionBg};
+`;
+
 /**
  * The login screen `greetd` runs: the lock screen's look on every monitor, with the login on the
  * active one. `onSessionStarted` runs once greetd has the session to start, which it does once
- * the greeter exits.
+ * the greeter exits, and the screen has faded out.
  */
 export function Greeter(props: { onSessionStarted: () => void }) {
-  const step = useAtomValue(greeterStep);
-  const { onSessionStarted } = props;
-
-  useEffect(() => {
-    if (step.step === "started") {
-      onSessionStarted();
-    }
-  }, [step.step, onSessionStarted]);
-
   return (
     <AdwApplication
       applicationId={GREETER_APP_ID}
@@ -49,7 +50,7 @@ export function Greeter(props: { onSessionStarted: () => void }) {
         application.getStyleManager().setColorScheme(Adw.ColorScheme.FORCE_DARK);
       }}
     >
-      <GreeterWindows />
+      <GreeterWindows onSessionStarted={props.onSessionStarted} />
     </AdwApplication>
   );
 }
@@ -57,24 +58,61 @@ export function Greeter(props: { onSessionStarted: () => void }) {
 /**
  * A full-screen surface on every monitor with the blurred wallpaper and scrim, and the login on
  * the active one: the one last clicked or given the keyboard by the compositor, else the first.
+ * Once greetd has the session to start, every surface fades to `--hydatos-transition-bg`, so the
+ * compositor's first frame follows without a hard cut, and then `onSessionStarted` runs. With
+ * animations off, or no monitors, it runs straight away.
  */
-export function GreeterWindows() {
+function monitorKey(monitor: Gdk.Monitor, index: number): string {
+  return monitor.getConnector() ?? `monitor-${index}`;
+}
+
+export function GreeterWindows(props: { onSessionStarted: () => void }) {
   useAtomMount(greeterStartup);
   const monitors = AsyncResult.getOrElse(useAtomValue(greeterMonitors), () => []);
   const settings = AsyncResult.getOrElse(useAtomValue(greeterSettings), () => null);
+  const isLeaving = useAtomValue(greeterStep).step === "started";
+  const [fadedKeys, setFadedKeys] = useState<ReadonlySet<string>>(() => new Set());
   const { active, activate } = useActiveMonitor(monitors);
+  const { onSessionStarted } = props;
+  const startedRef = useRef(false);
+  const markMonitorFaded = useCallback((key: string) => {
+    setFadedKeys((previous) => {
+      if (previous.has(key)) {
+        return previous;
+      }
+
+      const next = new Set(previous);
+      next.add(key);
+      return next;
+    });
+  }, []);
+  const allFaded = monitors.every((monitor, index) => fadedKeys.has(monitorKey(monitor, index)));
+
+  useEffect(() => {
+    if (!startedRef.current && isLeaving && allFaded) {
+      startedRef.current = true;
+      onSessionStarted();
+    }
+  }, [isLeaving, allFaded, onSessionStarted]);
 
   return (
     <>
-      {monitors.map((monitor, index) => (
-        <GreeterWindow
-          key={monitor.getConnector() ?? `monitor-${index}`}
-          monitor={monitor}
-          wallpaper={settings === null ? null : lockWallpaper(settings, monitor.getConnector())}
-          active={monitor === active}
-          onActivate={() => activate(monitor)}
-        />
-      ))}
+      {monitors.map((monitor, index) => {
+        const key = monitorKey(monitor, index);
+
+        return (
+          <GreeterWindow
+            key={key}
+            monitorKey={key}
+            monitor={monitor}
+            wallpaper={settings === null ? null : lockWallpaper(settings, monitor.getConnector())}
+            active={monitor === active}
+            onActivate={() => activate(monitor)}
+            isLeaving={isLeaving}
+            onFaded={markMonitorFaded}
+          />
+        );
+      })}
     </>
   );
 }
@@ -84,13 +122,18 @@ export function GreeterWindows() {
  * active one asks for the keyboard to itself, so the compositor moves it along with the login.
  */
 function GreeterWindow(props: {
+  monitorKey: string;
   monitor: Gdk.Monitor;
   wallpaper: Wallpaper | null;
   active: boolean;
   onActivate: () => void;
+  isLeaving: boolean;
+  onFaded: (monitorKey: string) => void;
 }) {
   const [isLayerSurface, setIsLayerSurface] = useState(false);
   const windowRef = useRef<Gtk.Window | null>(null);
+  const { monitorKey: key, onFaded } = props;
+  const handleFaded = useCallback(() => onFaded(key), [onFaded, key]);
 
   // Runs before GTK first shows the window, which layer-shell requires.
   const makeLayerSurface = useCallback(
@@ -146,7 +189,55 @@ function GreeterWindow(props: {
       }}
       controllers={monitorActivationControllers(props)}
     >
-      <LockSurface wallpaper={props.wallpaper} content={props.active ? <GreeterContent /> : null} />
+      <GtkOverlay
+        overlay={props.isLeaving ? [<FadeOut key="fade-out" onFaded={handleFaded} />] : []}
+      >
+        <LockSurface
+          wallpaper={props.wallpaper}
+          content={props.active ? <GreeterContent /> : null}
+        />
+      </GtkOverlay>
     </GtkWindow>
   );
+}
+
+/**
+ * Covers the surface in `--hydatos-transition-bg`, fading in from clear, and takes the clicks
+ * meanwhile. `onFaded` runs once it's opaque. Adwaita finishes straight away when the system turns
+ * animations off.
+ */
+function FadeOut(props: { onFaded: () => void }) {
+  const boxRef = useRef<Gtk.Box | null>(null);
+  const { onFaded } = props;
+
+  // Clear before it first draws. Stable, so a re-render never resets it mid-fade.
+  const setBoxRef = useCallback((box: Gtk.Box | null) => {
+    boxRef.current = box;
+    box?.setOpacity(0);
+  }, []);
+
+  // Play from an effect rather than `onMap` so an unmapped monitor still skips straight to `done`
+  // instead of holding up greeter exit.
+  useEffect(() => {
+    const box = boxRef.current;
+
+    if (box === null) {
+      return;
+    }
+
+    const animation = Adw.TimedAnimation.new(
+      box,
+      0,
+      1,
+      FADE_OUT_MS,
+      Adw.PropertyAnimationTarget.new(box, "opacity"),
+    );
+    animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
+    animation.connect("done", onFaded);
+    animation.play();
+
+    return () => animation.pause();
+  }, [onFaded]);
+
+  return <GtkBox ref={setBoxRef} hexpand vexpand cssClasses={[veil]} />;
 }

@@ -8,9 +8,10 @@ import type { ShellSettings } from "./settings.ts";
 export type { Wallpaper, WallpaperFit };
 
 /**
- * The image at each path as a texture, or null when it can't be shown. Decoded once while
- * anything shows it, so every monitor and the lock screen share it, and again after nothing has,
- * which picks up a changed file.
+ * The image at each path as a texture, or null when it can't be shown. Decoded off the main
+ * thread once while anything shows it, so every monitor and the lock screen share it, and again
+ * after nothing has, which picks up a changed file. A decode nothing waits for any more, like
+ * after a quick change to another wallpaper, is cancelled.
  */
 const wallpaperTexture = Atom.family((path: string) => Atom.make(loadWallpaperTexture(path)));
 

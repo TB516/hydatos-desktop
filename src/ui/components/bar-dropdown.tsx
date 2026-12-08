@@ -1,7 +1,7 @@
 import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkPopover } from "@gtkx/jsx/gtk";
-import { createContext, useContext, useLayoutEffect, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { BarEdge } from "../../state/settings.ts";
 import { theme } from "../theme.ts";
@@ -108,6 +108,7 @@ export const BarDropdownEdge = createContext<BarEdge>("top");
  * `onClosed` runs when it closes itself, on Escape or a click outside it. `controllers` are added to
  * the popover itself, so they also see presses on the card's padding around `children`. `halign`
  * lines the card up with its button's start or end edge instead of centering it under the button.
+ * `children` mount when it first opens, and stay mounted after it closes.
  */
 export function BarDropdown(props: {
   size: "menu" | "panel";
@@ -119,8 +120,26 @@ export function BarDropdown(props: {
   children: ReactNode;
 }) {
   const [isMapped, setIsMapped] = useState(false);
+  // Its contents mount on the first open and then stay, which keeps them off the bar's startup
+  // while later opens stay instant.
+  const [hasOpened, setHasOpened] = useState(props.open === true);
   const trackOpen = useContext(BarDropdownTracker);
   const edge = useContext(BarDropdownEdge);
+  const popoverRef = useRef<Gtk.Popover | null>(null);
+
+  if (props.open === true && !hasOpened) {
+    setHasOpened(true);
+  }
+
+  // GTK focuses the first control when a popover shows, which the first open does before its
+  // contents mount, so this focuses it once they have.
+  useLayoutEffect(() => {
+    const popover = popoverRef.current;
+
+    if (hasOpened && popover !== null && popover.getVisible() && popover.getFocusChild() === null) {
+      popover.childFocus(Gtk.DirectionType.TAB_FORWARD);
+    }
+  }, [hasOpened]);
 
   // Paired, so the bar's count stays right however the dropdown goes away.
   useLayoutEffect(() => {
@@ -133,12 +152,14 @@ export function BarDropdown(props: {
 
   return (
     <GtkPopover
+      ref={popoverRef}
       hasArrow={false}
       position={edge === "bottom" ? Gtk.PositionType.TOP : Gtk.PositionType.BOTTOM}
       halign={props.halign}
       visible={props.open}
       onClosed={props.onClosed}
       controllers={props.controllers}
+      onShow={() => setHasOpened(true)}
       onMap={() => setIsMapped(true)}
       onUnmap={() => setIsMapped(false)}
       cssClasses={cx(
@@ -151,7 +172,7 @@ export function BarDropdown(props: {
         edge === "bottom" && isMapped && mappedBottomCard,
       )}
     >
-      {props.children}
+      {hasOpened ? props.children : null}
     </GtkPopover>
   );
 }

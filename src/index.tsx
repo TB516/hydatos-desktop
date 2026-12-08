@@ -20,6 +20,13 @@ if (remainingPreloads.length === 0) {
   process.env.LD_PRELOAD = remainingPreloads.join(":");
 }
 
+// Node has already picked up the wrapper's compile cache at startup, so clear it before launching
+// any user apps while leaving any user-configured `NODE_COMPILE_CACHE` intact.
+if (process.env.HYDATOS_OWNED_COMPILE_CACHE !== undefined) {
+  delete process.env.NODE_COMPILE_CACHE;
+  delete process.env.HYDATOS_OWNED_COMPILE_CACHE;
+}
+
 // Lazy-load GTKX and React only when starting the shell or greeter, so CLI subcommands like
 // `hydatos-shell lock` send their D-Bus call and exit without loading GTK.
 const startShell = Effect.gen(function* () {

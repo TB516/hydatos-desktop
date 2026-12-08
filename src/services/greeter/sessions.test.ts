@@ -3,12 +3,15 @@ import { expect, it } from "@effect/vitest";
 import { Effect, FileSystem, Layer } from "effect";
 import { WaylandSessions } from "./sessions.ts";
 
-function listSessions(directory: string) {
+/** The sessions in `directory`, run under `systemdCat`, or as they are without it. */
+function listSessions(directory: string, systemdCat: string | null = null) {
   return Effect.gen(function* () {
     const sessions = yield* WaylandSessions;
     return yield* sessions.list;
   }).pipe(
-    Effect.provide(WaylandSessions.layerAt(directory).pipe(Layer.provide(NodeServices.layer))),
+    Effect.provide(
+      WaylandSessions.layerAt(directory, systemdCat).pipe(Layer.provide(NodeServices.layer)),
+    ),
   );
 }
 
@@ -63,4 +66,31 @@ it.effect(
       ]);
       expect(yield* listSessions(`${dir}/missing`)).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect("runs sessions under systemd-cat, named by their entry, when it's installed", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const dir = yield* fs.makeTempDirectoryScoped();
+
+    yield* fs.writeFileString(
+      `${dir}/niri.desktop`,
+      ["[Desktop Entry]", "Name=Niri", 'Exec=niri-session --flag "two words"', ""].join("\n"),
+    );
+
+    expect((yield* listSessions(dir, "/usr/bin/systemd-cat")).map((s) => s.command)).toEqual([
+      [
+        "/usr/bin/systemd-cat",
+        "--identifier=niri",
+        "--stderr-priority=warning",
+        "--",
+        "niri-session",
+        "--flag",
+        "two words",
+      ],
+    ]);
+    expect((yield* listSessions(dir, null)).map((s) => s.command)).toEqual([
+      ["niri-session", "--flag", "two words"],
+    ]);
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

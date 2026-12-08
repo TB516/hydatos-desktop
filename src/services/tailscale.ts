@@ -196,7 +196,12 @@ const MaskedPrefs = Schema.Struct({
 
 type MaskedPrefs = typeof MaskedPrefs.Type;
 
-const makeTailscale = Effect.fnUntraced(function* () {
+type TailscaleLayerOptions = {
+  readonly user?: string | null;
+  readonly isRoot?: boolean;
+};
+
+const makeTailscale = Effect.fnUntraced(function* (options?: TailscaleLayerOptions) {
   const client = (yield* HttpClient.HttpClient).pipe(
     HttpClient.mapRequest(HttpClientRequest.prependUrl(LOCAL_API)),
   );
@@ -204,11 +209,14 @@ const makeTailscale = Effect.fnUntraced(function* () {
   // or once `OperatorUser` actually changes to grant access.
   const denied = yield* SubscriptionRef.make(false);
   let lastOperator: string | null = null;
-  const isRoot = process.getuid?.() === 0;
-  const user = yield* Effect.try({
-    try: () => userInfo().username,
-    catch: (cause) => new UserLookupFailed({ cause }),
-  }).pipe(Effect.orElseSucceed(() => null));
+  const isRoot = options?.isRoot ?? process.getuid?.() === 0;
+  const user =
+    options?.user !== undefined
+      ? options.user
+      : yield* Effect.try({
+          try: () => userInfo().username,
+          catch: (cause) => new UserLookupFailed({ cause }),
+        }).pipe(Effect.orElseSucceed(() => null));
 
   const sendRaw = (request: HttpClientRequest.HttpClientRequest) =>
     client.execute(request).pipe(
@@ -448,8 +456,8 @@ export class Tailscale extends Context.Service<
   }
 >()("hydatos-shell/Tailscale") {
   /** Talks to the `tailscaled` serving its LocalAPI at `socketPath`, which tests point at a stand-in. */
-  static layerAt(socketPath: string) {
-    return Layer.effect(Tailscale, makeTailscale()).pipe(
+  static layerAt(socketPath: string, options?: TailscaleLayerOptions) {
+    return Layer.effect(Tailscale, makeTailscale(options)).pipe(
       Layer.provide(NodeHttpClient.layerNodeHttpOptions({ socketPath })),
     );
   }

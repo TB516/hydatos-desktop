@@ -22,7 +22,8 @@ import type { TailscaleState } from "./tailscale.ts";
 const followTailscale = Effect.fn("followTailscale")(function* (tailnet: FakeTailnet) {
   const daemon = yield* fakeTailscaled(tailnet);
   const tailscale = Context.get(
-    yield* Layer.build(Tailscale.layerAt(daemon.socketPath)),
+    // Run as a regular user even in root CI containers so operator checks stay deterministic.
+    yield* Layer.build(Tailscale.layerAt(daemon.socketPath, { isRoot: false })),
     Tailscale,
   );
   const states = yield* Queue.unbounded<TailscaleState>();

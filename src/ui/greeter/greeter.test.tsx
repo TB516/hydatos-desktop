@@ -50,6 +50,7 @@ async function renderGreeter(options: {
   lastSessions?: string;
   /** How long greetd takes to answer, like a slow PAM module. */
   answerDelay?: Duration.Input;
+  areAnimationsEnabled?: boolean;
 }) {
   const scope = Scope.makeUnsafe();
   onTestFinished(() => Effect.runPromise(Scope.close(scope, Exit.void)));
@@ -111,11 +112,12 @@ async function renderGreeter(options: {
   // Mounts the greeter once render()'s harness window has settled, so its exclusive overlay layer
   // window never steals activation from the harness window and races settleWindow (like bar.test).
   let showGreeter = () => {};
+  const sessionStarted = vi.fn();
 
   function GreeterOnCue() {
     const [isShown, setIsShown] = useState(false);
     showGreeter = () => setIsShown(true);
-    return isShown ? <GreeterWindows /> : null;
+    return isShown ? <GreeterWindows onSessionStarted={sessionStarted} /> : null;
   }
 
   await render(
@@ -126,7 +128,8 @@ async function renderGreeter(options: {
           Layer.mergeAll(
             Greetd.layerAt(greetd.path),
             UserAccounts.layerAt({ bus: Effect.succeed(null), passwdPath: `${dir}/passwd` }),
-            WaylandSessions.layerAt(`${dir}/sessions`),
+            // Sessions start as they are, with or without systemd-cat on this machine.
+            WaylandSessions.layerAt(`${dir}/sessions`, null),
             LastSessionStore.layerAt(`${dir}/greeter.json`),
             defaultSettingsLayer,
             TimeZone.layer,
@@ -138,6 +141,7 @@ async function renderGreeter(options: {
     >
       <GreeterOnCue />
     </RegistryProvider>,
+    { areAnimationsEnabled: options.areAnimationsEnabled ?? false },
   );
   await act(() => showGreeter());
 
@@ -153,11 +157,11 @@ async function renderGreeter(options: {
       ),
     );
 
-  return { greetd, logind, readLastSessions };
+  return { greetd, logind, readLastSessions, sessionStarted };
 }
 
 test("goes straight to the only user's password, and starts their session once it's right", async () => {
-  const { greetd } = await renderGreeter({ users: ["ada"], sessions: ["niri"] });
+  const { greetd, sessionStarted } = await renderGreeter({ users: ["ada"], sessions: ["niri"] });
 
   const entry = await screen.findByPlaceholderText("Password");
   expect(screen.getByText("Ada Lovelace")).toBeVisible();
@@ -165,6 +169,7 @@ test("goes straight to the only user's password, and starts their session once i
   await waitFor(() => expect(entry).toBeEnabled());
   expect(entry).toHaveFocus();
 
+  expect(sessionStarted).not.toHaveBeenCalled();
   await userEvent.type(entry, "ada-pw{Enter}");
 
   await waitFor(() =>
@@ -175,6 +180,23 @@ test("goes straight to the only user's password, and starts their session once i
     }),
   );
   expect(greetd.requests[0]).toEqual({ type: "create_session", username: "ada" });
+  // With animations off, the greeter exits without waiting on its fade-out.
+  await waitFor(() => expect(sessionStarted).toHaveBeenCalledOnce());
+});
+
+test("hands over to the session once its fade-out finishes when animations are on", async () => {
+  const { greetd, sessionStarted } = await renderGreeter({
+    users: ["ada"],
+    sessions: ["niri"],
+    areAnimationsEnabled: true,
+  });
+
+  const entry = await screen.findByPlaceholderText("Password");
+  await waitFor(() => expect(entry).toBeEnabled());
+  await userEvent.type(entry, "ada-pw{Enter}");
+
+  await waitFor(() => expect(greetd.requests.at(-1)?.type).toBe("start_session"));
+  await waitFor(() => expect(sessionStarted).toHaveBeenCalledOnce());
 });
 
 test("goes back from the only user's password to a picker with them and Not listed?", async () => {

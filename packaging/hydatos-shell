@@ -14,6 +14,15 @@ case "${1-}" in
 	;;
 esac
 
+# Node keeps the bundle's compiled bytecode here, so later starts, like the next login, skip
+# compiling it again. It checks the cache against the bundle, so an update just recompiles.
+# Skipped without a home to cache in.
+cache_home="${XDG_CACHE_HOME:-${HOME:+$HOME/.cache}}"
+if [ -z "${NODE_COMPILE_CACHE-}" ] && [ -n "$cache_home" ]; then
+	export NODE_COMPILE_CACHE="$cache_home/hydatos-shell"
+	export HYDATOS_OWNED_COMPILE_CACHE=1
+fi
+
 # OS builds ship their own Node next to the bundle, kept off PATH.
 if [ -x "$dir/node" ]; then
 	exec "$dir/node" "$dir/bundle.mjs" "$@"

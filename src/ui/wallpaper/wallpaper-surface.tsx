@@ -32,16 +32,22 @@ type Layer =
   | { readonly kind: "color"; readonly color: string }
   | { readonly kind: "backdrop" };
 
+const backdropLayer: Layer = { kind: "backdrop" };
+
 /**
  * `wallpaper` filling the space over the dark lock background, which also shows with no
- * wallpaper, behind a solid color's transparency, and when an image can't be shown. Changing it
- * crossfades from the old wallpaper once the new one is loaded.
+ * wallpaper, behind a solid color's transparency, while an image decodes and when it can't be
+ * shown. Images decode off the main thread, and changing the wallpaper crossfades from the old
+ * one once the new one is loaded. A slower load of a wallpaper that's since been changed never
+ * shows.
  */
 export function WallpaperSurface(props: { wallpaper: Wallpaper | null }) {
   const texture = useAtomValue(wallpaperImage(props.wallpaper));
   const [layers, setLayers] = useState<ReadonlyArray<Layer>>([]);
   const stackRef = useRef<Gtk.Stack | null>(null);
-  const target = targetLayer(props.wallpaper, texture);
+  // While the first image decodes, the backdrop shows, so the image crossfades in over it.
+  const target =
+    targetLayer(props.wallpaper, texture) ?? (layers.length === 0 ? backdropLayer : null);
   const shown = layers.at(-1);
 
   // Set while rendering, so a new wallpaper never shows a frame of the old one's settings.
@@ -107,7 +113,7 @@ function targetLayer(
   texture: AsyncResult.AsyncResult<Gdk.Texture | null>,
 ): Layer | null {
   if (wallpaper === null) {
-    return { kind: "backdrop" };
+    return backdropLayer;
   }
 
   if (wallpaper.kind === "color") {
@@ -119,7 +125,7 @@ function targetLayer(
   }
 
   if (texture.value === null) {
-    return { kind: "backdrop" };
+    return backdropLayer;
   }
 
   return { kind: "image", path: wallpaper.path, texture: texture.value, fit: wallpaper.fit };

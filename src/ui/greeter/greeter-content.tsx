@@ -34,7 +34,7 @@ import {
   selectedSessionId,
   submitGreeterResponse,
 } from "../../state/greeter.ts";
-import type { AuthPrompt, GreeterUser } from "../../state/greeter.ts";
+import type { AuthPrompt, GreeterStep, GreeterUser } from "../../state/greeter.ts";
 import { BarDropdown, BarDropdownEdge, menuRow } from "../components/bar-dropdown.tsx";
 import { dialogStyles } from "../components/dialog-window.tsx";
 import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
@@ -154,8 +154,20 @@ export function GreeterContent() {
   const setError = useAtomSet(greeterError);
   const confirmation = useAtomValue(greeterPowerConfirmation);
   const setConfirmation = useAtomSet(greeterPowerConfirmation);
+  const isLeaving = step.step === "started";
+  // Keep the last visible step on screen while the fade-to-black veil runs so the login card and
+  // back button fade out smoothly instead of vanishing on the first frame.
+  const [displayedStep, setDisplayedStep] = useState(step);
+
+  if (!isLeaving && step !== displayedStep) {
+    setDisplayedStep(step);
+  }
 
   const goBack = () => {
+    if (isLeaving) {
+      return;
+    }
+
     if (confirmation !== null) {
       setConfirmation(null);
       return;
@@ -205,11 +217,11 @@ export function GreeterContent() {
         orientation={Gtk.Orientation.VERTICAL}
         hexpand
         vexpand
-        // Under the dialog, nothing takes the keyboard or clicks.
-        canFocus={confirmation === null}
-        canTarget={confirmation === null}
-        startWidget={<TopBar onBack={goBack} />}
-        centerWidget={<GreeterPrompt />}
+        // Under the dialog or fade-out veil, nothing takes the keyboard or clicks.
+        canFocus={confirmation === null && !isLeaving}
+        canTarget={confirmation === null && !isLeaving}
+        startWidget={<TopBar step={displayedStep} onBack={goBack} />}
+        centerWidget={<GreeterPrompt step={displayedStep} />}
         endWidget={<SessionPicker />}
       />
     </GtkOverlay>
@@ -217,9 +229,9 @@ export function GreeterContent() {
 }
 
 /** The top row. "Switch user" goes back like Escape, from a login or from typing a username. */
-function TopBar(props: { onBack: () => void }) {
+function TopBar(props: { step: GreeterStep; onBack: () => void }) {
   const time = useAtomValue(greeterTime);
-  const step = useAtomValue(greeterStep);
+  const { step } = props;
   const users = AsyncResult.getOrElse(useAtomValue(greeterUsers), () => []);
   const pending = useAtomValue(greeterPending);
   // Typing a username with no one listed has nowhere to go back to.
@@ -358,8 +370,8 @@ function SessionPicker() {
 }
 
 /** The middle of the screen, for where the login is. */
-function GreeterPrompt() {
-  const step = useAtomValue(greeterStep);
+function GreeterPrompt(props: { step: GreeterStep }) {
+  const { step } = props;
   const users = AsyncResult.getOrElse(useAtomValue(greeterUsers), () => []);
 
   return (

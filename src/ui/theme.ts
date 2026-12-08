@@ -14,6 +14,7 @@ injectGlobal(`
     --hydatos-row-hover-bg: #53535a;
     --hydatos-dim-fg: #9b9b9d;
     --hydatos-lock-bg: #141418;
+    --hydatos-transition-bg: #000000;
     --hydatos-error-fg: #ff7b63;
     --hydatos-privacy-bg: #e66100;
     --hydatos-radius-panel: 30px;
@@ -38,6 +39,8 @@ export const theme = {
   rowHoverBg: "var(--hydatos-row-hover-bg)",
   dimFg: "var(--hydatos-dim-fg)",
   lockBg: "var(--hydatos-lock-bg)",
+  /** What the login screen fades to as the session starts, matching the compositor's first frame. */
+  transitionBg: "var(--hydatos-transition-bg)",
   errorFg: "var(--hydatos-error-fg)",
   privacyBg: "var(--hydatos-privacy-bg)",
   /** Big panels: the launcher, Quick Settings and the clock panel. */

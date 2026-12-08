@@ -4,9 +4,12 @@ import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox } from "@gtkx/jsx/gtk";
 import { render, screen, screenshot, waitFor } from "@gtkx/testing";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { open } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { assert, expect, onTestFinished, test } from "vitest";
 import type { Wallpaper } from "../../state/wallpaper.ts";
 import { WallpaperSurface } from "./wallpaper-surface.tsx";
@@ -139,4 +142,33 @@ test("crossfades to a new wallpaper and drops the old layer when animations are 
     },
     { timeout: 3000 },
   );
+});
+
+test("shows the backdrop while an image decodes, and never lets a slower old one replace a newer one", async () => {
+  const folder = tempFolder();
+  const slow = join(folder, "slow.png");
+  const fast = join(folder, "fast.png");
+  const slowImage = join(folder, "slow-image.png");
+  writePng(slowImage, 2, 2, [0xff, 0, 0, 0xff]);
+  writePng(fast, 2, 2, [0, 0, 0xff, 0xff]);
+  // Reading a named pipe waits until something writes to it, which holds the first decode open.
+  execFileSync("mkfifo", [slow]);
+
+  const { rerender } = await renderSurface({ kind: "image", path: slow, fit: "cover" });
+  // Opening the pipe waits for the decode to start reading it.
+  const writer = await open(slow, "w");
+  onTestFinished(() => writer.close());
+
+  expect(await shownColor()).toEqual(backdrop);
+
+  await rerender(<Surface wallpaper={{ kind: "image", path: fast, fit: "cover" }} />);
+  await waitFor(async () => expect(await shownColor()).toEqual([0, 0, 0xff, 0xff]));
+
+  // The first decode may already be cancelled and have stopped reading.
+  await writer.write(readFileSync(slowImage)).catch(() => undefined);
+  await writer.close();
+  await sleep(200);
+
+  expect(await shownColor()).toEqual([0, 0, 0xff, 0xff]);
+  expect(screen.getAllByRole(Gtk.AccessibleRole.IMG)).toHaveLength(1);
 });

@@ -22,6 +22,7 @@ import {
   lockAuthPending,
   lockPassword,
   lockScreenMode,
+  lockUnlocking,
   submitLockPassword,
 } from "../../state/lock-screen.ts";
 import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
@@ -92,6 +93,9 @@ export function LockScreenContent() {
   const timeResult = useAtomValue(currentTime);
   const error = useAtomValue(lockAuthError);
   const pending = useAtomValue(lockAuthPending);
+  // Once the password checks out, the prompt stays as it is, dimmed, while the lock fades out.
+  const unlocking = useAtomValue(lockUnlocking);
+  const busy = pending || unlocking;
   const setError = useAtomSet(lockAuthError);
   const submit = useAtomSet(submitLockPassword);
   const shakeClasses = useShakeOnError(error);
@@ -135,11 +139,11 @@ export function LockScreenContent() {
 
     const entry = entryRef.current;
 
-    if (!pending && entry !== null) {
+    if (!busy && entry !== null) {
       entry.grabFocus();
       entry.setPosition(-1);
     }
-  }, [mode, pending, clearPrompt]);
+  }, [mode, busy, clearPrompt]);
 
   const revealUnlock = () => {
     clearPrompt();
@@ -147,13 +151,13 @@ export function LockScreenContent() {
   };
 
   const returnToShield = () => {
-    if (!pending) {
+    if (!busy) {
       setMode("shield");
     }
   };
 
   const handleSubmit = () => {
-    if (pending || password.length === 0) {
+    if (busy || password.length === 0) {
       return;
     }
 
@@ -282,7 +286,7 @@ export function LockScreenContent() {
                     text={password}
                     placeholderText="Password"
                     showPeekIcon
-                    sensitive={!pending}
+                    sensitive={!busy}
                     cssClasses={[lockStyles.unlockEntry, ...shakeClasses]}
                     onChanged={(entry) => setPassword(entry.getText())}
                     onActivate={handleSubmit}

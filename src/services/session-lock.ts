@@ -142,8 +142,9 @@ export class SessionLock extends Context.Service<
         }
       });
 
-      const unlock = Effect.sync(() => {
+      const unlock = Effect.gen(function* () {
         if (currentInstance === null || !currentInstance.isLocked()) {
+          yield* resetUnlocked;
           return;
         }
 

@@ -25,7 +25,7 @@ import {
   lockUnlocking,
   submitLockPassword,
 } from "../../state/lock-screen.ts";
-import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
+import { LockTopBar, lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { textShadowColor, theme } from "../theme.ts";
 
@@ -254,14 +254,9 @@ export function LockScreenContent() {
             // prompt from the shield.
             canFocus={mode === "unlock"}
             startWidget={
-              topBarClockLabel.length > 0 ? (
-                <GtkLabel
-                  label={topBarClockLabel}
-                  halign={Gtk.Align.CENTER}
-                  marginTop={16}
-                  cssClasses={[lockStyles.topClock]}
-                />
-              ) : undefined
+              <LockTopBar
+                center={<GtkLabel label={topBarClockLabel} cssClasses={[lockStyles.topClock]} />}
+              />
             }
             centerWidget={
               <GtkBox

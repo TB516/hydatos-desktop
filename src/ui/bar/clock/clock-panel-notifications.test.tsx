@@ -178,3 +178,22 @@ test("shows Do Not Disturb on the clock in place of the dot, and turns it off fr
   await waitFor(() => expect(JSON.parse(readDoNotDisturb())).toEqual({ enabled: false }));
   expect(toggle.getActive()).toBe(false);
 });
+
+test("opens without focusing a notification's ×, so Space can't dismiss it, and Tab reaches it", async () => {
+  const { told, send } = await renderWithNotifications();
+  send(1, { summary: "Hello" });
+
+  await openClock();
+  const dismiss = await screen.findByRole(Gtk.AccessibleRole.BUTTON, { name: "Dismiss" });
+  const window = dismiss.getRoot();
+  assert(window instanceof Gtk.Window);
+  expect(window.getFocus()).toBeInstanceOf(Gtk.Popover);
+
+  await userEvent.keyboard("{Space}");
+  expect(told).toEqual([]);
+
+  await userEvent.keyboard("{Tab}");
+  expect(window.getFocus()).toBe(dismiss);
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByText("Hello")).toBeNull());
+});

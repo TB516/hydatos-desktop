@@ -51,7 +51,7 @@ export const theme = {
   radiusMenu: "var(--hydatos-radius-menu)",
   /** Cards: notifications, the media card and dialogs. */
   radiusCard: "var(--hydatos-radius-card)",
-  /** Rows, buttons and entries inside menus, panels and dialogs. */
+  /** Rows and entries inside menus, panels and dialogs. */
   radiusRow: "var(--hydatos-radius-row)",
   /** Pictures, like album art and notification images. */
   radiusImage: "var(--hydatos-radius-image)",

@@ -125,6 +125,7 @@ export function QuickSettings() {
         <BarDropdown
           size="panel"
           name="hydatos-quick-settings"
+          accessibleLabel="Quick Settings"
           controllers={
             <GtkGestureClick
               button={0}

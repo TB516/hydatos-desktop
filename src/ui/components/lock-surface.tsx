@@ -1,8 +1,8 @@
 import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkOverlay } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkCenterBox, GtkOverlay } from "@gtkx/jsx/gtk";
 import { useEffect, useRef, useState } from "react";
-import type { ReactNode } from "react";
+import type { ReactElement, ReactNode } from "react";
 import type { Wallpaper } from "../../state/wallpaper.ts";
 import { surfaceFill, textShadowColor, theme } from "../theme.ts";
 import { WallpaperSurface } from "../wallpaper/wallpaper-surface.tsx";
@@ -160,6 +160,29 @@ export function useShakeOnError(error: string | null): Array<string> {
   }, [error]);
 
   return shakes === 0 ? [] : [shakes % 2 === 0 ? shakeEven : shakeOdd];
+}
+
+/**
+ * The top row of the lock and login screens: `center`, like the clock, centered between the
+ * optional `start` and `end` corner buttons. It's as tall as those 36px round buttons even
+ * without them, so the clock sits at the same height on both screens.
+ */
+export function LockTopBar(props: {
+  start?: ReactElement | undefined;
+  center: ReactElement;
+  end?: ReactElement | undefined;
+}) {
+  return (
+    <GtkCenterBox
+      marginTop={12}
+      marginStart={16}
+      marginEnd={16}
+      heightRequest={36}
+      startWidget={props.start}
+      centerWidget={props.center}
+      endWidget={props.end}
+    />
+  );
 }
 
 /**

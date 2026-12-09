@@ -147,7 +147,7 @@ The simplest change is a color, how round the corners are or how deep the shadow
 | `--hydatos-radius-drawer`   | The corners of Quick Settings' drawers (`24px`)                                      |
 | `--hydatos-radius-menu`     | The corners of the bar's menus (`20px`)                                              |
 | `--hydatos-radius-card`     | The corners of notifications, the media card and dialogs (`18px`)                    |
-| `--hydatos-radius-row`      | The corners of rows, buttons and inputs in menus, panels and dialogs (`12px`)        |
+| `--hydatos-radius-row`      | The corners of rows and inputs in menus, panels and dialogs (`12px`)                 |
 | `--hydatos-radius-image`    | The corners of album art and notification pictures (`8px`)                           |
 | `--hydatos-shadow-menu`     | The shadow under the bar's menus                                                     |
 | `--hydatos-shadow-floating` | The shadow under notification banners and the OSD                                    |

@@ -90,7 +90,11 @@ export function ClockButton() {
       active={isOpen}
       onNotifyActive={setIsOpen}
       popover={
-        <BarDropdown size="panel" name="hydatos-clock-panel">
+        <BarDropdown
+          size="panel"
+          name="hydatos-clock-panel"
+          accessibleLabel={hasNotifications ? "Clock and notifications" : "Clock"}
+        >
           {/* A fresh panel on each opening and each new day, so it always opens on today. */}
           <ClockPanel
             key={isOpen ? date : "closed"}

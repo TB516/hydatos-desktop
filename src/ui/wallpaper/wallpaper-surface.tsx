@@ -38,17 +38,24 @@ const backdropLayer: Layer = { kind: "backdrop" };
  * `wallpaper` filling the space over the dark lock background, which also shows with no
  * wallpaper, behind a solid color's transparency, while an image decodes and when it can't be
  * shown. Images decode off the main thread, and changing the wallpaper crossfades from the old
- * one once the new one is loaded. A slower load of a wallpaper that's since been changed never
- * shows.
+ * one once the new one is loaded, unless `instant` is set, like while its window is still hidden.
+ * A slower load of a wallpaper that's since been changed never shows. `onLoad` runs once the
+ * first wallpaper is ready to show, or has failed to load.
  */
-export function WallpaperSurface(props: { wallpaper: Wallpaper | null }) {
+export function WallpaperSurface(props: {
+  wallpaper: Wallpaper | null;
+  instant?: boolean;
+  onLoad?: () => void;
+}) {
   const texture = useAtomValue(wallpaperImage(props.wallpaper));
   const [layers, setLayers] = useState<ReadonlyArray<Layer>>([]);
   const stackRef = useRef<Gtk.Stack | null>(null);
+  const loaded = targetLayer(props.wallpaper, texture);
   // While the first image decodes, the backdrop shows, so the image crossfades in over it.
-  const target =
-    targetLayer(props.wallpaper, texture) ?? (layers.length === 0 ? backdropLayer : null);
+  const target = loaded ?? (layers.length === 0 ? backdropLayer : null);
   const shown = layers.at(-1);
+  const isLoaded = loaded !== null;
+  const { onLoad } = props;
 
   // Set while rendering, so a new wallpaper never shows a frame of the old one's settings.
   if (target !== null && (shown === undefined || !sameLayer(shown, target))) {
@@ -57,6 +64,12 @@ export function WallpaperSurface(props: { wallpaper: Wallpaper | null }) {
       target,
     ]);
   }
+
+  useEffect(() => {
+    if (isLoaded) {
+      onLoad?.();
+    }
+  }, [isLoaded, onLoad]);
 
   // The faded-out layers go once the crossfade is over. With animations off, there's none.
   useEffect(() => {
@@ -69,7 +82,9 @@ export function WallpaperSurface(props: { wallpaper: Wallpaper | null }) {
     <GtkStack
       ref={stackRef}
       visibleChildName={shown === undefined ? null : layerName(shown)}
-      transitionType={Gtk.StackTransitionType.CROSSFADE}
+      transitionType={
+        props.instant === true ? Gtk.StackTransitionType.NONE : Gtk.StackTransitionType.CROSSFADE
+      }
       transitionDuration={CROSSFADE_MS}
       hexpand
       vexpand

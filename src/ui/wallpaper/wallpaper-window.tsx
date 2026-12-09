@@ -4,17 +4,21 @@ import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import { GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useState } from "react";
 import type { Wallpaper } from "../../state/wallpaper.ts";
-import { useDesktopFadeIn } from "../components/desktop-fade-in.ts";
+import { useDesktopFadeIn } from "../components/desktop-fade-in.tsx";
 import { WallpaperSurface } from "./wallpaper-surface.tsx";
 
 /**
  * One monitor's desktop wallpaper: a layer-shell window on the background layer, under the bar's
- * reserved space too, which fades in once it maps. Its namespace, `hydatos-wallpaper`, lets
- * compositors match it, like niri's `place-within-backdrop` layer rule.
+ * reserved space too, which fades in once it maps and its wallpaper has loaded, so the wallpaper
+ * shows from its first visible frame. Its namespace, `hydatos-wallpaper`, lets compositors match
+ * it, like niri's `place-within-backdrop` layer rule.
  */
 export function WallpaperWindow(props: { monitor: Gdk.Monitor; wallpaper: Wallpaper | null }) {
   const [isLayerSurface, setIsLayerSurface] = useState(false);
-  const fadeIn = useDesktopFadeIn();
+  const [isLoaded, setIsLoaded] = useState(false);
+  const fadeIn = useDesktopFadeIn(isLoaded);
+  const { hide } = fadeIn;
+  const markLoaded = useCallback(() => setIsLoaded(true), []);
 
   // Runs before GTK first shows the window, which layer-shell requires. The window stays
   // hidden until then.
@@ -23,6 +27,8 @@ export function WallpaperWindow(props: { monitor: Gdk.Monitor; wallpaper: Wallpa
       if (window === null) {
         return;
       }
+
+      hide(window);
 
       if (!LayerShell.isLayerWindow(window)) {
         LayerShell.initForWindow(window);
@@ -45,12 +51,19 @@ export function WallpaperWindow(props: { monitor: Gdk.Monitor; wallpaper: Wallpa
       LayerShell.setMonitor(window, props.monitor);
       setIsLayerSurface(true);
     },
-    [props.monitor],
+    [props.monitor, hide],
   );
 
   return (
-    <GtkWindow ref={makeLayerSurface} visible={isLayerSurface} decorated={false} {...fadeIn}>
-      <WallpaperSurface wallpaper={props.wallpaper} />
+    <GtkWindow
+      ref={makeLayerSurface}
+      visible={isLayerSurface}
+      decorated={false}
+      onMap={fadeIn.onMap}
+    >
+      {/* While the window is still hidden, the wallpaper's first image needs no crossfade: the
+          window's own fade-in brings it straight in from black. */}
+      <WallpaperSurface wallpaper={props.wallpaper} instant={!fadeIn.isShown} onLoad={markLoaded} />
     </GtkWindow>
   );
 }

@@ -2,7 +2,7 @@ import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
-import { theme } from "../../theme.ts";
+import { surfaceFill } from "../../theme.ts";
 import { FittedLabel } from "../../components/fitted-label.tsx";
 import { DimmableControl } from "./drawer.tsx";
 
@@ -41,7 +41,7 @@ export type QuickToggleTile = {
 // its own when hovered. A tile without a drawer is one round button.
 const pill = css`
   border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.1);
+  background-color: ${surfaceFill.idle};
   transition:
     background-color 150ms,
     color 150ms;

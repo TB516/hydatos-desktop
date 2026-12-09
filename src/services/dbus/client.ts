@@ -38,6 +38,7 @@ export class DBusCallFailed extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("DBusCallFailed", {
   message: Schema.String,
+  cause: Schema.Defect(),
 }) {}
 
 /** One D-Bus method call. */
@@ -98,21 +99,35 @@ export function callDBus(
   read: (reply: GLib.Variant) => unknown = (reply) => reply,
 ): Effect.Effect<unknown, DBusCallFailed> {
   return Effect.tryPromise({
-    try: async () =>
-      read(
-        await bus.call(
-          call.busName,
-          call.objectPath,
-          call.interfaceName,
-          call.method,
-          call.parameters ?? null,
-          call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
-          Gio.DBusCallFlags.NO_AUTO_START,
-          call.timeoutMs ?? -1,
-        ),
-      ),
-    catch: (error) =>
-      new DBusCallFailed({ message: error instanceof Error ? error.message : String(error) }),
+    try: async (signal) => {
+      // Interrupting the call (or timing it out) cancels it in GIO too.
+      const cancellable = new Gio.Cancellable();
+      const cancel = () => cancellable.cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+
+      try {
+        return read(
+          await bus.call(
+            call.busName,
+            call.objectPath,
+            call.interfaceName,
+            call.method,
+            call.parameters ?? null,
+            call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
+            Gio.DBusCallFlags.NO_AUTO_START,
+            call.timeoutMs ?? -1,
+            cancellable,
+          ),
+        );
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+    },
+    catch: (cause) =>
+      new DBusCallFailed({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
   });
 }
 

@@ -13,6 +13,7 @@ import {
   setNotificationBannerHovered,
 } from "../../state/notifications.ts";
 import type { ShellNotification } from "../../state/notifications.ts";
+import { GLIDE_CURVE, GLIDE_MS } from "../motion.ts";
 import { NotificationCard } from "./notification-card.tsx";
 
 const BANNER_WIDTH = 400;
@@ -41,10 +42,10 @@ const bannerFrame = css`
   opacity: 0;
 `;
 
-// The bar's menus' 160ms glide: a fast start, so it feels immediate, and a soft settle.
+// The bar's menus' glide: a fast start, so it feels immediate, and a soft settle.
 const enteredFrame = css`
   opacity: 1;
-  animation: hydatos-banner-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  animation: hydatos-banner-in ${GLIDE_MS}ms ${GLIDE_CURVE} both;
 `;
 
 /**

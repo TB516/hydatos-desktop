@@ -4,7 +4,7 @@ import { GtkBox, GtkOverlay } from "@gtkx/jsx/gtk";
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { Wallpaper } from "../../state/wallpaper.ts";
-import { theme } from "../theme.ts";
+import { surfaceFill, textShadowColor, theme } from "../theme.ts";
 import { WallpaperSurface } from "../wallpaper/wallpaper-surface.tsx";
 
 // Blurs the wallpaper image behind the scrim, like GNOME Shell, scaled slightly inside an
@@ -19,16 +19,50 @@ const scrim = css`
   background-color: alpha(${theme.lockBg}, 0.65);
 `;
 
+// Light tinted glass for a control on the scrim, so the blurred wallpaper's color shows through.
+// `target` is the node that draws the control: `&` for a GtkButton, or `& > button` for a
+// GtkMenuButton, which draws its own inner button.
+const glass = (target: string) => css`
+  ${target} {
+    border: 1px solid alpha(${theme.cardFg}, 0.14);
+    background-color: ${surfaceFill.idle};
+    color: ${theme.cardFg};
+    box-shadow: none;
+  }
+
+  ${target}:hover,
+  ${target}:focus-visible {
+    border-color: alpha(${theme.cardFg}, 0.24);
+    background-color: ${surfaceFill.hover};
+  }
+
+  ${target}:checked,
+  ${target}:active {
+    border-color: alpha(${theme.cardFg}, 0.24);
+    background-color: ${surfaceFill.active};
+  }
+`;
+
+// Calm soft white, like GNOME Shell's, so a message reads over any wallpaper without clashing.
+const softText = `
+  color: alpha(${theme.cardFg}, 0.85);
+  text-shadow: 0 1px 3px alpha(${textShadowColor}, 0.6);
+`;
+
 /**
  * Styles shared by the lock screen and the login screen, so both read the same: the window's
- * dark background, the small clock at the top, the user's name, the round glass password entry and the
- * inline error text in its slot.
+ * dark background, glass controls, the small clock at the top, the user's name, the round glass
+ * password entry and the inline error text in its slot.
  */
 export const lockStyles = {
   window: css`
     background-color: ${theme.lockBg};
     color: ${theme.cardFg};
   `,
+  /** A glass button on the scrim, with its own shape and size. */
+  glassButton: glass("&"),
+  /** A glass menu button on the scrim, its inner button given its own shape and size. */
+  glassMenuButton: glass("& > button"),
   /** Clear, so the wallpaper shows through. */
   content: css`
     color: ${theme.cardFg};
@@ -37,40 +71,43 @@ export const lockStyles = {
     font-weight: bold;
     font-feature-settings: "tnum";
     color: alpha(${theme.cardFg}, 0.9);
-    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
+    text-shadow: 0 1px 3px alpha(${textShadowColor}, 0.55);
   `,
   usernameLabel: css`
     font-size: 1.25em;
     font-weight: 700;
-    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
+    text-shadow: 0 1px 3px alpha(${textShadowColor}, 0.55);
   `,
   unlockEntry: css`
     min-height: 40px;
     padding: 0 12px 0 16px;
     border-radius: 999px;
     border: 1px solid alpha(${theme.cardFg}, 0.18);
-    background-color: alpha(${theme.cardFg}, 0.1);
+    background-color: ${surfaceFill.idle};
     color: ${theme.cardFg};
 
     &:hover {
       border-color: alpha(${theme.cardFg}, 0.24);
-      background-color: alpha(${theme.cardFg}, 0.17);
+      background-color: ${surfaceFill.hover};
     }
 
     /* One accent ring: the border plus a soft halo, without Adwaita's outline doubling it. */
     &:focus-within {
       border-color: var(--accent-bg-color);
-      background-color: alpha(${theme.cardFg}, 0.17);
+      background-color: ${surfaceFill.hover};
       outline: none;
       box-shadow: 0 0 0 2px alpha(var(--accent-bg-color), 0.3);
     }
   `,
-  /** Calm soft white, like GNOME Shell's, so it reads over any wallpaper without clashing. */
+  /** A message on the scrim, like the login screen's notices. */
+  message: css`
+    ${softText}
+  `,
+  /** Like `message`, sized to sit under the entry. */
   errorLabel: css`
-    color: alpha(${theme.cardFg}, 0.85);
+    ${softText}
     font-size: 0.92em;
     font-weight: normal;
-    text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
   `,
   /**
    * Holds the error under the entry, keeping a line's height even while it's empty, so the avatar,

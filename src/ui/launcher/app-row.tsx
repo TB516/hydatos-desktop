@@ -8,6 +8,7 @@ import { GtkBox, GtkButton, GtkLabel } from "@gtkx/jsx/gtk";
 import type { AppMatch } from "../../state/launcher.ts";
 import { AppIcon } from "../components/app-icon.tsx";
 import { FittedLabel } from "../components/fitted-label.tsx";
+import { ROW_HOVER_TRANSITION } from "../motion.ts";
 import { theme } from "../theme.ts";
 
 const ICON_SIZE = 32;
@@ -18,7 +19,7 @@ const row = css`
   padding: 8px 10px;
   border-radius: ${theme.radiusRow};
   font-weight: normal;
-  transition: background-color 120ms ease-out;
+  transition: ${ROW_HOVER_TRANSITION};
 
   &:hover,
   &.selected {

@@ -9,7 +9,8 @@ import {
   wifiPasswordPrompt,
 } from "../../state/network.ts";
 import type { WifiPasswordPrompt } from "../../state/network.ts";
-import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
+import { DialogWindow, dialogStyles } from "../components/dialog-window.tsx";
+import { useLastShown } from "../components/fade-revealer.tsx";
 import { theme } from "../theme.ts";
 
 const badge = css`

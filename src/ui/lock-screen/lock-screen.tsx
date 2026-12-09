@@ -16,10 +16,8 @@ import { shellSettings } from "../../state/settings.ts";
 import { lockWallpaper } from "../../state/wallpaper.ts";
 import { monitorActivationControllers, useActiveMonitor } from "../components/active-monitor.tsx";
 import { LockSurface, lockStyles } from "../components/lock-surface.tsx";
+import { LOCK_FADE_MS } from "../motion.ts";
 import { LockScreenContent } from "./lock-screen-content.tsx";
-
-// The greeter's timing, so locking, unlocking and logging in all read the same.
-const FADE_MS = 200;
 
 /**
  * Wayland session-lock overlay across every monitor, with GNOME's shield → unlock flow on the
@@ -147,7 +145,7 @@ function LockMonitorWindow(props: {
       box,
       box.getOpacity(),
       isUnlocking ? 0 : 1,
-      FADE_MS,
+      LOCK_FADE_MS,
       Adw.PropertyAnimationTarget.new(box, "opacity"),
     );
 

@@ -27,24 +27,24 @@ import {
 } from "../../state/lock-screen.ts";
 import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
-import { theme } from "../theme.ts";
+import { textShadowColor, theme } from "../theme.ts";
 
 const shieldClock = css`
   font-size: 4.5em;
   font-weight: 800;
   font-feature-settings: "tnum";
-  text-shadow: 0 1px 4px alpha(${theme.barBg}, 0.55);
+  text-shadow: 0 1px 4px alpha(${textShadowColor}, 0.55);
 `;
 
 const shieldDate = css`
   font-size: 1.3em;
   color: alpha(${theme.cardFg}, 0.85);
-  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.55);
+  text-shadow: 0 1px 3px alpha(${textShadowColor}, 0.55);
 `;
 
 const shieldHint = css`
   color: alpha(${theme.cardFg}, 0.78);
-  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
+  text-shadow: 0 1px 3px alpha(${textShadowColor}, 0.6);
 `;
 
 // Held with a key, these make it a shortcut rather than typing, like a compositor binding, which

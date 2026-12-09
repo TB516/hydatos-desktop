@@ -25,6 +25,7 @@ import {
   searchApps,
 } from "../../state/launcher.ts";
 import { OverlayWindow } from "../components/overlay-window.tsx";
+import { SLIDE_MS } from "../motion.ts";
 import { theme } from "../theme.ts";
 import { accentHex, AppRow } from "./app-row.tsx";
 
@@ -34,8 +35,6 @@ const LIST_MAX_HEIGHT = 420;
 // search entry stays put as the results change. On a short screen, the list shrinks to fit.
 const SCREEN_ROWS = 5;
 const SCREEN_GAP = 24;
-// Matches Quick Settings' drawers, which roll open and shut the same way.
-const ROLL_MS = 220;
 
 const card = css`
   border-radius: ${theme.radiusPanel};
@@ -115,7 +114,7 @@ function LauncherSurface(props: { opening: number; visible: boolean; onHidden: (
       onHidden={props.onHidden}
       onClose={() => close()}
       closeOnFocusLoss
-      transitionDuration={props.visible ? ROLL_MS : 0}
+      transitionDuration={props.visible ? SLIDE_MS : 0}
     >
       <LauncherCard
         key={props.opening}
@@ -204,7 +203,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
       scroll,
       from,
       to,
-      ROLL_MS,
+      SLIDE_MS,
       Adw.CallbackAnimationTarget.new((value) => pin(value)),
     );
     animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
@@ -301,7 +300,7 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
             }
           }}
           transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
-          transitionDuration={ROLL_MS}
+          transitionDuration={SLIDE_MS}
           overflow={Gtk.Overflow.HIDDEN}
           hexpand
           halign={Gtk.Align.CENTER}

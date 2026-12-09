@@ -1,14 +1,15 @@
-import { RegistryProvider } from "@effect/atom-react";
+import { RegistryContext, RegistryProvider } from "@effect/atom-react";
 import { NodeServices } from "@effect/platform-node";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import { act, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactNode } from "react";
+import { useContext } from "react";
 import { assert, expect, onTestFinished, test, vi } from "vitest";
 import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { addMonitor, firstMonitor, swaymsg } from "../../../tests/fixtures/sway.ts";
@@ -17,6 +18,7 @@ import { Logind } from "../../services/logind.ts";
 import { SessionLock } from "../../services/session-lock.ts";
 import type { SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
+import { submitLockPassword } from "../../state/lock-screen.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { lockStyles } from "../components/lock-surface.tsx";
 import { LockScreenContent } from "./lock-screen-content.tsx";
@@ -370,4 +372,91 @@ test("cancels an in-flight unlock fade when a new lock event arrives, then unloc
   await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
   await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
   expect(contentOpacity(window)).toBe(0);
+});
+
+test("cancels a password check still running when a new lock event arrives, then unlocks on retry", async () => {
+  const unlock = vi.fn(() => Effect.void);
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+  const firstCheck = Deferred.makeUnsafe<boolean>();
+  const firstCheckInterrupted = vi.fn<() => void>();
+  // The first check waits on PAM until the test lets it through, and the retry passes at once.
+  const authenticate = vi
+    .fn<Authenticator["Service"]["authenticate"]>(() => Effect.succeed(true))
+    .mockReturnValueOnce(
+      Deferred.await(firstCheck).pipe(Effect.onInterrupt(() => Effect.sync(firstCheckInterrupted))),
+    );
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate,
+    lockEvents: Stream.fromQueue(lockEvents),
+    unlock: Effect.suspend(unlock),
+    monitors: [firstMonitor()],
+  });
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  const entry = await screen.findByPlaceholderText("Password");
+  await userEvent.type(entry, "ok{Enter}");
+  await waitFor(() => expect(entry).toBeDisabled());
+
+  // A lock signal arrives while PAM is still checking (e.g. closing the lid right after Enter).
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+
+  expect(await screen.findByText(shieldHint)).toBeVisible();
+  await waitFor(() => expect(firstCheckInterrupted).toHaveBeenCalledOnce());
+
+  // Even if PAM would now have accepted the old attempt, the session stays locked.
+  Effect.runSync(Deferred.succeed(firstCheck, true));
+  expect(unlock).not.toHaveBeenCalled();
+
+  // A fresh attempt starts with an empty, enabled prompt and releases the lock.
+  await userEvent.click(screen.getByText(shieldHint));
+  const retryEntry = await screen.findByPlaceholderText("Password");
+  expect(retryEntry).toHaveValue("");
+  expect(retryEntry).toBeEnabled();
+  await userEvent.type(retryEntry, "ok{Enter}");
+
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
+  expect(authenticate).toHaveBeenCalledTimes(2);
+});
+
+test("ignores a repeat submit while PAM is still checking, rather than restarting the check", async () => {
+  const unlock = vi.fn(() => Effect.void);
+  const check = Deferred.makeUnsafe<boolean>();
+  const checkInterrupted = vi.fn<() => void>();
+  const authenticate = vi.fn<Authenticator["Service"]["authenticate"]>(() =>
+    Deferred.await(check).pipe(Effect.onInterrupt(() => Effect.sync(checkInterrupted))),
+  );
+  // The entry is insensitive while PAM checks, so the repeat goes through the registry, as a
+  // second monitor's prompt or a stray Enter could.
+  let submit: (password: string) => void = () => {};
+  function SubmitHandle() {
+    const registry = useContext(RegistryContext);
+    submit = (password) => registry.set(submitLockPassword, password);
+    return null;
+  }
+
+  await renderLockScreen(
+    <>
+      <LockScreen />
+      <SubmitHandle />
+    </>,
+    { authenticate, unlock: Effect.suspend(unlock), monitors: [firstMonitor()] },
+  );
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  const entry = await screen.findByPlaceholderText("Password");
+  await userEvent.type(entry, "ok{Enter}");
+  await waitFor(() => expect(entry).toBeDisabled());
+
+  await act(() => submit("ok"));
+
+  expect(authenticate).toHaveBeenCalledOnce();
+  expect(checkInterrupted).not.toHaveBeenCalled();
+
+  Effect.runSync(Deferred.succeed(check, true));
+
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
+  expect(authenticate).toHaveBeenCalledOnce();
 });

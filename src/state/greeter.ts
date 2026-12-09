@@ -142,11 +142,11 @@ export const greeterError = Atom.make<string | null>(null);
 export const greeterNotice = Atom.make<string | null>(null);
 
 /** True while waiting on greetd. */
-export const greeterPending = Atom.make(false);
-
-// Bumped on every new login step or cancel, so an interrupted run's finalizer never clears a
-// newer run's `greeterPending`.
-const greeterPendingRun = Atom.make(0).pipe(Atom.keepAlive);
+export const greeterPending = Atom.make(
+  (get) =>
+    AsyncResult.isWaiting(get(beginLoginRun)) ||
+    AsyncResult.isWaiting(get(submitGreeterResponseRun)),
+);
 
 // True once greetd has accepted `start_session`, so Escape or Switch user can't cancel while the
 // last session is being saved right before exit.
@@ -283,13 +283,11 @@ const followLogin = Effect.fnUntraced(function* (
   }
 });
 
-/** Runs one step of a login, which `whileIdle` marked busy, ending up idle if greetd fails. */
+/** Runs one step of a login, ending up idle if greetd fails. */
 function withGreetd<E, R>(
   get: Atom.FnContext,
   effect: Effect.Effect<void, E, R>,
 ): Effect.Effect<void, never, R> {
-  const runId = get(greeterPendingRun);
-
   return effect.pipe(
     Effect.catch((error) =>
       Effect.gen(function* () {
@@ -298,22 +296,14 @@ function withGreetd<E, R>(
         get.set(greeterStep, idleStep(get));
       }),
     ),
-    // Only clear `greeterPending` if no cancel or newer login took over while this one was
-    // winding down on interrupt.
-    Effect.ensuring(
-      Effect.sync(() => {
-        if (get(greeterPendingRun) === runId) {
-          get.set(greeterPending, false);
-        }
-      }),
-    ),
   );
 }
 
 /**
- * Runs a login step, `run`, only while the greeter isn't waiting on greetd and `canRun` agrees,
- * marking it busy first. Writing to a fn atom interrupts its run in progress, so a second Enter
- * before the screen catches up would otherwise abandon greetd's answer mid-request.
+ * Runs a login step, `run`, only while the greeter isn't waiting on greetd and `canRun` agrees.
+ * Writing to a fn atom interrupts its run in progress, so a second Enter before the screen catches
+ * up would otherwise abandon greetd's answer mid-request. Starting `run` marks it waiting at once,
+ * so `greeterPending` already blocks a repeat in the same tick.
  */
 function whileIdle<Arg, E>(
   run: Atom.AtomResultFn<Arg, void, E>,
@@ -328,8 +318,6 @@ function whileIdle<Arg, E>(
         return;
       }
 
-      ctx.set(greeterPendingRun, get(greeterPendingRun) + 1);
-      ctx.set(greeterPending, true);
       ctx.set(run, arg);
     },
   ).pipe(Atom.keepAlive);
@@ -404,10 +392,9 @@ export const cancelLogin = greeterRuntime
         return;
       }
 
-      get.set(greeterPendingRun, get(greeterPendingRun) + 1);
-      get.set(beginLoginRun, Atom.Interrupt);
-      get.set(submitGreeterResponseRun, Atom.Interrupt);
-      get.set(greeterPending, false);
+      // Resetting interrupts a step still waiting on greetd, so its answer can't land later.
+      get.set(beginLoginRun, Atom.Reset);
+      get.set(submitGreeterResponseRun, Atom.Reset);
       clearPrompt(get);
       get.set(greeterError, null);
       get.set(greeterStep, idleStep(get));

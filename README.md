@@ -188,6 +188,7 @@ You can also write any other GTK CSS rule, for example to change fonts or spacin
 | `.hydatos-tray-menu`             | The menu that opens from a tray icon                                            |
 | `.hydatos-privacy-indicator`     | The orange pill shown while an app uses the microphone, camera or screen        |
 | `.hydatos-privacy-menu`          | The menu that opens from the privacy pill, listing those apps                   |
+| `.hydatos-update-indicator`      | The accent pill shown while a staged system update waits for a restart          |
 | `.hydatos-quick-settings`        | The quick settings panel                                                        |
 | `.hydatos-quick-toggle`          | A quick toggle pill, like Wi-Fi, with `.active` while it's on                   |
 | `.hydatos-battery-capsule`       | The pill of batteries at the top of quick settings                              |

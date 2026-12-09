@@ -33,10 +33,10 @@ The app IDs double as the D-Bus names.
 ## Bar
 
 ```
-[ command menu ]          [ clock ]          [ tray | privacy | quick settings ]
+[ command menu | update ]          [ clock ]          [ tray | privacy | quick settings ]
 ```
 
-- **Left.** A command menu of your own shortcuts, like the custom-command-menu GNOME extension.
+- **Left.** A command menu of your own shortcuts, like the custom-command-menu GNOME extension, then an update pill. The pill is hidden until bootc or OSTree has staged an OS update for the next boot (its finalize unit is active and bootc has finished fetching, both followed from systemd over D-Bus). It's a small accent-tinted icon, and clicking it opens the same Restart confirmation as the power menu.
 - **Center.** A 12-hour clock that follows time zone changes without a restart. Beside it, a crossed-out bell while Do Not Disturb is on, or else a small dot while there are notifications you haven't seen. Clicking it opens a panel with notifications, media controls and Do Not Disturb on the left and the calendar on the right. The calendar always opens on today's month. Clicking its title zooms out from days to months to years, and picking a year or month zooms back in; the arrows and the scroll wheel page through whichever view is showing. Like GNOME's, the date above the calendar turns into a button back to today once you leave today's month.
 - **Right.** The tray, then privacy indicators (camera, microphone, screen sharing), then quick settings. Quick settings holds the battery and connected devices' batteries, the volume, microphone and brightness sliders, network, Tailscale, Bluetooth, power profiles, keyboard backlight, dark style, Keep Awake and the power menu.
 

@@ -15,6 +15,7 @@ export type FakeNode = {
   readonly HostName: string;
   readonly DNSName: string;
   readonly TailscaleIPs: ReadonlyArray<string>;
+  readonly OS?: string;
   readonly Online: boolean;
   readonly ExitNodeOption?: boolean;
   readonly Location?: {
@@ -67,8 +68,9 @@ const mullvad = (code: string, city: string, country: string, priority: number, 
   }) satisfies FakeNode;
 
 export const nas = node("nas", "100.64.0.2", { ExitNodeOption: true });
-export const phone = node("pixel-9", "100.64.0.3");
+export const phone = node("pixel-9", "100.64.0.3", { OS: "android" });
 export const desktop = node("desktop", "100.64.0.4", { Online: false });
+export const iphone = node("iphone", "100.64.0.6", { OS: "iOS" });
 export const raspberryPi = node("raspberrypi", "100.64.0.5", {
   ExitNodeOption: true,
   Online: false,
@@ -95,7 +97,7 @@ export const workProfile: FakeProfile = {
 /** A logged-in laptop on a home tailnet with a few devices and no exit nodes. */
 export const homeTailnet = (): FakeTailnet => ({
   backendState: "Running",
-  self: node("framework", "100.64.0.1"),
+  self: node("framework", "100.64.0.1", { OS: "linux" }),
   peers: [phone, desktop],
   wantRunning: true,
   exitNodeId: "",

@@ -172,12 +172,17 @@ function ConnectedSections(props: { tailscale: TailscaleState }) {
             {tailscale.self !== null && (
               <CopyRow
                 label={tailscale.self.name === "" ? "This device" : tailscale.self.name}
-                iconName="computer-symbolic"
+                iconName={deviceIconName(tailscale.self.os)}
                 address={tailscale.self.ipv4}
               />
             )}
             {devices.map((peer) => (
-              <CopyRow key={peer.id} label={peer.name} address={peer.ipv4} />
+              <CopyRow
+                key={peer.id}
+                label={peer.name}
+                iconName={deviceIconName(peer.os)}
+                address={peer.ipv4}
+              />
             ))}
           </ScrollingList>
         </Section>
@@ -185,6 +190,13 @@ function ConnectedSections(props: { tailscale: TailscaleState }) {
       <ExitNodes tailscale={tailscale} />
     </>
   );
+}
+
+/** A device's icon by its operating system: a phone for iOS and Android, else a computer. */
+function deviceIconName(os: string): string {
+  const name = os.toLowerCase();
+
+  return name === "ios" || name === "android" ? "phone-symbolic" : "computer-symbolic";
 }
 
 /** A row that copies `address` to the clipboard, saying so for a moment in place of it. */

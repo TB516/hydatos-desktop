@@ -37,7 +37,7 @@ import {
 import type { AuthPrompt, GreeterStep, GreeterUser } from "../../state/greeter.ts";
 import { BarDropdown, BarDropdownEdge, menuRow } from "../components/bar-dropdown.tsx";
 import { dialogStyles } from "../components/dialog-window.tsx";
-import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
+import { LockTopBar, lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
 import { UserAvatar } from "../components/user-avatar.tsx";
 import { scrimBg, theme } from "../theme.ts";
 
@@ -194,11 +194,8 @@ function TopBar(props: { step: GreeterStep; onBack: () => void }) {
     step.step === "auth" || (step.step === "username" && !pending && users.length > 0);
 
   return (
-    <GtkCenterBox
-      marginTop={12}
-      marginStart={16}
-      marginEnd={16}
-      startWidget={
+    <LockTopBar
+      start={
         canGoBack ? (
           <GtkButton
             iconName="go-previous-symbolic"
@@ -209,13 +206,13 @@ function TopBar(props: { step: GreeterStep; onBack: () => void }) {
           />
         ) : undefined
       }
-      centerWidget={
+      center={
         <GtkLabel
           label={AsyncResult.isSuccess(time) ? formatDateAndTime(time.value) : ""}
           cssClasses={[lockStyles.topClock]}
         />
       }
-      endWidget={<PowerMenu />}
+      end={<PowerMenu />}
     />
   );
 }

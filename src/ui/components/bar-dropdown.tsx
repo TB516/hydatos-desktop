@@ -115,6 +115,7 @@ export const BarDropdownEdge = createContext<BarEdge>("top");
 export function BarDropdown(props: {
   size: "menu" | "panel";
   name: string;
+  accessibleLabel?: string;
   open?: boolean;
   onClosed?: () => void;
   controllers?: ReactNode;
@@ -133,15 +134,17 @@ export function BarDropdown(props: {
     setHasOpened(true);
   }
 
+  const isPanel = props.size === "panel";
+
   // GTK focuses the first control when a popover shows, which the first open does before its
-  // contents mount, so this focuses it once they have.
+  // contents mount, so this focuses once they have.
   useLayoutEffect(() => {
     const popover = popoverRef.current;
 
-    if (hasOpened && popover !== null && popover.getVisible() && popover.getFocusChild() === null) {
-      popover.childFocus(Gtk.DirectionType.TAB_FORWARD);
+    if (hasOpened && popover !== null && popover.getVisible()) {
+      focusOnOpen(popover, isPanel);
     }
-  }, [hasOpened]);
+  }, [hasOpened, isPanel]);
 
   // Paired, so the bar's count stays right however the dropdown goes away.
   useLayoutEffect(() => {
@@ -161,7 +164,12 @@ export function BarDropdown(props: {
       visible={props.open}
       onClosed={props.onClosed}
       controllers={props.controllers}
-      onShow={() => setHasOpened(true)}
+      accessibleLabel={props.accessibleLabel}
+      focusable={isPanel}
+      onShow={(popover) => {
+        setHasOpened(true);
+        focusOnOpen(popover, isPanel);
+      }}
       onMap={() => setIsMapped(true)}
       onUnmap={() => setIsMapped(false)}
       cssClasses={cx(
@@ -177,4 +185,17 @@ export function BarDropdown(props: {
       {hasOpened ? props.children : null}
     </GtkPopover>
   );
+}
+
+/**
+ * Focuses a dropdown that has just opened. A menu focuses its first row, as GTK does. A panel holds
+ * the keyboard focus itself instead, so Escape still closes it and Tab steps into it, but no
+ * control shows a focus ring or takes Space or Enter, like the × on the newest notification.
+ */
+function focusOnOpen(popover: Gtk.Popover, isPanel: boolean) {
+  if (isPanel) {
+    popover.grabFocus();
+  } else if (popover.getFocusChild() === null) {
+    popover.childFocus(Gtk.DirectionType.TAB_FORWARD);
+  }
 }

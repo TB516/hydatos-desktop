@@ -6,14 +6,15 @@ import { requestPowerAction } from "../../../state/power.ts";
 import { systemUpdateReady } from "../../../state/system-update.ts";
 import { ROW_HOVER_TRANSITION } from "../../motion.ts";
 
-// A pill tinted with the accent, as tall as the bar's other buttons and with their 14px icon,
-// lighter while hovered and pressed. It sits right after the command menu's button, so its left
-// margin keeps them apart. The extra class outranks Adwaita's flat button rules.
+// A pill tinted with the accent, with the bar's 14px icon, lighter while hovered and pressed. A
+// little shorter than the bar's other buttons, like the privacy pill, so both read as badges. It
+// sits right after the command menu's button, so its left margin keeps them apart. The extra
+// class outranks Adwaita's flat button rules.
 const pill = css`
   &.hydatos-update-indicator {
     min-width: 0;
-    min-height: 24px;
-    margin: 3px 0 3px 2px;
+    min-height: 22px;
+    margin: 4px 0 4px 2px;
     padding: 0 8px;
     border-radius: 999px;
     background-color: alpha(var(--accent-bg-color), 0.22);

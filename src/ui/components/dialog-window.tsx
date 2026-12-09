@@ -45,10 +45,14 @@ export const dialogStyles = {
       outline-color: alpha(var(--accent-bg-color), 0.35);
     }
   `,
-  /** Every button along the bottom, alongside `suggested-action` or `neutralButton`. */
+  /**
+   * Every button along the bottom, alongside `suggested-action` or `neutralButton`: a full pill,
+   * like the shell's other action buttons.
+   */
   button: css`
     min-height: 38px;
-    border-radius: ${theme.radiusRow};
+    padding: 0 20px;
+    border-radius: 999px;
     font-weight: bold;
   `,
   /** A button with no color of its own, like Cancel. */

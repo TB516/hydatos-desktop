@@ -13,10 +13,11 @@ import { CommandMenu } from "./command-menu/command-menu.tsx";
 import { PrivacyIndicator } from "./privacy/privacy-indicator.tsx";
 import { QuickSettings, quickSettingsButtonClass } from "./quick-settings/quick-settings.tsx";
 import { SystemTray } from "./tray/system-tray.tsx";
+import { UpdateIndicator } from "./update/update-indicator.tsx";
 
 // GNOME's top bar: black, bold, with round buttons that light up on hover and while open. The
-// buttons sit straight in the bar, or in the right side's box, where the tray's buttons sit in a
-// box of their own and show `.open` instead of `:checked`.
+// buttons sit straight in the bar, or in the left or right side's box, where the tray's buttons
+// sit in a box of their own and show `.open` instead of `:checked`.
 const bar = css`
   background-color: ${theme.barBg};
   color: ${theme.barFg};
@@ -194,7 +195,13 @@ export function Bar(props: { monitor: Gdk.Monitor; edge: BarEdge }) {
       <BarDropdownTracker value={trackDropdown}>
         <BarDropdownEdge value={props.edge}>
           <GtkCenterBox
-            startWidget={<CommandMenu />}
+            startWidget={
+              // No gap: the update pill's margin spaces it from the command menu.
+              <GtkBox spacing={0}>
+                <CommandMenu />
+                <UpdateIndicator />
+              </GtkBox>
+            }
             centerWidget={<ClockButton />}
             endWidget={
               // No gap: the buttons' own padding (and the privacy pill's margin) spaces them.

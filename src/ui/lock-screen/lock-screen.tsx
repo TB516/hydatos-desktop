@@ -73,8 +73,10 @@ function LockWindows(props: { monitors: ReadonlyArray<Gdk.Monitor> }) {
     [unlock],
   );
 
-  // Sync unlock state after child effects run, covering animations-off synchronous `done` callbacks,
-  // zero/unplugged monitors, and clearing fade state when a new lock cancels unlock mid-fade.
+  // Runs after the surfaces' own effects, which may already have reported their fade done (with
+  // animations off, `done` fires synchronously). Releases the lock once every monitor has faded,
+  // including when there are none or one was unplugged, and forgets the fade if a new lock
+  // cancels it.
   useEffect(() => {
     isUnlockingRef.current = isUnlocking;
     monitorsRef.current = props.monitors;

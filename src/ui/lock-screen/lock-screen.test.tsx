@@ -4,7 +4,7 @@ import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
 import { act, render, screen, userEvent, waitFor } from "@gtkx/testing";
-import { Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -35,8 +35,10 @@ async function renderLockScreen(
     authenticate: Authenticator["Service"]["authenticate"];
     unlock?: Effect.Effect<void>;
     changes?: SessionLock["Service"]["changes"];
+    lockEvents?: Logind["Service"]["lockEvents"];
     monitors?: ReadonlyArray<Gdk.Monitor>;
     settings?: Layer.Layer<Settings>;
+    areAnimationsEnabled?: boolean;
   },
 ) {
   const authLayer = Layer.succeed(
@@ -56,7 +58,7 @@ async function renderLockScreen(
     Logind,
     Logind.of({
       session: Effect.succeed(null),
-      lockEvents: Stream.empty,
+      lockEvents: options.lockEvents ?? Stream.empty,
       sleepInhibited: Stream.make(false),
       setBrightness: () => Effect.void,
       suspend: Effect.void,
@@ -82,6 +84,7 @@ async function renderLockScreen(
     >
       {children}
     </RegistryProvider>,
+    { areAnimationsEnabled: options.areAnimationsEnabled ?? false },
   );
 }
 
@@ -91,9 +94,11 @@ test("opens on the shield, reveals unlock on click, shows error on wrong passwor
     Effect.succeed(password === "correct-horse"),
   );
 
-  await renderLockScreen(<LockScreenContent />, {
+  // The whole lock screen, since it releases the lock once its surfaces have faded out.
+  await renderLockScreen(<LockScreen />, {
     authenticate,
     unlock: Effect.suspend(unlock),
+    monitors: [firstMonitor()],
   });
 
   const hint = await screen.findByText(shieldHint);
@@ -110,7 +115,8 @@ test("opens on the shield, reveals unlock on click, shows error on wrong passwor
   await userEvent.type(entry, "correct-horse{Enter}");
 
   expect(authenticate).toHaveBeenCalledTimes(2);
-  expect(unlock).toHaveBeenCalledOnce();
+  // With animations off, the lock is released without waiting on a fade-out.
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
 });
 
 test("gives the password entry the keyboard back after a wrong password", async () => {
@@ -177,6 +183,47 @@ function lockWindows(): Array<Gtk.Window> {
 
   return windows;
 }
+
+/** The opacity of the contents of `window`, which fade in and out rather than the window. */
+function contentOpacity(window: Gtk.Window): number {
+  return window.getChild()?.getOpacity() ?? Number.NaN;
+}
+
+test("fades each monitor in when locking, and out before releasing the lock with animations on", async () => {
+  const unlock = vi.fn(() => Effect.void);
+  const monitors = [firstMonitor(), await addMonitor()];
+  const state = Effect.runSync(
+    SubscriptionRef.make<SessionLockState>({ locked: false, monitors: [] }),
+  );
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    changes: SubscriptionRef.changes(state),
+    unlock: Effect.suspend(unlock),
+    areAnimationsEnabled: true,
+  });
+
+  // Locks once the test harness has settled, so the fade-in is still running when checked.
+  await act(() => {
+    Effect.runSync(SubscriptionRef.set(state, { locked: true, monitors }));
+  });
+
+  await waitFor(() => expect(lockWindows()).toHaveLength(monitors.length));
+  const windows = lockWindows();
+  // Clear from the first frame, never flashing at full strength.
+  expect(windows.every((window) => contentOpacity(window) < 1)).toBe(true);
+  await waitFor(() => expect(windows.map(contentOpacity)).toEqual([1, 1]));
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  const entry = await screen.findByPlaceholderText("Password");
+  await userEvent.type(entry, "ok{Enter}");
+
+  // Still locked while fading out, with the prompt left in place, dimmed.
+  expect(entry).toBeDisabled();
+  expect(unlock).not.toHaveBeenCalled();
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
+  expect(windows.map(contentOpacity)).toEqual([0, 0]);
+});
 
 /** Gives the keyboard to `window`, as the compositor does when the user moves to its monitor. */
 async function focusWindow(window: Gtk.Window, title: string) {
@@ -286,4 +333,41 @@ test("returns to the shield when locked again directly after unlocking, as idle 
 
   expect(await screen.findByText(shieldHint)).toBeVisible();
   expect(screen.queryByPlaceholderText("Password")).toBeNull();
+});
+
+test("cancels an in-flight unlock fade when a new lock event arrives, then unlocks on retry", async () => {
+  const unlock = vi.fn(() => Effect.void);
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    lockEvents: Stream.fromQueue(lockEvents),
+    unlock: Effect.suspend(unlock),
+    monitors: [firstMonitor()],
+    areAnimationsEnabled: true,
+  });
+
+  const [window] = lockWindows();
+  assert(window);
+  await waitFor(() => expect(contentOpacity(window)).toBe(1));
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+
+  // A lock signal arrives mid-fade (e.g. closing the lid right after pressing Enter).
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+
+  // Back on the shield at full strength, and the cancelled fade never unlocks the session.
+  expect(await screen.findByText(shieldHint)).toBeVisible();
+  await waitFor(() => expect(contentOpacity(window)).toBe(1));
+  await Effect.runPromise(Effect.sleep("250 millis"));
+  expect(unlock).not.toHaveBeenCalled();
+
+  // A second right password fades out and releases the lock cleanly.
+  await userEvent.click(screen.getByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
+  expect(contentOpacity(window)).toBe(0);
 });

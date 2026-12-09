@@ -25,9 +25,16 @@ export const lockScreenMode = Atom.make<"shield" | "unlock">("shield");
 /** The password typed so far, shared by every monitor's unlock prompt. */
 export const lockPassword = Atom.make("");
 
+/**
+ * True once the password checks out, while the lock surfaces fade out. The session stays locked
+ * until `finishUnlock` runs, once every monitor has faded.
+ */
+export const lockUnlocking = Atom.make(false);
+
 function resetLockPrompt(get: Atom.FnContext) {
   get.set(lockAuthError, null);
   get.set(lockAuthPending, false);
+  get.set(lockUnlocking, false);
   get.set(lockScreenMode, "shield");
   get.set(lockPassword, "");
 }
@@ -58,7 +65,7 @@ export const lockSession = shellRuntime.fn(
       return yield* Effect.logInfo("Not locking, as the lock screen is off in the settings");
     }
 
-    if (!isLocked(get(sessionLockState))) {
+    if (!isLocked(get(sessionLockState)) || get(lockUnlocking)) {
       resetLockPrompt(get);
     }
 
@@ -76,7 +83,7 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
     yield* logind.lockEvents.pipe(
       Stream.runForEach((event) => {
         if (event === "lock") {
-          if (!isLocked(get.once(sessionLockState))) {
+          if (!isLocked(get.once(sessionLockState)) || get.once(lockUnlocking)) {
             resetLockPrompt(get);
           }
 
@@ -103,10 +110,13 @@ export const assignLockWindow = shellRuntime.fn(
   }),
 );
 
-/** Verifies the user's password via PAM and unlocks the session on success. */
+/**
+ * Verifies the user's password via PAM and, on success, sets `lockUnlocking` so the lock surfaces
+ * fade out before `finishUnlock` releases the lock.
+ */
 export const submitLockPassword = shellRuntime.fn(
   Effect.fn("submitLockPassword")(function* (password: string, get: Atom.FnContext) {
-    if (get(lockAuthPending) || password.length === 0) {
+    if (get(lockAuthPending) || get(lockUnlocking) || password.length === 0) {
       return;
     }
 
@@ -114,18 +124,34 @@ export const submitLockPassword = shellRuntime.fn(
     get.set(lockAuthError, null);
 
     const authenticator = yield* Authenticator;
-    const sessionLock = yield* SessionLock;
     const username = GLib.getUserName();
-    const ok = yield* authenticator
-      .authenticate(username, password)
-      .pipe(Effect.ensuring(Effect.sync(() => get.set(lockAuthPending, false))));
+    const ok = yield* authenticator.authenticate(username, password).pipe(
+      // Set before clearing `lockAuthPending`, so the entry stays dimmed through the fade-out.
+      Effect.tap((ok) =>
+        Effect.sync(() => {
+          if (ok) {
+            get.set(lockUnlocking, true);
+          }
+        }),
+      ),
+      Effect.ensuring(Effect.sync(() => get.set(lockAuthPending, false))),
+    );
 
-    if (ok) {
-      yield* sessionLock.unlock;
+    if (!ok) {
+      get.set(lockAuthError, "Sorry, that didn't work. Please try again.");
+    }
+  }),
+);
+
+/** Releases the session lock once the lock surfaces have faded out after a right password. */
+export const finishUnlock = shellRuntime.fn(
+  Effect.fn("finishUnlock")(function* (_: void, get: Atom.FnContext) {
+    if (!get(lockUnlocking)) {
       return;
     }
 
-    get.set(lockAuthError, "Sorry, that didn't work. Please try again.");
+    const sessionLock = yield* SessionLock;
+    yield* sessionLock.unlock;
   }),
 );
 

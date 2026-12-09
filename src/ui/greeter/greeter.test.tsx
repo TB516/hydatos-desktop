@@ -196,6 +196,8 @@ test("hands over to the session once its fade-out finishes when animations are o
   await userEvent.type(entry, "ada-pw{Enter}");
 
   await waitFor(() => expect(greetd.requests.at(-1)?.type).toBe("start_session"));
+  // Still fading out.
+  expect(sessionStarted).not.toHaveBeenCalled();
   await waitFor(() => expect(sessionStarted).toHaveBeenCalledOnce());
 });
 

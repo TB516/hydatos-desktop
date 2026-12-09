@@ -17,6 +17,7 @@ import { trayItems } from "../state/tray.ts";
 import { userStylesheet } from "../state/user-stylesheet.ts";
 import { desktopWallpaper } from "../state/wallpaper.ts";
 import { Bar } from "./bar/bar.tsx";
+import { DesktopReveal } from "./components/desktop-fade-in.tsx";
 import { LauncherWindow } from "./launcher/launcher-window.tsx";
 import { LockScreen } from "./lock-screen/lock-screen.tsx";
 import { WifiPasswordDialog } from "./network/wifi-password-dialog.tsx";
@@ -103,19 +104,22 @@ export function Shell() {
     >
       {/* Wait for the daemon to claim its bus name so startup settings errors reach the user. */}
       {settings !== null && notificationsReady && <SettingsErrorWatcher />}
-      {settings !== null &&
-        wallpaper &&
-        attached.map((monitor, index) => (
-          <WallpaperWindow
-            key={monitor.getConnector() ?? index}
-            monitor={monitor}
-            wallpaper={desktopWallpaper(settings, monitor.getConnector())}
-          />
-        ))}
-      {settings !== null &&
-        bars.map((monitor, index) => (
-          <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge={settings.bar.edge} />
-        ))}
+      {/* The wallpapers and bars that show together, like at startup, fade in together. */}
+      <DesktopReveal>
+        {settings !== null &&
+          wallpaper &&
+          attached.map((monitor, index) => (
+            <WallpaperWindow
+              key={monitor.getConnector() ?? index}
+              monitor={monitor}
+              wallpaper={desktopWallpaper(settings, monitor.getConnector())}
+            />
+          ))}
+        {settings !== null &&
+          bars.map((monitor, index) => (
+            <Bar key={monitor.getConnector() ?? index} monitor={monitor} edge={settings.bar.edge} />
+          ))}
+      </DesktopReveal>
       {notifications && <NotificationBanner monitor={bars[0] ?? null} />}
       {launcherEnabled && <LauncherWindow />}
       <Osd />

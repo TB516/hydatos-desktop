@@ -26,9 +26,9 @@ import { GreeterContent } from "./greeter-content.tsx";
 // register on, which a non-unique app doesn't need.
 const GREETER_APP_ID = "io.github.TB516.HydatosGreeter";
 
-// Quick, so logging in never waits on it, but long enough that the screen settles into the
-// compositor's first black frame rather than cutting to it.
-const FADE_OUT_MS = 150;
+// Quick, so logging in barely waits on it, but eased at both ends, so the screen visibly dissolves
+// into the compositor's first black frame rather than cutting to it.
+const FADE_OUT_MS = 200;
 
 const veil = css`
   background-color: ${theme.transitionBg};
@@ -204,7 +204,7 @@ function GreeterWindow(props: {
 /**
  * Covers the surface in `--hydatos-transition-bg`, fading in from clear, and takes the clicks
  * meanwhile. `onFaded` runs once it's opaque. Adwaita finishes straight away when the system turns
- * animations off.
+ * animations off, and then so does this.
  */
 function FadeOut(props: { onFaded: () => void }) {
   const boxRef = useRef<Gtk.Box | null>(null);
@@ -232,7 +232,9 @@ function FadeOut(props: { onFaded: () => void }) {
       FADE_OUT_MS,
       Adw.PropertyAnimationTarget.new(box, "opacity"),
     );
-    animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
+    animation.setEasing(Adw.Easing.EASE_IN_OUT_CUBIC);
+    // `done` comes before GTK draws the last frame, but eased in and out over this short a fade,
+    // the frame before it is already all but opaque.
     animation.connect("done", onFaded);
     animation.play();
 

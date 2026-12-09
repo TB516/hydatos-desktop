@@ -40,11 +40,11 @@ function renderSurface(wallpaper: Wallpaper | null) {
   return render(<Surface wallpaper={wallpaper} />);
 }
 
-function Surface(props: { wallpaper: Wallpaper | null }) {
+function Surface(props: { wallpaper: Wallpaper | null; instant?: boolean }) {
   return (
     <RegistryProvider>
       <GtkBox name="surface" widthRequest={40} heightRequest={30}>
-        <WallpaperSurface wallpaper={props.wallpaper} />
+        <WallpaperSurface wallpaper={props.wallpaper} instant={props.instant === true} />
       </GtkBox>
     </RegistryProvider>
   );
@@ -135,6 +135,43 @@ test("crossfades to a new wallpaper and drops the old layer when animations are 
   await waitFor(async () => expect(await shownColor()).toEqual([0xff, 0, 0, 0xff]));
 
   await rerender(<Surface wallpaper={{ kind: "image", path: second, fit: "cover" }} />);
+  await waitFor(
+    async () => {
+      expect(screen.getAllByRole(Gtk.AccessibleRole.IMG)).toHaveLength(1);
+      expect(await shownColor()).toEqual([0, 0, 0xff, 0xff]);
+    },
+    { timeout: 3000 },
+  );
+});
+
+test("shows the first image straight away while instant, and crossfades to the next once not", async () => {
+  const folder = tempFolder();
+  const first = join(folder, "first.png");
+  const firstImage = join(folder, "first-image.png");
+  const second = join(folder, "second.png");
+  writePng(firstImage, 2, 2, [0xff, 0, 0, 0xff]);
+  writePng(second, 2, 2, [0, 0, 0xff, 0xff]);
+  // Held open until the surface is on screen, since an unmapped stack never crossfades anyway.
+  execFileSync("mkfifo", [first]);
+
+  const { rerender } = await render(
+    <Surface wallpaper={{ kind: "image", path: first, fit: "cover" }} instant />,
+    { areAnimationsEnabled: true },
+  );
+  const writer = await open(first, "w");
+  onTestFinished(() => writer.close().catch(() => undefined));
+  expect(await shownColor()).toEqual(backdrop);
+  await writer.write(readFileSync(firstImage));
+  await writer.close();
+
+  // A crossfade would still mostly show the backdrop here.
+  await screen.findByRole(Gtk.AccessibleRole.IMG);
+  expect(await shownColor()).toEqual([0xff, 0, 0, 0xff]);
+
+  await rerender(<Surface wallpaper={{ kind: "image", path: second, fit: "cover" }} />);
+
+  // The old image stays while the new one fades in over it.
+  await waitFor(() => expect(screen.getAllByRole(Gtk.AccessibleRole.IMG)).toHaveLength(2));
   await waitFor(
     async () => {
       expect(screen.getAllByRole(Gtk.AccessibleRole.IMG)).toHaveLength(1);

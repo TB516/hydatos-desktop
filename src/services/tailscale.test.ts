@@ -9,6 +9,7 @@ import {
   homeTailnet,
   mullvadDallas,
   nas,
+  phone,
   workProfile,
 } from "../../tests/fixtures/tailscale.ts";
 import type { FakeTailnet } from "../../tests/fixtures/tailscale.ts";
@@ -52,7 +53,7 @@ it.live("reads status, prefs and profiles from the LocalAPI", () =>
     expect(state).toMatchObject({
       backendState: "Running",
       running: true,
-      self: { name: "framework", ipv4: "100.64.0.1" },
+      self: { name: "framework", ipv4: "100.64.0.1", os: "linux" },
       tailnetName: "Home Tailnet",
       exitNodeId: null,
       allowLanAccess: false,
@@ -67,10 +68,13 @@ it.live("reads status, prefs and profiles from the LocalAPI", () =>
       id: nas.ID,
       name: "nas",
       ipv4: "100.64.0.2",
+      // tailscaled leaves `OS` out for some nodes.
+      os: "",
       online: true,
       exitNodeOption: true,
       location: null,
     });
+    expect(state.peers.find((peer) => peer.id === phone.ID)?.os).toBe("android");
     expect(state.peers.find((peer) => peer.id === mullvadDallas.ID)?.location).toEqual({
       country: "USA",
       countryCode: "US",

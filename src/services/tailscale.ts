@@ -42,6 +42,8 @@ export type TailscalePeer = {
   readonly name: string;
   /** Its Tailscale IPv4 address, or null without one. */
   readonly ipv4: string | null;
+  /** Its operating system as tailscaled reports it, like `linux`, `iOS` or `android`, or `""`. */
+  readonly os: string;
   readonly online: boolean;
   /** Whether it offers itself as an exit node. */
   readonly exitNodeOption: boolean;
@@ -73,7 +75,12 @@ export type TailscaleState = {
   /** Whether Tailscale is meant to be up (`WantRunning`), which the toggle turns on and off. */
   readonly running: boolean;
   /** This machine on the tailnet, or null while unavailable. */
-  readonly self: { readonly name: string; readonly ipv4: string | null } | null;
+  readonly self: {
+    readonly name: string;
+    readonly ipv4: string | null;
+    /** Its operating system, like {@link TailscalePeer.os}. */
+    readonly os: string;
+  } | null;
   /** The current tailnet's display name, or null when it has none. */
   readonly tailnetName: string | null;
   /** The ID of the exit node in use, or null for none. */
@@ -146,6 +153,7 @@ const PeerStatus = Schema.Struct({
   HostName: Schema.String,
   DNSName: Schema.String,
   TailscaleIPs: Schema.optional(Schema.NullOr(Schema.Array(Schema.String))),
+  OS: Schema.optional(Schema.NullOr(Schema.String)),
   Online: Schema.Boolean,
   ExitNodeOption: Schema.optional(Schema.Boolean),
   Location: Schema.optional(
@@ -484,7 +492,10 @@ function tailscaleState(input: {
     available: true,
     backendState: status.BackendState,
     running: prefs.WantRunning,
-    self: self === null || self === undefined ? null : { name: peerName(self), ipv4: ipv4(self) },
+    self:
+      self === null || self === undefined
+        ? null
+        : { name: peerName(self), ipv4: ipv4(self), os: self.OS ?? "" },
     tailnetName: emptyToNull(current.NetworkProfile?.DisplayName),
     exitNodeId: exitNodeId === "" ? null : exitNodeId,
     allowLanAccess: prefs.ExitNodeAllowLANAccess ?? false,
@@ -493,6 +504,7 @@ function tailscaleState(input: {
         id: peer.ID,
         name: peerName(peer),
         ipv4: ipv4(peer),
+        os: peer.OS ?? "",
         online: peer.Online,
         exitNodeOption: peer.ExitNodeOption ?? false,
         location:

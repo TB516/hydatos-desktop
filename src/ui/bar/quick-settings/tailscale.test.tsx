@@ -13,11 +13,14 @@ import {
   tilePill,
 } from "../../../../tests/fixtures/quick-settings.tsx";
 import {
+  desktop as desktopPeer,
   fakeTailscaled,
   fullTailnet,
   homeTailnet,
+  iphone,
   mullvadDallas,
   nas,
+  phone,
   workProfile,
 } from "../../../../tests/fixtures/tailscale.ts";
 import type { FakeTailnet } from "../../../../tests/fixtures/tailscale.ts";
@@ -134,6 +137,37 @@ test("copies an address to the clipboard and says so for a moment", async () => 
   expect(screen.getAllByText("Copied")).toHaveLength(1);
   await waitFor(() => expect(screen.getByText("100.64.0.3")).toBeVisible(), { timeout: 3000 });
 });
+
+test("shows each device with a phone or computer icon by its OS", async () => {
+  await renderWithTailscale({
+    ...homeTailnet(),
+    peers: [phone, iphone, { ...desktopPeer, Online: true }],
+  });
+  await openDrawer();
+
+  const icons = await Promise.all(
+    ["framework", "pixel-9", "iphone", "desktop"].map(async (name) => [
+      name,
+      await deviceIcon(name),
+    ]),
+  );
+
+  // Linux, Android, iOS, and a device without an OS.
+  expect(Object.fromEntries(icons)).toEqual({
+    framework: "computer-symbolic",
+    "pixel-9": "phone-symbolic",
+    iphone: "phone-symbolic",
+    desktop: "computer-symbolic",
+  });
+});
+
+/** The icon name on the device row named `name`. */
+async function deviceIcon(name: string): Promise<string | null | undefined> {
+  const row = await button(name);
+  const image = row.getFirstChild()?.getFirstChild();
+
+  return image instanceof Gtk.Image ? image.getIconName() : undefined;
+}
 
 test("picks an exit node, Mullvad's by country, and allows LAN access through it", async () => {
   const daemon = await renderWithTailscale(fullTailnet());

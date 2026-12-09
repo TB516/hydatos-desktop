@@ -19,16 +19,13 @@ import { lockWallpaper } from "../../state/wallpaper.ts";
 import type { Wallpaper } from "../../state/wallpaper.ts";
 import { monitorActivationControllers, useActiveMonitor } from "../components/active-monitor.tsx";
 import { LockSurface, lockStyles } from "../components/lock-surface.tsx";
+import { LOCK_FADE_MS } from "../motion.ts";
 import { theme } from "../theme.ts";
 import { GreeterContent } from "./greeter-content.tsx";
 
 // Its own ID, so it never stands in for a running shell. A greeter has no session bus to
 // register on, which a non-unique app doesn't need.
 const GREETER_APP_ID = "io.github.TB516.HydatosGreeter";
-
-// Quick, so logging in barely waits on it, but eased at both ends, so the screen visibly dissolves
-// into the compositor's first black frame rather than cutting to it.
-const FADE_OUT_MS = 200;
 
 const veil = css`
   background-color: ${theme.transitionBg};
@@ -229,9 +226,11 @@ function FadeOut(props: { onFaded: () => void }) {
       box,
       0,
       1,
-      FADE_OUT_MS,
+      LOCK_FADE_MS,
       Adw.PropertyAnimationTarget.new(box, "opacity"),
     );
+    // Eased at both ends, so the screen visibly dissolves into the compositor's first black frame
+    // rather than cutting to it.
     animation.setEasing(Adw.Easing.EASE_IN_OUT_CUBIC);
     // `done` comes before GTK draws the last frame, but eased in and out over this short a fade,
     // the frame before it is already all but opaque.

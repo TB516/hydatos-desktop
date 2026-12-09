@@ -24,6 +24,7 @@ import {
 } from "../../../state/tailscale.ts";
 import type { TailscalePeer, TailscaleState } from "../../../state/tailscale.ts";
 import { FittedLabel } from "../../components/fitted-label.tsx";
+import { SLIDE_MS } from "../../motion.ts";
 import { theme } from "../../theme.ts";
 import { DrawerMessage, DrawerRow } from "./drawer.tsx";
 import type { QuickToggleTile } from "./quick-toggle.tsx";
@@ -279,6 +280,7 @@ function ExitNodes(props: { tailscale: TailscaleState }) {
           <GtkRevealer
             revealChild={mullvadOpen}
             transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
+            transitionDuration={SLIDE_MS}
           >
             <GtkBox marginStart={12}>
               <ScrollingList rows={countries.length}>

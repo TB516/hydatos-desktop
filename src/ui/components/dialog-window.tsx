@@ -1,13 +1,12 @@
 import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox } from "@gtkx/jsx/gtk";
-import { useCallback, useState } from "react";
 import type { ReactNode } from "react";
-import { theme } from "../theme.ts";
+import { scrimBg, surfaceFill, theme } from "../theme.ts";
 import { OverlayWindow } from "./overlay-window.tsx";
 
 const backdrop = css`
-  background-color: rgba(0, 0, 0, 0.45);
+  background-color: ${scrimBg};
 `;
 
 const card = css`
@@ -54,7 +53,7 @@ export const dialogStyles = {
   `,
   /** A button with no color of its own, like Cancel. */
   neutralButton: css`
-    background-color: alpha(${theme.cardFg}, 0.1);
+    background-color: ${surfaceFill.idle};
     color: ${theme.cardFg};
 
     &:hover {
@@ -62,21 +61,6 @@ export const dialogStyles = {
     }
   `,
 };
-
-/**
- * Keeps showing the last non-null `value` while a dialog fades out after it goes back to null.
- * Render nothing while `shown` is null, and pass `visible` and `onHidden` to the `DialogWindow`.
- */
-export function useLastShown<T>(value: T | null) {
-  const [shown, setShown] = useState(value);
-  const onHidden = useCallback(() => setShown(null), []);
-
-  if (value !== null && value !== shown) {
-    setShown(value);
-  }
-
-  return { shown, visible: value !== null, onHidden };
-}
 
 /**
  * A GNOME-style dialog: a card centered over every window, with the screen dimmed behind it, that

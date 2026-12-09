@@ -3,6 +3,7 @@ import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkImage, GtkLabel, GtkRevealer } from "@gtkx/jsx/gtk";
 import type { ReactNode } from "react";
 import { FittedLabel } from "../../components/fitted-label.tsx";
+import { ROW_HOVER_TRANSITION, SLIDE_MS } from "../../motion.ts";
 import { theme } from "../../theme.ts";
 
 // GNOME's raised, borderless menu card that opens inside Quick Settings, below the row that owns it.
@@ -15,7 +16,7 @@ const card = css`
   border-radius: ${theme.radiusDrawer};
   background-color: alpha(${theme.cardFg}, 0.08);
   transition:
-    margin-top 220ms ease-out,
+    margin-top ${SLIDE_MS}ms ease-out,
     background-color 180ms ease-out;
 `;
 
@@ -23,7 +24,7 @@ const closedCard = css`
   margin-top: 0;
   background-color: transparent;
   transition:
-    margin-top 220ms ease-out,
+    margin-top ${SLIDE_MS}ms ease-out,
     background-color 150ms ease-in;
 `;
 
@@ -67,9 +68,7 @@ export const drawerItem = css`
 `;
 
 const row = css`
-  transition:
-    background-color 150ms,
-    color 150ms;
+  transition: ${ROW_HOVER_TRANSITION};
 
   &:hover,
   &:focus-visible {
@@ -168,7 +167,7 @@ export function Drawer(props: {
       revealChild={props.open}
       canTarget={props.open}
       transitionType={Gtk.RevealerTransitionType.SLIDE_DOWN}
-      transitionDuration={220}
+      transitionDuration={SLIDE_MS}
       overflow={Gtk.Overflow.HIDDEN}
       cssClasses={cx("hydatos-quick-settings-drawer", card, props.open ? inUse : closedCard)}
     >

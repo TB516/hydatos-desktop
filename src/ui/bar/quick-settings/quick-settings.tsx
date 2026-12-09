@@ -24,7 +24,7 @@ import { moduleEnabled } from "../../../state/settings.ts";
 import { requestPowerAction, runPowerAction } from "../../../state/power.ts";
 import type { ConfirmablePowerAction } from "../../../state/power.ts";
 import { BarDropdown } from "../../components/bar-dropdown.tsx";
-import { theme } from "../../theme.ts";
+import { surfaceFill, theme } from "../../theme.ts";
 import { BatteryCapsule, BatteryRows, batteryDevices } from "./batteries.tsx";
 import { useBluetoothToggle } from "./bluetooth.tsx";
 import { useDarkStyleToggle } from "./dark-style.tsx";
@@ -48,7 +48,7 @@ const panel = css`
 const pillShape = css`
   min-height: 36px;
   border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.1);
+  background-color: ${surfaceFill.idle};
   transition:
     background-color 150ms,
     color 150ms;
@@ -65,7 +65,7 @@ const circleButton = css`
 
 // GNOME tints the Power button while its menu is open, without the accent color.
 const openButton = css`
-  background-color: alpha(${theme.cardFg}, 0.2);
+  background-color: ${surfaceFill.active};
 `;
 
 const separator = css`

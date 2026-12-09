@@ -4,6 +4,7 @@ import { GtkPopover } from "@gtkx/jsx/gtk";
 import { createContext, useContext, useLayoutEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import type { BarEdge } from "../../state/settings.ts";
+import { GLIDE_CURVE, GLIDE_MS, ROW_HOVER_TRANSITION } from "../motion.ts";
 import { theme } from "../theme.ts";
 
 // A GNOME menu card. Starts invisible while closed so the first frame after map never flashes.
@@ -32,14 +33,13 @@ const card = css`
   }
 `;
 
-// Smooth 160ms glide out from the bar edge (fast start so clicks feel instant, soft settle at the
-// end), without scale blur on text. Removing the class on unmap resets it for the next open.
 /** A clickable row in a bar menu, like a tray menu item or a command. */
 export const menuRow = css`
   min-height: 0;
   padding: 9px 12px;
   border-radius: ${theme.radiusRow};
   font-weight: normal;
+  transition: ${ROW_HOVER_TRANSITION};
 
   &:hover,
   &:focus-visible {
@@ -47,10 +47,12 @@ export const menuRow = css`
   }
 `;
 
+// A smooth glide out from the bar edge (fast start so clicks feel instant, soft settle at the
+// end), without scale blur on text. Removing the class on unmap resets it for the next open.
 const mappedCard = css`
   & > contents {
     opacity: 1;
-    animation: hydatos-dropdown-in 160ms cubic-bezier(0.16, 1, 0.3, 1) both;
+    animation: hydatos-dropdown-in ${GLIDE_MS}ms ${GLIDE_CURVE} both;
   }
 `;
 

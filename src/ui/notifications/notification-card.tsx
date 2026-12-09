@@ -6,7 +6,7 @@ import { GtkBox, GtkButton, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
 import { dismissNotification, invokeNotificationAction } from "../../state/notifications.ts";
 import type { ShellNotification } from "../../state/notifications.ts";
 import { FittedLabel } from "../components/fitted-label.tsx";
-import { theme } from "../theme.ts";
+import { surfaceFill, theme } from "../theme.ts";
 import { ExpiryBar } from "./expiry-bar.tsx";
 import { NotificationPicture } from "./notification-picture.tsx";
 
@@ -65,10 +65,10 @@ const summaryLabel = css`
 const actionPill = css`
   min-height: 32px;
   border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.1);
+  background-color: ${surfaceFill.idle};
 
   &:hover {
-    background-color: alpha(${theme.cardFg}, 0.2);
+    background-color: ${surfaceFill.hover};
   }
 `;
 

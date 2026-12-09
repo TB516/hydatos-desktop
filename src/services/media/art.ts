@@ -19,6 +19,8 @@ class ArtUnavailable extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("ArtUnavailable", {
   message: Schema.String,
+  /** The error a read or decode threw, if one did. */
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 function decode(source: Exclude<ArtSource, { readonly kind: "remote" }>) {
@@ -31,8 +33,11 @@ function decode(source: Exclude<ArtSource, { readonly kind: "remote" }>) {
       source.kind === "file"
         ? Gdk.Texture.newFromFilename(source.path)
         : Gdk.Texture.newFromBytes(new GLib.Bytes(source.bytes)),
-    catch: (error) =>
-      new ArtUnavailable({ message: error instanceof Error ? error.message : String(error) }),
+    catch: (cause) =>
+      new ArtUnavailable({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
   });
 }
 

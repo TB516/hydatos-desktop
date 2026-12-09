@@ -11,7 +11,8 @@ import {
   submitPolkitAuth,
 } from "../../state/polkit.ts";
 import type { PolkitPrompt } from "../../state/polkit.ts";
-import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
+import { DialogWindow, dialogStyles } from "../components/dialog-window.tsx";
+import { useLastShown } from "../components/fade-revealer.tsx";
 import { UserAvatar, userDisplayName } from "../components/user-avatar.tsx";
 import { theme } from "../theme.ts";
 

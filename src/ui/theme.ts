@@ -62,3 +62,24 @@ export const theme = {
   /** The launcher and dialogs. */
   shadowDialog: "var(--hydatos-shadow-dialog)",
 } as const;
+
+// Internal tokens built on the theme, which user stylesheets don't set directly.
+
+/**
+ * The fill of a tinted control on a card or the lock screen's scrim, like a pill button, when
+ * idle, under the pointer or keyboard focus, and pressed or open.
+ */
+export const surfaceFill = {
+  idle: `alpha(${theme.cardFg}, 0.1)`,
+  hover: `alpha(${theme.cardFg}, 0.17)`,
+  active: `alpha(${theme.cardFg}, 0.22)`,
+} as const;
+
+/** What dims the screen behind a dialog. */
+export const scrimBg = "rgba(0, 0, 0, 0.45)";
+
+/**
+ * The shadow behind text drawn straight on the wallpaper, like the lock screen's clock. Always
+ * dark, whatever the bar's colors, so light text stays readable on a bright wallpaper.
+ */
+export const textShadowColor = "#000000";

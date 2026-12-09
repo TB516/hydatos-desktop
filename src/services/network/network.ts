@@ -1,7 +1,7 @@
 import * as GLib from "@gtkx/gi/glib";
 import * as GObject from "@gtkx/gi/gobject";
 import * as NM from "@gtkx/gi/nm";
-import { Cause, Context, Effect, Layer, Schedule, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Layer, Queue, Schedule, Schema, Stream } from "effect";
 import {
   accessPointSecurity,
   isVpn,
@@ -73,6 +73,8 @@ export class WifiPasswordRejected extends Schema.TaggedError<
 // Long enough for NetworkManager to associate, authenticate and get an address over DHCP, which
 // it gives up on after 45 seconds by default.
 const JOIN_TIMEOUT = "90 seconds";
+/** How long a connection that went away waits for the device to say why it failed. */
+const DEVICE_REASON_WAIT = "1 second";
 
 /**
  * Wired and Wi-Fi networking from NetworkManager, through libnm. Without NetworkManager the
@@ -381,6 +383,9 @@ function passwordKeyMgmt(accessPoint: NM.AccessPoint): "wpa-psk" | "sae" {
   return (security & NM._80211ApSecurityFlags.KEY_MGMT_PSK) !== 0 ? "wpa-psk" : "sae";
 }
 
+/** What a new connection did, as far as `awaitActivation` cares. */
+type ActivationEvent = "activated" | "rejected" | "failed" | "gone";
+
 /**
  * Waits for a new connection to finish connecting. A connection that gives up fails with
  * `WifiPasswordRejected` when NetworkManager ran out of secrets to try or the supplicant dropped
@@ -388,73 +393,86 @@ function passwordKeyMgmt(accessPoint: NM.AccessPoint): "wpa-psk" | "sae" {
  * The device says why it failed, while the active connection often only says it went away, and
  * either can report first, so a connection that went away waits a moment for the device's reason.
  */
-function awaitActivation(
+const awaitActivation = Effect.fnUntraced(function* (
   device: NM.DeviceWifi,
   activeConnection: NM.ActiveConnection,
   ssid: string,
-): Effect.Effect<void, NetworkCallFailed | WifiPasswordRejected> {
-  return Effect.callback<void, NetworkCallFailed | WifiPasswordRejected>((resume) => {
-    let handlerIds: { readonly device: bigint; readonly activeConnection: bigint } | null = null;
-    let deviceReasonWait: ReturnType<typeof setTimeout> | undefined;
+) {
+  const events = yield* Queue.unbounded<ActivationEvent>();
+  const onActiveConnectionState = (state: number, reason: number) => {
+    const event = activeConnectionEvent(state, reason);
 
-    // Stops watching, and reports whether it was still watching.
-    const stop = () => {
-      clearTimeout(deviceReasonWait);
+    if (event !== null) {
+      Queue.offerUnsafe(events, event);
+    }
+  };
 
-      if (handlerIds === null) {
-        return false;
-      }
-
-      GObject.signalHandlerDisconnect(device, handlerIds.device);
-      GObject.signalHandlerDisconnect(activeConnection, handlerIds.activeConnection);
-      handlerIds = null;
-      return true;
-    };
-    const finish = (result: Effect.Effect<void, NetworkCallFailed | WifiPasswordRejected>) => {
-      if (stop()) {
-        resume(result);
-      }
-    };
-    const fail = (rejected: boolean) =>
-      finish(
-        Effect.fail(
-          rejected
-            ? new WifiPasswordRejected({ ssid })
-            : new NetworkCallFailed({ message: `Couldn't connect to ${ssid}` }),
-        ),
-      );
-
-    const onActiveConnectionState = (state: number, reason: number) => {
-      if (state === NM.ActiveConnectionState.ACTIVATED) {
-        finish(Effect.void);
-      } else if (state === NM.ActiveConnectionState.DEACTIVATED) {
-        if (
-          reason === NM.ActiveConnectionStateReason.NO_SECRETS ||
-          reason === NM.ActiveConnectionStateReason.LOGIN_FAILED
-        ) {
-          fail(true);
-          return;
-        }
-
-        // Give the device's `FAILED` signal a moment to arrive with a password reason; otherwise
-        // fail as a general connection error.
-        deviceReasonWait ??= setTimeout(() => fail(false), 1000);
-      }
-    };
-
-    handlerIds = {
+  yield* Effect.acquireRelease(
+    Effect.sync(() => ({
       device: device.connect("state-changed", (newState: number, _old: number, reason: number) => {
         if (newState === NM.DeviceState.FAILED) {
-          fail(deviceRejectedPassword(reason));
+          Queue.offerUnsafe(events, deviceRejectedPassword(reason) ? "rejected" : "failed");
         }
       }),
       activeConnection: activeConnection.connect("state-changed", onActiveConnectionState),
-    };
-    // It may have finished before the handlers were connected.
-    onActiveConnectionState(activeConnection.getState(), activeConnection.getStateReason());
+    })),
+    (handlerIds) =>
+      Effect.sync(() => {
+        GObject.signalHandlerDisconnect(device, handlerIds.device);
+        GObject.signalHandlerDisconnect(activeConnection, handlerIds.activeConnection);
+      }),
+  );
+  // It may have finished before the handlers were connected.
+  onActiveConnectionState(activeConnection.getState(), activeConnection.getStateReason());
 
-    return Effect.sync(stop);
+  const nextOutcome = Effect.gen(function* () {
+    let event = yield* Queue.take(events);
+
+    while (event === "gone") {
+      event = yield* Queue.take(events);
+    }
+
+    return event;
   });
+  let event = yield* Queue.take(events);
+
+  if (event === "gone") {
+    // Give the device's `FAILED` signal a moment to arrive with a password reason; otherwise
+    // fail as a general connection error.
+    event = yield* nextOutcome.pipe(
+      Effect.timeoutOrElse({
+        duration: DEVICE_REASON_WAIT,
+        orElse: () => Effect.succeed("failed" as const),
+      }),
+    );
+  }
+
+  if (event === "rejected") {
+    return yield* new WifiPasswordRejected({ ssid });
+  }
+
+  if (event === "failed") {
+    return yield* new NetworkCallFailed({ message: `Couldn't connect to ${ssid}` });
+  }
+}, Effect.scoped);
+
+function activeConnectionEvent(state: number, reason: number): ActivationEvent | null {
+  if (state === NM.ActiveConnectionState.ACTIVATED) {
+    return "activated";
+  }
+
+  if (state !== NM.ActiveConnectionState.DEACTIVATED) {
+    return null;
+  }
+
+  if (
+    reason === NM.ActiveConnectionStateReason.NO_SECRETS ||
+    reason === NM.ActiveConnectionStateReason.LOGIN_FAILED
+  ) {
+    return "rejected";
+  }
+
+  return "gone";
 }
 
 function deviceRejectedPassword(reason: number): boolean {

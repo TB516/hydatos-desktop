@@ -3,10 +3,11 @@ import { css, cx } from "@gtkx/css";
 import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
-import { GtkBox, GtkImage, GtkProgressBar, GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkBox, GtkImage, GtkProgressBar, GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { osdState } from "../../state/osd.ts";
 import type { OsdState } from "../../state/osd.ts";
+import { FadeRevealer, useLastShown } from "../components/fade-revealer.tsx";
 import { theme } from "../theme.ts";
 
 const pillWindow = css`
@@ -55,34 +56,17 @@ const warningBar = css`
  * in and out, and keeps showing the last pill while it fades out.
  */
 export function Osd() {
-  const state = useAtomValue(osdState);
-  const [shown, setShown] = useState(state);
-  const hide = useCallback(() => setShown(null), []);
-
-  if (state !== null && state !== shown) {
-    setShown(state);
-  }
+  const { shown, visible, onHidden } = useLastShown(useAtomValue(osdState));
 
   if (shown === null) {
     return null;
   }
 
-  return <OsdWindow state={shown} visible={state !== null} onHidden={hide} />;
+  return <OsdWindow state={shown} visible={visible} onHidden={onHidden} />;
 }
 
 function OsdWindow(props: { state: OsdState; visible: boolean; onHidden: () => void }) {
   const [isLayerSurface, setIsLayerSurface] = useState(false);
-  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
-  const [isMapped, setIsMapped] = useState(false);
-  const reveal = props.visible && isMapped;
-  const { onHidden } = props;
-
-  // If the OSD clears before the window maps, the revealer never runs a fade-out to call onHidden.
-  useEffect(() => {
-    if (!props.visible && !isMapped) {
-      onHidden();
-    }
-  }, [props.visible, isMapped, onHidden]);
 
   const makeOsdSurface = useCallback((window: Gtk.Window | null) => {
     if (window === null) {
@@ -110,18 +94,7 @@ function OsdWindow(props: { state: OsdState; visible: boolean; onHidden: () => v
       canTarget={false}
       cssClasses={["hydatos-osd-window", pillWindow]}
     >
-      <GtkRevealer
-        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={100}
-        revealChild={reveal}
-        onMap={() => setIsMapped(true)}
-        // Only a finished fade-out hides the pill. A new change mid-fade turns it back around.
-        onNotifyChildRevealed={(revealed, revealer) => {
-          if (!revealed && !revealer.getRevealChild()) {
-            props.onHidden();
-          }
-        }}
-      >
+      <FadeRevealer visible={props.visible} onHidden={props.onHidden}>
         <GtkBox
           spacing={12}
           halign={Gtk.Align.CENTER}
@@ -144,7 +117,7 @@ function OsdWindow(props: { state: OsdState; visible: boolean; onHidden: () => v
             />
           )}
         </GtkBox>
-      </GtkRevealer>
+      </FadeRevealer>
     </GtkWindow>
   );
 }

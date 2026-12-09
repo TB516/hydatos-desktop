@@ -2,9 +2,10 @@ import { css } from "@gtkx/css";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
-import { GtkEventControllerKey, GtkRevealer, GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkEventControllerKey, GtkWindow } from "@gtkx/jsx/gtk";
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
+import { FadeRevealer } from "./fade-revealer.tsx";
 
 const transparentWindow = css`
   background-color: transparent;
@@ -19,8 +20,8 @@ const transparentWindow = css`
  * the windows under it. `onClose` runs when the window is asked to close, which never closes it on
  * its own. Escape asks once it's let go, so the window under it never gets the key's release, and
  * with `closeOnFocusLoss`, so does losing keyboard focus (such as clicking another monitor).
- * `transitionDuration` sets the fade's length in milliseconds, 100 by default, so children that
- * animate in and out themselves can finish before it's gone.
+ * `transitionDuration` sets the fade's length in milliseconds, `FADE_MS` by default, so children
+ * that animate in and out themselves can finish before it's gone.
  */
 export function OverlayWindow(props: {
   namespace: string;
@@ -33,21 +34,11 @@ export function OverlayWindow(props: {
   children: ReactNode;
 }) {
   const [isLayerSurface, setIsLayerSurface] = useState(false);
-  // A revealer that's revealed before it maps skips its animation, so it waits for that to fade in.
-  const [isMapped, setIsMapped] = useState(false);
   const windowRef = useRef<Gtk.Window | null>(null);
   // Whether Escape went down here, so a release left over from before it opened doesn't count.
   const escapeDown = useRef(false);
-  const reveal = props.visible && isMapped;
   const interactive = props.interactive ?? props.visible;
-  const { namespace, onHidden } = props;
-
-  // If it closes before the window maps, the revealer never runs a fade-out to call onHidden.
-  useEffect(() => {
-    if (!props.visible && !isMapped) {
-      onHidden();
-    }
-  }, [props.visible, isMapped, onHidden]);
+  const { namespace } = props;
 
   // While it closes, the keyboard goes straight back to the windows under it.
   useEffect(() => {
@@ -123,20 +114,13 @@ export function OverlayWindow(props: {
         />
       }
     >
-      <GtkRevealer
-        transitionType={Gtk.RevealerTransitionType.CROSSFADE}
-        transitionDuration={props.transitionDuration ?? 100}
-        revealChild={reveal}
-        onMap={() => setIsMapped(true)}
-        // Only a finished fade-out hides it. Showing it again mid-fade turns it back around.
-        onNotifyChildRevealed={(revealed, revealer) => {
-          if (!revealed && !revealer.getRevealChild()) {
-            props.onHidden();
-          }
-        }}
+      <FadeRevealer
+        visible={props.visible}
+        onHidden={props.onHidden}
+        transitionDuration={props.transitionDuration}
       >
         {props.children}
-      </GtkRevealer>
+      </FadeRevealer>
     </GtkWindow>
   );
 }

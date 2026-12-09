@@ -6,7 +6,8 @@ import * as Atom from "effect/reactivity/Atom";
 import { useCallback } from "react";
 import { powerConfirmation, requestPowerAction, runPowerAction } from "../../state/power.ts";
 import type { ConfirmablePowerAction, PowerConfirmation } from "../../state/power.ts";
-import { DialogWindow, dialogStyles, useLastShown } from "../components/dialog-window.tsx";
+import { DialogWindow, dialogStyles } from "../components/dialog-window.tsx";
+import { useLastShown } from "../components/fade-revealer.tsx";
 
 const dialogText = {
   restart: {

@@ -6,7 +6,7 @@ import { useCallback, useRef } from "react";
 import { clearNotifications, setDoNotDisturb } from "../../state/notifications.ts";
 import type { NotificationCenterState } from "../../state/notifications.ts";
 import { MediaControls } from "../media/media-controls.tsx";
-import { theme } from "../theme.ts";
+import { surfaceFill, theme } from "../theme.ts";
 import { NotificationCard } from "./notification-card.tsx";
 
 /** Tall enough for a few cards, and short enough to keep the panel inside small screens. */
@@ -26,13 +26,13 @@ const clearButton = css`
   min-height: 32px;
   padding: 0 16px;
   border-radius: 999px;
-  background-color: alpha(${theme.cardFg}, 0.1);
+  background-color: ${surfaceFill.idle};
 `;
 
 const clearInteractive = css`
   &:hover,
   &:focus-visible {
-    background-color: alpha(${theme.cardFg}, 0.2);
+    background-color: ${surfaceFill.hover};
   }
 `;
 

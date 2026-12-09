@@ -15,7 +15,7 @@ import {
 import type { MediaPlayer } from "../../state/media.ts";
 import { isThemedIcon } from "../bar/tray/tray-icon.tsx";
 import { FittedLabel } from "../components/fitted-label.tsx";
-import { theme } from "../theme.ts";
+import { surfaceFill, theme } from "../theme.ts";
 
 const ART_SIZE = 48;
 /** Shown for a track without art, from a player without an icon. */
@@ -69,7 +69,7 @@ const transportButton = css`
 const transportInteractive = css`
   &:hover,
   &:focus-visible {
-    background-color: alpha(${theme.cardFg}, 0.14);
+    background-color: ${surfaceFill.hover};
   }
 `;
 

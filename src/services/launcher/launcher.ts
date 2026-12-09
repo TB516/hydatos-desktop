@@ -39,6 +39,8 @@ export class LaunchFailed extends Schema.TaggedError<
 >()("LaunchFailed", {
   /** Why it failed, such as "exit code 1" or "app not found". */
   message: Schema.String,
+  /** The error a launch threw, if one did. */
+  cause: Schema.optional(Schema.Defect()),
 }) {}
 
 /**
@@ -128,7 +130,7 @@ export class Launcher extends Context.Service<
               stderrFd,
             );
           },
-          catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
+          catch: (cause) => new LaunchFailed({ message: errorMessage(cause), cause }),
         });
 
         if (spawnedPid > 0) {
@@ -186,7 +188,9 @@ export class Launcher extends Context.Service<
         },
         Effect.scoped,
         Effect.catchTag("PlatformError", (error) =>
-          Effect.fail(new LaunchFailed({ message: errorMessage(error.cause, error.message) })),
+          Effect.fail(
+            new LaunchFailed({ message: errorMessage(error.cause, error.message), cause: error }),
+          ),
         ),
       );
 
@@ -274,7 +278,7 @@ function openDevNull(flags: "r" | "w") {
   return Effect.acquireRelease(
     Effect.try({
       try: () => openSync("/dev/null", flags),
-      catch: (error) => new LaunchFailed({ message: errorMessage(error) }),
+      catch: (cause) => new LaunchFailed({ message: errorMessage(cause), cause }),
     }),
     (fd) => Effect.sync(() => closeSync(fd)),
   );

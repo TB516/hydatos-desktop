@@ -39,61 +39,35 @@ import { BarDropdown, BarDropdownEdge, menuRow } from "../components/bar-dropdow
 import { dialogStyles } from "../components/dialog-window.tsx";
 import { lockStyles, useShakeOnError } from "../components/lock-surface.tsx";
 import { UserAvatar } from "../components/user-avatar.tsx";
-import { theme } from "../theme.ts";
+import { scrimBg, theme } from "../theme.ts";
 
 const PROMPT_WIDTH = 280;
 
-// A 36px round icon button on the scrim, in light tinted glass so the blurred wallpaper's color
-// shows through. `target` is the button node: `& > button` for a GtkMenuButton, which draws its own
-// inner button (so the fill, states and focus ring go on that and stay round), or `&` for a GtkButton.
-const glassCircle = (target: string) => css`
+// A 36px round icon button in the scrim's glass. `target` is the node that draws it, as for
+// `lockStyles.glassMenuButton`.
+const circle = (target: string) => css`
   ${target} {
     min-width: 36px;
     min-height: 36px;
     padding: 0;
     border-radius: 999px;
-    border: 1px solid alpha(${theme.cardFg}, 0.14);
-    background-color: alpha(${theme.cardFg}, 0.09);
-    color: ${theme.cardFg};
-    box-shadow: none;
-  }
-
-  ${target}:hover,
-  ${target}:focus-visible {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.17);
-  }
-
-  ${target}:checked,
-  ${target}:active {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.22);
   }
 `;
 
-const circleMenuButton = glassCircle("& > button");
-const circleButton = glassCircle("&");
+const circleMenuButton = [lockStyles.glassMenuButton, circle("& > button")];
+const circleButton = [lockStyles.glassButton, circle("&")];
 
 // A secondary pill button ("Not listed?"), matching the scrim's glass controls' height.
 const actionPill = css`
   min-height: 36px;
   padding: 0 16px;
   border-radius: 999px;
-  border: 1px solid alpha(${theme.cardFg}, 0.14);
-  background-color: alpha(${theme.cardFg}, 0.09);
   color: alpha(${theme.cardFg}, 0.92);
   font-weight: 600;
-  box-shadow: none;
 
   &:hover,
   &:focus-visible {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.17);
     color: ${theme.cardFg};
-  }
-
-  &:active {
-    background-color: alpha(${theme.cardFg}, 0.22);
   }
 `;
 
@@ -102,34 +76,15 @@ const userCard = css`
   min-height: 0;
   padding: 10px 14px;
   border-radius: ${theme.radiusCard};
-  border: 1px solid alpha(${theme.cardFg}, 0.14);
-  background-color: alpha(${theme.cardFg}, 0.1);
-  color: ${theme.cardFg};
   font-weight: 600;
-  box-shadow: none;
-
-  &:hover,
-  &:focus-visible {
-    border-color: alpha(${theme.cardFg}, 0.24);
-    background-color: alpha(${theme.cardFg}, 0.17);
-  }
-
-  &:active {
-    background-color: alpha(${theme.cardFg}, 0.22);
-  }
 `;
 
 const userChevron = css`
   opacity: 0.45;
 `;
 
-const noticeLabel = css`
-  color: alpha(${theme.cardFg}, 0.85);
-  text-shadow: 0 1px 3px alpha(${theme.barBg}, 0.6);
-`;
-
 const dialogBackdrop = css`
-  background-color: rgba(0, 0, 0, 0.45);
+  background-color: ${scrimBg};
 `;
 
 const powerText = {
@@ -249,7 +204,7 @@ function TopBar(props: { step: GreeterStep; onBack: () => void }) {
             iconName="go-previous-symbolic"
             tooltipText="Switch user"
             accessibleLabel="Switch user"
-            cssClasses={[circleButton]}
+            cssClasses={circleButton}
             onClicked={props.onBack}
           />
         ) : undefined
@@ -277,7 +232,7 @@ function PowerMenu() {
       accessibleLabel="Power"
       hasFrame={false}
       halign={Gtk.Align.END}
-      cssClasses={["hydatos-greeter-power", circleMenuButton]}
+      cssClasses={["hydatos-greeter-power", ...circleMenuButton]}
       active={isOpen}
       onNotifyActive={setIsOpen}
       popover={
@@ -344,7 +299,7 @@ function SessionPicker() {
         halign={Gtk.Align.END}
         marginEnd={16}
         marginBottom={16}
-        cssClasses={["hydatos-greeter-session", circleMenuButton]}
+        cssClasses={["hydatos-greeter-session", ...circleMenuButton]}
         active={isOpen}
         onNotifyActive={setIsOpen}
         popover={
@@ -433,7 +388,7 @@ function UserPicker(props: { users: ReadonlyArray<GreeterUser> }) {
             key={user.username}
             ref={index === 0 ? focusFirst : undefined}
             accessibleLabel={user.realName ?? user.username}
-            cssClasses={[userCard]}
+            cssClasses={[lockStyles.glassButton, userCard]}
             onClicked={() => begin(user.username)}
           >
             <GtkBox spacing={12}>
@@ -453,7 +408,7 @@ function UserPicker(props: { users: ReadonlyArray<GreeterUser> }) {
       <GtkButton
         label="Not listed?"
         halign={Gtk.Align.CENTER}
-        cssClasses={[actionPill]}
+        cssClasses={[lockStyles.glassButton, actionPill]}
         onClicked={() => {
           setError(null);
           setStep({ step: "username" });
@@ -576,7 +531,7 @@ function AuthView(props: {
               label={notice}
               wrap
               justify={Gtk.Justification.CENTER}
-              cssClasses={[noticeLabel]}
+              cssClasses={[lockStyles.message]}
             />
           )}
         </GtkBox>

@@ -50,6 +50,8 @@ async function renderGreeter(options: {
   lastSessions?: string;
   /** How long greetd takes to answer, like a slow PAM module. */
   answerDelay?: Duration.Input;
+  /** Answers a wrong password like `systemd-homed`, asking again in the same login. */
+  retryInSession?: boolean;
   areAnimationsEnabled?: boolean;
 }) {
   const scope = Scope.makeUnsafe();
@@ -84,6 +86,7 @@ async function renderGreeter(options: {
           ["carol", "carol-pw"],
         ]),
         answerDelay: options.answerDelay,
+        retryInSession: options.retryInSession,
       });
 
       return { greetd, dir };
@@ -100,6 +103,8 @@ async function renderGreeter(options: {
     Logind.of({
       session: Effect.succeed(null),
       lockEvents: Stream.empty,
+      lockedHint: Effect.succeed(false),
+      setLockedHint: () => Effect.void,
       sleepInhibited: Stream.make(false),
       setBrightness: () => Effect.void,
       suspend: Effect.suspend(logind.suspend),
@@ -241,6 +246,24 @@ test("shows an error after a wrong password and lets the user try again", async 
   await userEvent.type(screen.getByPlaceholderText("Password"), "ada-pw{Enter}");
 
   await waitFor(() => expect(greetd.requests.at(-1)?.type).toBe("start_session"));
+});
+
+test("wraps a long PAM error to the prompt's width when homed asks again", async () => {
+  await renderGreeter({ users: ["ada"], sessions: ["niri"], retryInSession: true });
+
+  const entry = await screen.findByPlaceholderText("Password");
+  await waitFor(() => expect(entry).toBeEnabled());
+  const width = entry.getWidth();
+  await userEvent.type(entry, "wrong{Enter}");
+
+  const retry = await screen.findByPlaceholderText("Sorry, try again");
+  await waitFor(() => expect(retry).toBeEnabled());
+  const error = screen.getByText(
+    "Password incorrect or not sufficient for authentication of user ada.",
+  );
+  // Once the error is laid out, the prompt is as wide as before.
+  await waitFor(() => expect(error.getWidth()).toBeGreaterThan(0));
+  expect(retry.getWidth()).toBe(width);
 });
 
 test("picks between several users, goes back with Escape or Switch user, and takes an unlisted name", async () => {

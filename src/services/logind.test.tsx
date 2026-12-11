@@ -3,7 +3,7 @@ import { Effect, Exit, Scope } from "effect";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { fakeLogind } from "../../tests/fixtures/logind.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
-import { watchSleepInhibited } from "./logind.ts";
+import { readLockedHint, setLockedHint, watchSleepInhibited } from "./logind.ts";
 
 it.live("reports no sleep inhibitor without logind or a bus", () =>
   Effect.gen(function* () {
@@ -52,5 +52,26 @@ it.live("picks logind up when it starts and drops back to false when it stops", 
 
     yield* Scope.close(logindScope, Exit.void);
     expect(yield* next(() => true)).toBe(false);
+  }),
+);
+
+it.live("reads and sets the display session's LockedHint", () =>
+  Effect.gen(function* () {
+    const logind = yield* fakeLogind({ blockInhibited: "", lockedHint: true });
+    const bus = Effect.succeed(yield* privateBus);
+
+    expect(yield* readLockedHint(bus)).toBe(true);
+
+    yield* setLockedHint(bus, false);
+    expect(yield* logind.lockedHint).toBe(false);
+    expect(yield* readLockedHint(bus)).toBe(false);
+  }),
+);
+
+it.live("reads LockedHint as false without logind", () =>
+  Effect.gen(function* () {
+    const bus = yield* privateBus;
+
+    expect(yield* readLockedHint(Effect.succeed(bus))).toBe(false);
   }),
 );

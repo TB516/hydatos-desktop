@@ -43,6 +43,8 @@ export function standInLogind(
   return Logind.of({
     session: Effect.succeed(null),
     lockEvents: Stream.empty,
+    lockedHint: Effect.succeed(false),
+    setLockedHint: () => Effect.void,
     sleepInhibited,
     setBrightness: (subsystem, device, value) =>
       Effect.gen(function* () {

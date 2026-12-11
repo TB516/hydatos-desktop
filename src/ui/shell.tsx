@@ -38,9 +38,8 @@ export function Shell() {
   const bars = useAtomValue(barMonitors);
   const wallpaper = useAtomValue(moduleEnabled("wallpaper"));
   const lockScreen = useAtomValue(moduleEnabled("lockScreen"));
-  const locked = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => ({
-    locked: false,
-  })).locked;
+  const lockState = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => null);
+  const locked = lockState !== null && lockState.phase !== "unlocked";
   const polkit = useAtomValue(moduleEnabled("polkit"));
   const notifications = useAtomValue(moduleEnabled("notifications"));
   const notificationsReady = useAtomValue(notificationDaemonReady);
@@ -84,7 +83,7 @@ export function Shell() {
         // GNOME Shell is always dark, and the shell's colors are GNOME's dark ones.
         application.getStyleManager().setColorScheme(Adw.ColorScheme.FORCE_DARK);
         bindShellActions(application, {
-          lock: () => lock(),
+          lock: () => lock("shortcut or CLI"),
           "launcher-toggle": () => {
             if (launcherEnabledNow.current) {
               launcher();

@@ -1,12 +1,16 @@
 import { useAtomMount, useAtomSet, useAtomValue } from "@effect/atom-react";
 import * as Adw from "@gtkx/gi/adw";
+import { injectGlobal } from "@gtkx/css";
 import type * as Gdk from "@gtkx/gi/gdk";
+import * as GObject from "@gtkx/gi/gobject";
 import type * as Gtk from "@gtkx/gi/gtk";
-import { GtkBox, GtkWindow } from "@gtkx/jsx/gtk";
+import { GtkBox } from "@gtkx/jsx/gtk";
+import { createPortal } from "@gtkx/react";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { lockWindowClass } from "../../services/session-lock.ts";
+import type { LockMonitor } from "../../state/lock-screen.ts";
 import {
-  assignLockWindow,
   finishUnlock,
   lockUnlocking,
   logindLockWatcher,
@@ -15,9 +19,19 @@ import {
 import { shellSettings } from "../../state/settings.ts";
 import { lockWallpaper } from "../../state/wallpaper.ts";
 import { monitorActivationControllers, useActiveMonitor } from "../components/active-monitor.tsx";
-import { LockSurface, lockStyles } from "../components/lock-surface.tsx";
+import { LockSurface } from "../components/lock-surface.tsx";
+import { theme } from "../theme.ts";
 import { LOCK_FADE_MS } from "../motion.ts";
 import { LockScreenContent } from "./lock-screen-content.tsx";
+
+// The session lock's own windows, dark from the moment the compositor shows them, before or
+// without any content from here.
+injectGlobal(`
+  window.${lockWindowClass} {
+    background-color: ${theme.lockBg};
+    color: ${theme.cardFg};
+  }
+`);
 
 /**
  * Wayland session-lock overlay across every monitor, with GNOME's shield → unlock flow on the
@@ -26,104 +40,100 @@ import { LockScreenContent } from "./lock-screen-content.tsx";
  */
 export function LockScreen() {
   useAtomMount(logindLockWatcher);
-  // Kept mounted, so setting them from a window's ref or an effect runs straight away. An unmounted
-  // fn atom only runs once something mounts it, and then only for the last value set.
-  useAtomMount(assignLockWindow);
+  // Kept mounted, so setting it from an effect runs straight away. An unmounted fn atom only runs
+  // once something mounts it, and then only for the last value set.
   useAtomMount(finishUnlock);
-  const state = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => ({
-    locked: false,
-    monitors: [],
-  }));
+  const state = AsyncResult.getOrElse(useAtomValue(sessionLockState), () => null);
 
   // Remounted for every lock, so each starts with nothing faded out.
-  return state.locked ? <LockWindows monitors={state.monitors} /> : null;
-}
+  if (state === null || state.phase === "unlocked") {
+    return null;
+  }
 
-function monitorKey(monitor: Gdk.Monitor, index: number): string {
-  return monitor.getConnector() ?? `monitor-${index}`;
+  return <LockSurfaces monitors={state.monitors} />;
 }
 
 /**
- * A lock surface on every monitor, each fading in once it maps. Once the password checks out,
- * every surface fades out, and only then is the session lock released. With animations off, or no
- * monitors, it's released straight away.
+ * How long a right password waits on the fade-out before it unlocks anyway, so a stuck or missing
+ * animation can never hold the session locked.
  */
-function LockWindows(props: { monitors: ReadonlyArray<Gdk.Monitor> }) {
-  const { active, activate } = useActiveMonitor(props.monitors);
+export const LOCK_FADE_LIMIT_MS = 1000;
+
+/**
+ * Fills each monitor's lock surface, each fading in once it maps. The session lock owns the
+ * windows: this only portals content into them, so a remount here never touches a lock surface.
+ * Once the password checks out, every monitor fades out, and only then is the session lock
+ * released, or after `LOCK_FADE_LIMIT_MS` at the latest. With animations off, or no monitors,
+ * it's released straight away.
+ */
+function LockSurfaces(props: { monitors: ReadonlyArray<LockMonitor> }) {
+  const monitors = useMemo(() => props.monitors.map((entry) => entry.monitor), [props.monitors]);
+  const { active, activate } = useActiveMonitor(monitors);
   const isUnlocking = useAtomValue(lockUnlocking);
   const unlock = useAtomSet(finishUnlock);
-  const fadedRef = useRef(new Set<Gdk.Monitor>());
-  const unlockedRef = useRef(false);
-  const isUnlockingRef = useRef(false);
-  const monitorsRef = useRef(props.monitors);
+  const [faded, setFaded] = useState<ReadonlySet<Gdk.Monitor>>(new Set());
 
-  const markMonitorFaded = useCallback(
-    (monitor: Gdk.Monitor) => {
-      fadedRef.current.add(monitor);
+  // Forgets the fade if a new lock cancels it, so a retry fades every monitor out again.
+  if (!isUnlocking && faded.size > 0) {
+    setFaded(new Set());
+  }
 
-      if (
-        isUnlockingRef.current &&
-        !unlockedRef.current &&
-        monitorsRef.current.every((item) => fadedRef.current.has(item))
-      ) {
-        unlockedRef.current = true;
-        unlock();
-      }
-    },
-    [unlock],
-  );
+  const markMonitorFaded = useCallback((monitor: Gdk.Monitor) => {
+    setFaded((previous) => new Set(previous).add(monitor));
+  }, []);
 
-  // Runs after the surfaces' own effects, which may already have reported their fade done (with
-  // animations off, `done` fires synchronously). Releases the lock once every monitor has faded,
-  // including when there are none or one was unplugged, and forgets the fade if a new lock
-  // cancels it.
+  // Including when there are no monitors, or the last one still fading was unplugged.
+  const allFaded = isUnlocking && monitors.every((monitor) => faded.has(monitor));
+
   useEffect(() => {
-    isUnlockingRef.current = isUnlocking;
-    monitorsRef.current = props.monitors;
-
     if (!isUnlocking) {
-      unlockedRef.current = false;
-      fadedRef.current.clear();
       return;
     }
 
-    if (!unlockedRef.current && props.monitors.every((item) => fadedRef.current.has(item))) {
-      unlockedRef.current = true;
+    if (allFaded) {
       unlock();
+      return;
     }
-  }, [isUnlocking, props.monitors, unlock]);
+
+    const timer = setTimeout(unlock, LOCK_FADE_LIMIT_MS);
+
+    return () => clearTimeout(timer);
+  }, [isUnlocking, allFaded, unlock]);
 
   return (
     <>
-      {props.monitors.map((monitor, index) => (
-        <LockMonitorWindow
-          key={monitorKey(monitor, index)}
-          monitor={monitor}
-          active={monitor === active}
-          onActivate={() => activate(monitor)}
-          isUnlocking={isUnlocking}
-          onFaded={markMonitorFaded}
-        />
-      ))}
+      {props.monitors.map(({ id, monitor, window }) =>
+        createPortal(
+          <LockMonitorContent
+            monitor={monitor}
+            window={window}
+            active={monitor === active}
+            activate={activate}
+            isUnlocking={isUnlocking}
+            onFaded={markMonitorFaded}
+          />,
+          window,
+          String(id),
+        ),
+      )}
     </>
   );
 }
 
-function LockMonitorWindow(props: {
+function LockMonitorContent(props: {
   monitor: Gdk.Monitor;
+  window: Gtk.Window;
   active: boolean;
-  onActivate: () => void;
+  activate: (monitor: Gdk.Monitor) => void;
   isUnlocking: boolean;
   onFaded: (monitor: Gdk.Monitor) => void;
 }) {
   const settings = AsyncResult.getOrElse(useAtomValue(shellSettings), () => null);
   const wallpaper =
     settings === null ? null : lockWallpaper(settings, props.monitor.getConnector());
-  const assign = useAtomSet(assignLockWindow);
-  const assignedRef = useRef(false);
   const surfaceRef = useRef<Gtk.Box | null>(null);
   const [isMapped, setIsMapped] = useState(false);
-  const { monitor, isUnlocking, onFaded } = props;
+  const { monitor, window, activate, isUnlocking, onFaded } = props;
 
   // Clear before it first draws. Stable, so a re-render never resets it mid-fade.
   const hideSurface = useCallback((box: Gtk.Box | null) => {
@@ -133,9 +143,9 @@ function LockMonitorWindow(props: {
     }
   }, []);
 
-  // Fades the window's contents rather than the window, so the lock surface itself stays opaque
-  // and never relies on the compositor to keep the desktop hidden behind it. Adwaita skips straight
-  // to the end with animations off, or on a surface that isn't mapped, so neither holds anything up.
+  // Fades the content rather than the window, so the lock surface itself stays opaque and never
+  // relies on the compositor to keep the desktop hidden behind it. Adwaita skips straight to the
+  // end with animations off, or on a surface that isn't mapped, so neither holds anything up.
   useEffect(() => {
     const box = surfaceRef.current;
 
@@ -151,50 +161,57 @@ function LockMonitorWindow(props: {
       Adw.PropertyAnimationTarget.new(box, "opacity"),
     );
 
+    // A connected handler keeps the animation, and through this closure the lock surface, alive
+    // for good, so it's disconnected again even once it has run.
+    let doneHandlerId: bigint | null = null;
+
     if (isUnlocking) {
       // Eased at both ends, like the greeter's, so it dissolves rather than cuts.
       animation.setEasing(Adw.Easing.EASE_IN_OUT_CUBIC);
-      animation.connect("done", () => onFaded(monitor));
+      doneHandlerId = animation.connect("done", () => onFaded(monitor));
     } else {
       animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
     }
 
     animation.play();
 
-    return () => animation.pause();
+    return () => {
+      animation.pause();
+
+      if (doneHandlerId !== null) {
+        GObject.signalHandlerDisconnect(animation, doneHandlerId);
+      }
+    };
   }, [isMapped, isUnlocking, onFaded, monitor]);
 
-  const attachLockSurface = useCallback(
-    (window: Gtk.Window | null) => {
-      if (window === null || assignedRef.current) {
-        return;
+  // The compositor giving this monitor's surface the keyboard makes it the active one, as does it
+  // already having it when the content mounts.
+  useEffect(() => {
+    if (window.isActive()) {
+      activate(monitor);
+    }
+
+    const handlerId = window.connect("notify::is-active", () => {
+      if (window.isActive()) {
+        activate(monitor);
       }
+    });
 
-      assignedRef.current = true;
-      assign({ window, monitor: props.monitor });
-    },
-    [assign, props.monitor],
-  );
+    return () => GObject.signalHandlerDisconnect(window, handlerId);
+  }, [window, monitor, activate]);
 
-  // gtk4-session-lock presents the window itself when it's assigned, and needs it unrealized
-  // then. `visible={false}` keeps GTKX from presenting it first as an ordinary window, which the
-  // compositor refuses while locked. The library shows it from then on.
   return (
-    <GtkWindow
-      ref={attachLockSurface}
-      visible={false}
-      decorated={false}
-      cssClasses={[lockStyles.window]}
-      onNotifyIsActive={(isActive) => {
-        if (isActive) {
-          props.onActivate();
-        }
-      }}
-      controllers={monitorActivationControllers(props)}
+    <GtkBox
+      ref={hideSurface}
+      hexpand
+      vexpand
+      onMap={() => setIsMapped(true)}
+      controllers={monitorActivationControllers({
+        active: props.active,
+        onActivate: () => activate(monitor),
+      })}
     >
-      <GtkBox ref={hideSurface} hexpand vexpand onMap={() => setIsMapped(true)}>
-        <LockSurface wallpaper={wallpaper} content={props.active ? <LockScreenContent /> : null} />
-      </GtkBox>
-    </GtkWindow>
+      <LockSurface wallpaper={wallpaper} content={props.active ? <LockScreenContent /> : null} />
+    </GtkBox>
   );
 }

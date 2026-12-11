@@ -12,6 +12,7 @@ export type DBusSignature =
   | "b"
   | "o"
   | "v"
+  | "(so)"
   | "as"
   | "ao"
   | "a{ss}"

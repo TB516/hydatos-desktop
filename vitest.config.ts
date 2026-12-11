@@ -28,6 +28,8 @@ export default defineConfig({
         plugins: [gtkx()],
         test: {
           name: "ui",
+          // Lets leak tests collect garbage on demand (`tests/fixtures/gc.ts`).
+          execArgv: ["--expose-gc"],
           include: ["src/**/*.test.tsx", "tests/**/*.test.ts"],
           // gtk4-layer-shell must load before libwayland-client, and GTKX loads libraries
           // on first use, after GTK. Workers and the shell they start need it preloaded.

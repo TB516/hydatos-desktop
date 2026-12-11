@@ -13,6 +13,7 @@ import {
   GtkStack,
   GtkStackPage,
 } from "@gtkx/jsx/gtk";
+import { AdwClamp } from "@gtkx/jsx/adw";
 import { DateTime } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useRef } from "react";
@@ -56,7 +57,9 @@ const shortcutModifiers =
   Gdk.ModifierType.META_MASK;
 
 // Keys that leave the shield up on their own: Escape, and the volume, brightness and media keys,
-// which only change the volume, brightness or playback. Bare modifiers are `isModifierKey`.
+// which only change the volume, brightness or playback. The compositor may run some of them
+// itself while locked, but any it doesn't bind that way still reach the lock surface. Bare
+// modifiers are `isModifierKey`.
 const nonWakingKeys = new Set<number>([
   Gdk.KEY_Escape,
   Gdk.KEY_AudioLowerVolume,
@@ -258,49 +261,46 @@ export function LockScreenContent() {
                 center={<GtkLabel label={topBarClockLabel} cssClasses={[lockStyles.topClock]} />}
               />
             }
+            // Clamped like the greeter's prompt, so a long error wraps instead of widening it.
             centerWidget={
-              <GtkBox
-                orientation={Gtk.Orientation.VERTICAL}
-                halign={Gtk.Align.CENTER}
-                valign={Gtk.Align.CENTER}
-                widthRequest={280}
-                spacing={22}
-              >
-                <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={10}>
-                  <UserAvatar username={username} size="lg" />
-                  <GtkLabel
-                    label={userDisplayName(username)}
-                    halign={Gtk.Align.CENTER}
-                    cssClasses={[lockStyles.usernameLabel]}
-                  />
-                </GtkBox>
-                <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
-                  {/* Enter submits, like GNOME's. */}
-                  <GtkPasswordEntry
-                    ref={entryRef}
-                    text={password}
-                    placeholderText="Password"
-                    showPeekIcon
-                    sensitive={!busy}
-                    cssClasses={[lockStyles.unlockEntry, ...shakeClasses]}
-                    onChanged={(entry) => setPassword(entry.getText())}
-                    onActivate={handleSubmit}
-                  />
-                  <GtkBox
-                    orientation={Gtk.Orientation.VERTICAL}
-                    cssClasses={[lockStyles.errorSlot]}
-                  >
-                    {error !== null && (
-                      <GtkLabel
-                        label={error}
-                        wrap
-                        justify={Gtk.Justification.CENTER}
-                        cssClasses={[lockStyles.errorLabel]}
-                      />
-                    )}
+              <AdwClamp maximumSize={280} tighteningThreshold={280} valign={Gtk.Align.CENTER}>
+                <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={280} spacing={22}>
+                  <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={10}>
+                    <UserAvatar username={username} size="lg" />
+                    <GtkLabel
+                      label={userDisplayName(username)}
+                      halign={Gtk.Align.CENTER}
+                      cssClasses={[lockStyles.usernameLabel]}
+                    />
+                  </GtkBox>
+                  <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={8}>
+                    {/* Enter submits, like GNOME's. */}
+                    <GtkPasswordEntry
+                      ref={entryRef}
+                      text={password}
+                      placeholderText="Password"
+                      showPeekIcon
+                      sensitive={!busy}
+                      cssClasses={[lockStyles.unlockEntry, ...shakeClasses]}
+                      onChanged={(entry) => setPassword(entry.getText())}
+                      onActivate={handleSubmit}
+                    />
+                    <GtkBox
+                      orientation={Gtk.Orientation.VERTICAL}
+                      cssClasses={[lockStyles.errorSlot]}
+                    >
+                      {error !== null && (
+                        <GtkLabel
+                          label={error}
+                          wrap
+                          justify={Gtk.Justification.CENTER}
+                          cssClasses={[lockStyles.errorLabel]}
+                        />
+                      )}
+                    </GtkBox>
                   </GtkBox>
                 </GtkBox>
-              </GtkBox>
+              </AdwClamp>
             }
           />
         </GtkStackPage>

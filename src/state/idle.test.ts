@@ -82,11 +82,11 @@ const startIdle = Effect.fnUntraced(function* (options: {
       SessionLock,
       SessionLock.of({
         changes: Stream.empty,
-        lock: Effect.sync(() => {
-          locks++;
-        }),
+        lock: () =>
+          Effect.sync(() => {
+            locks++;
+          }),
         unlock: Effect.void,
-        assignWindow: () => Effect.void,
       }),
     ),
     Layer.succeed(Logind, standInLogind(fs, backlightDir, logindCalls, options.sleepInhibited)),

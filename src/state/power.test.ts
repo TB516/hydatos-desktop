@@ -20,6 +20,8 @@ function startCountdown() {
     Logind.of({
       session: Effect.succeed(null),
       lockEvents: Stream.empty,
+      lockedHint: Effect.succeed(false),
+      setLockedHint: () => Effect.void,
       sleepInhibited: Stream.make(false),
       setBrightness: () => Effect.void,
       suspend: Effect.void,

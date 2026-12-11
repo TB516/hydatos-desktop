@@ -386,6 +386,8 @@ export async function renderQuickSettings(
       Logind.of({
         session: Effect.succeed(null),
         lockEvents: Stream.empty,
+        lockedHint: Effect.succeed(false),
+        setLockedHint: () => Effect.void,
         sleepInhibited: Stream.make(false),
         setBrightness: () => Effect.void,
         suspend: Effect.sync(controls.suspend),
@@ -397,10 +399,9 @@ export async function renderQuickSettings(
     Layer.succeed(
       SessionLock,
       SessionLock.of({
-        changes: Stream.make({ locked: false, monitors: [] }),
-        lock: Effect.sync(controls.lock),
+        changes: Stream.make({ phase: "unlocked", monitors: [] }),
+        lock: () => Effect.sync(controls.lock),
         unlock: Effect.void,
-        assignWindow: () => Effect.void,
       }),
     ),
   );

@@ -266,7 +266,7 @@ function QuickSettingsPanel(props: {
               cssClasses={cx(pillShape, circleButton)}
               onClicked={() => {
                 props.onClose();
-                lock();
+                lock("quick settings");
               }}
             />
           </DimmableControl>

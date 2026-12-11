@@ -1,8 +1,8 @@
 //! Checks a password through PAM for the lock screen. See "PAM helper" in docs/development.md.
 //!
 //! Usage: `hydatos-shell-pam <username>`, with the password on stdin exactly as typed, up to EOF
-//! and without a trailing newline. Exits 0 when PAM accepts it and 1 otherwise, with the reason
-//! on stderr.
+//! and without a trailing newline. Exits 0 when PAM accepts it, 1 when the password is wrong, and
+//! 2 when the check couldn't be made or the account itself is refused, with the reason on stderr.
 
 #![forbid(unsafe_code)]
 
@@ -28,17 +28,42 @@ const SERVICE_DIRS: [&str; 2] = ["/etc/pam.d", "/usr/lib/pam.d"];
 /// password PAM takes is one byte shorter.
 const MAX_RESPONSE_SIZE: usize = 512;
 
+/// Why a check didn't pass, which decides the exit code.
+enum Failure {
+    /// The password is wrong. Exits 1.
+    Refused(String),
+    /// Anything else, like a missing PAM service, a module asking something the lock screen
+    /// can't answer, or an expired or locked account. Exits 2.
+    Broken(String),
+}
+
+impl From<String> for Failure {
+    fn from(reason: String) -> Self {
+        Self::Broken(reason)
+    }
+}
+
+impl From<&str> for Failure {
+    fn from(reason: &str) -> Self {
+        Self::Broken(reason.into())
+    }
+}
+
 fn main() -> ExitCode {
     match run() {
         Ok(()) => ExitCode::SUCCESS,
-        Err(reason) => {
+        Err(Failure::Refused(reason)) => {
             eprintln!("{reason}");
-            ExitCode::FAILURE
+            ExitCode::from(1)
+        }
+        Err(Failure::Broken(reason)) => {
+            eprintln!("{reason}");
+            ExitCode::from(2)
         }
     }
 }
 
-fn run() -> Result<(), String> {
+fn run() -> Result<(), Failure> {
     let mut args = std::env::args_os().skip(1);
     let (Some(username), None) = (args.next(), args.next()) else {
         return Err("Usage: hydatos-shell-pam <username>, with the password on stdin".into());
@@ -51,8 +76,9 @@ fn run() -> Result<(), String> {
     authenticate(&username, read_password()?)
 }
 
-/// Reads the password from stdin. Fails if it's too long for PAM or holds a NUL byte.
-fn read_password() -> Result<Zeroizing<CString>, String> {
+/// Reads the password from stdin. Refuses it if it's too long for PAM or holds a NUL byte, since
+/// no account's password can.
+fn read_password() -> Result<Zeroizing<CString>, Failure> {
     // Reserving the whole limit up front keeps the buffer from growing, which would leave an
     // unwiped copy behind.
     let mut password = Zeroizing::new(Vec::with_capacity(MAX_RESPONSE_SIZE));
@@ -63,7 +89,9 @@ fn read_password() -> Result<Zeroizing<CString>, String> {
         .map_err(|error| format!("Reading the password: {error}"))?;
 
     if password.len() == MAX_RESPONSE_SIZE || password.contains(&0) {
-        return Err("The password is too long or holds a NUL byte".into());
+        return Err(Failure::Refused(
+            "The password is too long or holds a NUL byte".into(),
+        ));
     }
 
     // Sized exactly for the bytes and the closing NUL, so CString keeps this buffer instead of
@@ -75,7 +103,7 @@ fn read_password() -> Result<Zeroizing<CString>, String> {
     Ok(Zeroizing::new(password))
 }
 
-fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), String> {
+fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), Failure> {
     let service = SERVICES
         .into_iter()
         .find(|service| {
@@ -84,19 +112,25 @@ fn authenticate(username: &str, password: Zeroizing<CString>) -> Result<(), Stri
                 .any(|dir| Path::new(dir).join(service).exists())
         })
         .ok_or("No PAM service found for the lock screen")?;
-    let refused = |error: pam_client2::Error| format!("{service}: {error}");
+    let broken = |error: pam_client2::Error| Failure::Broken(format!("{service}: {error}"));
 
     let mut context = Context::new(service, Some(username), PasswordConversation::new(password))
-        .map_err(refused)?;
+        .map_err(broken)?;
     context
         .authenticate(Flag::DISALLOW_NULL_AUTHTOK)
-        .map_err(refused)?;
+        .map_err(|error| match error.code() {
+            // What modules return for a wrong password, including after too many wrong ones.
+            ErrorCode::AUTH_ERR | ErrorCode::CRED_INSUFFICIENT | ErrorCode::MAXTRIES => {
+                Failure::Refused(format!("{service}: {error}"))
+            }
+            _ => broken(error),
+        })?;
 
     match context.acct_mgmt(Flag::DISALLOW_NULL_AUTHTOK) {
         // An expired password still proves who you are. Changing it isn't the lock screen's
         // job, and refusing would leave the session locked for good.
         Err(error) if error.code() == ErrorCode::NEW_AUTHTOK_REQD => Ok(()),
-        result => result.map_err(refused),
+        result => result.map_err(broken),
     }
 }
 

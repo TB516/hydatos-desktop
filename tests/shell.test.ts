@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { afterAll, beforeAll, expect, test } from "vitest";
+import { afterAll, assert, beforeAll, expect, test } from "vitest";
 import { swaymsg } from "./fixtures/sway.ts";
 
 const projectRoot = join(import.meta.dirname, "..");
@@ -66,6 +66,11 @@ beforeAll(() => {
     stdio: "ignore",
   });
 
+  // The worker's private bus stands in for the system bus too, so the shell never reaches the
+  // host's logind (its LockedHint) or other system daemons.
+  const privateBus = process.env.DBUS_SESSION_BUS_ADDRESS;
+  assert(privateBus, "The test worker has no private D-Bus");
+
   configHome = mkdtempSync(join(tmpdir(), "hydatos-shell-config-"));
   stateHome = mkdtempSync(join(tmpdir(), "hydatos-shell-state-"));
   shell = spawn(process.execPath, [join(buildDir, "bundle.mjs")], {
@@ -75,6 +80,7 @@ beforeAll(() => {
       XDG_CONFIG_HOME: configHome,
       XDG_CONFIG_DIRS: configHome,
       XDG_STATE_HOME: stateHome,
+      DBUS_SYSTEM_BUS_ADDRESS: privateBus,
     },
   });
   shell.stdout?.on("data", (chunk: Buffer) => (shellLog += chunk.toString()));

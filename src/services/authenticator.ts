@@ -9,7 +9,10 @@ const INSTALLED_HELPER = "/usr/lib/hydatos-shell/hydatos-shell-pam";
 export class Authenticator extends Context.Service<
   Authenticator,
   {
-    /** Returns true when `password` authenticates `username` via PAM. */
+    /**
+     * Returns true when `password` authenticates `username` via PAM. A wrong password and a
+     * broken PAM setup both return false; only the latter logs a warning.
+     */
     readonly authenticate: (username: string, password: string) => Effect.Effect<boolean>;
   }
 >()("hydatos-shell/Authenticator") {
@@ -40,7 +43,13 @@ export class Authenticator extends Context.Service<
               return true;
             }
 
-            yield* Effect.logWarning("Unlock password was refused", reason.trim());
+            // The helper exits 1 for a wrong password and 2 when PAM itself couldn't check it.
+            if (exitCode === 1) {
+              yield* Effect.logDebug("Unlock password was refused", reason.trim());
+              return false;
+            }
+
+            yield* Effect.logWarning("PAM couldn't check the unlock password", reason.trim());
             return false;
           },
           Effect.scoped,

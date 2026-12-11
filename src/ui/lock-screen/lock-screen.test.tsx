@@ -1,5 +1,6 @@
 import { RegistryContext, RegistryProvider } from "@effect/atom-react";
 import { NodeServices } from "@effect/platform-node";
+import * as Adw from "@gtkx/gi/adw";
 import * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
 import * as Gtk from "@gtkx/gi/gtk";
@@ -9,35 +10,58 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { ReactNode } from "react";
-import { useContext } from "react";
+import { useContext, useState } from "react";
 import { assert, expect, onTestFinished, test, vi } from "vitest";
+import { waitForCollected } from "../../../tests/fixtures/gc.ts";
+import { failOnGtkCriticals } from "../../../tests/fixtures/gtk-criticals.ts";
 import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { addMonitor, firstMonitor, swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
-import { SessionLock } from "../../services/session-lock.ts";
-import type { SessionLockState } from "../../services/session-lock.ts";
+import { lockWindowClass, SessionLock } from "../../services/session-lock.ts";
+import type { LockMonitor, SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
 import { submitLockPassword } from "../../state/lock-screen.ts";
 import { shellRuntime } from "../../state/runtime.ts";
-import { lockStyles } from "../components/lock-surface.tsx";
 import { LockScreenContent } from "./lock-screen-content.tsx";
-import { LockScreen } from "./lock-screen.tsx";
+import { LOCK_FADE_LIMIT_MS, LockScreen } from "./lock-screen.tsx";
 
 const shieldHint = "Press any key or click to unlock";
 
+failOnGtkCriticals();
+
+/**
+ * `monitors` as the session lock reports them, each with its index as its ID and a window of its
+ * own, shown as an ordinary window for the test.
+ */
+function lockMonitors(monitors: ReadonlyArray<Gdk.Monitor>): Array<LockMonitor> {
+  return monitors.map((monitor, id) => lockMonitor(id, monitor));
+}
+
+function lockMonitor(id: number, monitor: Gdk.Monitor): LockMonitor {
+  const window = new Gtk.Window();
+  window.addCssClass(lockWindowClass);
+  window.present();
+  onTestFinished(() => window.destroy());
+
+  return { id, monitor, window };
+}
+
 // Authenticator is a stand-in because real PAM needs a real account's password, which the test
 // sandbox doesn't have; its own test covers running the PAM helper. SessionLock is a stand-in so
-// the test can see the unlock without locking the worker's compositor; its `assignWindow` shows
-// the window the way gtk4-session-lock does. Logind is a stand-in because logind can't run
-// privately.
+// the test can see the unlock without locking the worker's compositor. A test can pass the real
+// one in `sessionLock` instead, which takes the stand-in Logind. Logind is a stand-in because
+// logind can't run privately.
 async function renderLockScreen(
   children: ReactNode,
   options: {
     authenticate: Authenticator["Service"]["authenticate"];
     unlock?: Effect.Effect<void>;
     changes?: SessionLock["Service"]["changes"];
+    sessionLock?: Layer.Layer<SessionLock, never, Logind>;
     lockEvents?: Logind["Service"]["lockEvents"];
+    lockedHint?: Logind["Service"]["lockedHint"];
+    setLockedHint?: Logind["Service"]["setLockedHint"];
     monitors?: ReadonlyArray<Gdk.Monitor>;
     settings?: Layer.Layer<Settings>;
     areAnimationsEnabled?: boolean;
@@ -47,20 +71,13 @@ async function renderLockScreen(
     Authenticator,
     Authenticator.of({ authenticate: options.authenticate }),
   );
-  const lockLayer = Layer.succeed(
-    SessionLock,
-    SessionLock.of({
-      changes: options.changes ?? Stream.make({ locked: true, monitors: options.monitors ?? [] }),
-      lock: Effect.void,
-      unlock: options.unlock ?? Effect.void,
-      assignWindow: (window) => Effect.sync(() => window.present()),
-    }),
-  );
   const logindLayer = Layer.succeed(
     Logind,
     Logind.of({
       session: Effect.succeed(null),
       lockEvents: options.lockEvents ?? Stream.empty,
+      lockedHint: options.lockedHint ?? Effect.succeed(false),
+      setLockedHint: options.setLockedHint ?? (() => Effect.void),
       sleepInhibited: Stream.make(false),
       setBrightness: () => Effect.void,
       suspend: Effect.void,
@@ -70,6 +87,18 @@ async function renderLockScreen(
     }),
   );
 
+  const lockLayer =
+    options.sessionLock?.pipe(Layer.provide(logindLayer)) ??
+    Layer.succeed(
+      SessionLock,
+      SessionLock.of({
+        changes:
+          options.changes ??
+          Stream.make({ phase: "locked", monitors: lockMonitors(options.monitors ?? []) }),
+        lock: () => Effect.void,
+        unlock: options.unlock ?? Effect.void,
+      }),
+    );
   await render(
     <RegistryProvider
       initialValues={[
@@ -178,7 +207,7 @@ function lockWindows(): Array<Gtk.Window> {
   for (let index = 0; index < toplevels.getNItems(); index++) {
     const window = toplevels.getItem(index);
 
-    if (window instanceof Gtk.Window && window.hasCssClass(lockStyles.window)) {
+    if (window instanceof Gtk.Window && window.hasCssClass(lockWindowClass)) {
       windows.push(window);
     }
   }
@@ -195,7 +224,7 @@ test("fades each monitor in when locking, and out before releasing the lock with
   const unlock = vi.fn(() => Effect.void);
   const monitors = [firstMonitor(), await addMonitor()];
   const state = Effect.runSync(
-    SubscriptionRef.make<SessionLockState>({ locked: false, monitors: [] }),
+    SubscriptionRef.make<SessionLockState>({ phase: "unlocked", monitors: [] }),
   );
 
   await renderLockScreen(<LockScreen />, {
@@ -207,7 +236,9 @@ test("fades each monitor in when locking, and out before releasing the lock with
 
   // Locks once the test harness has settled, so the fade-in is still running when checked.
   await act(() => {
-    Effect.runSync(SubscriptionRef.set(state, { locked: true, monitors }));
+    Effect.runSync(
+      SubscriptionRef.set(state, { phase: "locked", monitors: lockMonitors(monitors) }),
+    );
   });
 
   await waitFor(() => expect(lockWindows()).toHaveLength(monitors.length));
@@ -315,13 +346,13 @@ test("shows the lock screen's wallpaper behind the shield, and none once set to 
 test("returns to the shield when locked again directly after unlocking, as idle lock does", async () => {
   const monitor = firstMonitor();
   const state = Effect.runSync(
-    SubscriptionRef.make<SessionLockState>({ locked: true, monitors: [monitor] }),
+    SubscriptionRef.make<SessionLockState>({ phase: "locked", monitors: lockMonitors([monitor]) }),
   );
 
   await renderLockScreen(<LockScreen />, {
     authenticate: (_user, password) => Effect.succeed(password === "ok"),
     changes: SubscriptionRef.changes(state),
-    unlock: SubscriptionRef.set(state, { locked: false, monitors: [] }),
+    unlock: SubscriptionRef.set(state, { phase: "unlocked", monitors: [] }),
   });
 
   await userEvent.click(await screen.findByText(shieldHint));
@@ -330,7 +361,9 @@ test("returns to the shield when locked again directly after unlocking, as idle 
 
   // Re-lock straight through SessionLock (skipping lockSession), the way idle locking does.
   await act(() => {
-    Effect.runSync(SubscriptionRef.set(state, { locked: true, monitors: [monitor] }));
+    Effect.runSync(
+      SubscriptionRef.set(state, { phase: "locked", monitors: lockMonitors([monitor]) }),
+    );
   });
 
   expect(await screen.findByText(shieldHint)).toBeVisible();
@@ -459,4 +492,257 @@ test("ignores a repeat submit while PAM is still checking, rather than restartin
 
   await waitFor(() => expect(unlock).toHaveBeenCalledOnce());
   expect(authenticate).toHaveBeenCalledOnce();
+});
+
+test("keeps each monitor's content when a new monitor comes first, even without connectors", async () => {
+  // Monitors whose connector hasn't arrived yet, as a reconnected one's can arrive after it does.
+  const display = Gdk.Display.getDefault();
+  // Each monitor's entry stays the same object across updates, as the real lock's does.
+  const otherEntry = lockMonitor(1, new Gdk.Monitor({ display }));
+  const state = Effect.runSync(
+    SubscriptionRef.make<SessionLockState>({ phase: "locked", monitors: [otherEntry] }),
+  );
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: () => Effect.succeed(false),
+    changes: SubscriptionRef.changes(state),
+  });
+  const content = await waitFor(() => {
+    const child = otherEntry.window.getChild();
+    assert(child, "The lock surface has no content");
+    return child;
+  });
+
+  const reconnectedEntry = lockMonitor(2, new Gdk.Monitor({ display }));
+  await act(() => {
+    Effect.runSync(
+      SubscriptionRef.set(state, { phase: "locked", monitors: [reconnectedEntry, otherEntry] }),
+    );
+  });
+  await waitFor(() => expect(reconnectedEntry.window.getChild()).not.toBeNull());
+
+  // Still the same content, never remounted, which would restart its fade-in.
+  expect(otherEntry.window.getChild()).toBe(content);
+});
+
+// The real lock on the worker's compositor, unlocking at the end even if the test fails.
+const realSessionLock = Layer.effect(
+  SessionLock,
+  Effect.gen(function* () {
+    const service = yield* SessionLock;
+    yield* Effect.addFinalizer(() => service.unlock);
+    return service;
+  }),
+).pipe(Layer.provide(SessionLock.layer));
+
+test("gives a monitor plugged in while locked exactly one lock surface", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+  });
+
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+  await waitFor(() => expect(lockWindows()).toHaveLength(1));
+
+  await addMonitor();
+  await waitFor(() => expect(lockWindows()).toHaveLength(2));
+  // Still one each once things settle, never a second surface for either.
+  await Effect.runPromise(Effect.sleep("250 millis"));
+  expect(lockWindows()).toHaveLength(2);
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+});
+
+test("survives a monitor reconnecting while locked, then fades out and unlocks", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+  const monitor = await addMonitor();
+  const connector = monitor.getConnector();
+  assert(connector, "The added monitor has no connector");
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+    areAnimationsEnabled: true,
+  });
+
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+  await waitFor(() => expect(lockWindows()).toHaveLength(2));
+
+  // As a monitor powering down and back up does: its output goes away, then returns as a new one.
+  swaymsg("output", connector, "disable");
+  await waitFor(() => expect(lockWindows()).toHaveLength(1));
+  swaymsg("output", connector, "enable");
+  await waitFor(() => expect(lockWindows()).toHaveLength(2));
+  await Effect.runPromise(Effect.sleep("250 millis"));
+  expect(lockWindows()).toHaveLength(2);
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+});
+
+/** Locks through logind and returns the one lock surface, held weakly so the test never keeps it. */
+async function lockOnce(lockEvents: Queue.Queue<"lock" | "unlock">) {
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+
+  return new WeakRef(
+    await waitFor(() => {
+      const [only, ...others] = lockWindows();
+      assert(only && others.length === 0, "Expected exactly one lock surface");
+      return only;
+    }),
+  );
+}
+
+/** Unlocks with the right password and waits for the lock surfaces to go. */
+async function unlockWithPassword() {
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+}
+
+test("lets go of each lock's surfaces once it fades out and unlocks", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+    areAnimationsEnabled: true,
+  });
+
+  const firstSurface = await lockOnce(lockEvents);
+  await unlockWithPassword();
+  // React holds on to its last render's state until it renders again, so a second lock lets go
+  // of the first one's.
+  await lockOnce(lockEvents);
+  await unlockWithPassword();
+
+  await waitForCollected(firstSurface);
+});
+
+test("locks at startup when logind says the session was left locked, and follows LockedHint", async () => {
+  const hints: Array<boolean> = [];
+  // Read only once the test has rendered, since a locked session never gives its window focus.
+  const lockedHint = Deferred.makeUnsafe<boolean>();
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockedHint: Deferred.await(lockedHint),
+    setLockedHint: (locked) => Effect.sync(() => hints.push(locked)),
+  });
+  Effect.runSync(Deferred.succeed(lockedHint, true));
+
+  await waitFor(() => expect(lockWindows()).toHaveLength(1));
+  await waitFor(() => expect(hints).toEqual([true]));
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+  await waitFor(() => expect(hints).toEqual([true, false]));
+});
+
+test("stays locked when logind sends Unlock then Lock while still locking", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+  const hints: Array<boolean> = [];
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+    setLockedHint: (locked) => Effect.sync(() => hints.push(locked)),
+  });
+
+  // All before the compositor confirms the lock, so the last Lock cancels the Unlock.
+  await act(() => {
+    Effect.runSync(Queue.offerAll(lockEvents, ["lock", "unlock", "lock"]));
+  });
+  await waitFor(() => expect(lockWindows()).toHaveLength(1));
+  // Never told logind it unlocked in between, so it never did.
+  await Effect.runPromise(Effect.sleep("250 millis"));
+  expect(hints).toEqual([true]);
+  expect(lockWindows()).toHaveLength(1);
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+  await waitFor(() => expect(hints).toEqual([true, false]));
+});
+
+test("remounting the lock screen refills the same lock surfaces rather than adding any", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<"lock" | "unlock">());
+  let remount = () => {};
+  function Remountable() {
+    const [key, setKey] = useState(0);
+    remount = () => setKey((previous) => previous + 1);
+    return <LockScreen key={key} />;
+  }
+
+  await renderLockScreen(<Remountable />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+  });
+
+  await act(() => {
+    Effect.runSync(Queue.offer(lockEvents, "lock"));
+  });
+  const window = await waitFor(() => {
+    const [only, ...others] = lockWindows();
+    assert(only && others.length === 0, "Expected exactly one lock surface");
+    return only;
+  });
+  const content = await waitFor(() => {
+    const child = window.getChild();
+    assert(child, "The lock surface has no content");
+    return child;
+  });
+
+  await act(() => remount());
+
+  await waitFor(() => expect(window.getChild()).not.toBe(content));
+  expect(window.getChild()).not.toBeNull();
+  await Effect.runPromise(Effect.sleep("250 millis"));
+  expect(lockWindows()).toEqual([window]);
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
+});
+
+test("unlocks after the time limit when the fade-out never finishes", async () => {
+  const unlock = vi.fn(() => Effect.void);
+  // No animation ever runs, so none ever reports it's done.
+  vi.spyOn(Adw.TimedAnimation.prototype, "play").mockImplementation(() => {});
+  onTestFinished(() => {
+    vi.restoreAllMocks();
+  });
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    unlock: Effect.suspend(unlock),
+    monitors: [firstMonitor()],
+    areAnimationsEnabled: true,
+  });
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+
+  await Effect.runPromise(Effect.sleep(`${LOCK_FADE_LIMIT_MS / 2} millis`));
+  expect(unlock).not.toHaveBeenCalled();
+  await waitFor(() => expect(unlock).toHaveBeenCalledOnce(), { timeout: LOCK_FADE_LIMIT_MS * 2 });
 });

@@ -1,14 +1,15 @@
-import type * as Gdk from "@gtkx/gi/gdk";
 import * as GLib from "@gtkx/gi/glib";
-import type * as Gtk from "@gtkx/gi/gtk";
 import { Effect, Stream } from "effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
 import { Authenticator } from "../services/authenticator.ts";
 import { Logind } from "../services/logind.ts";
 import { SessionLock } from "../services/session-lock.ts";
+import type { LockTrigger, SessionLockState } from "../services/session-lock.ts";
 import { shellRuntime } from "./runtime.ts";
 import { moduleEnabled } from "./settings.ts";
+
+export type { LockMonitor } from "../services/session-lock.ts";
 
 /** Inline authentication error shown on the lock screen unlock prompt. */
 export const lockAuthError = Atom.make<string | null>(null);
@@ -27,7 +28,7 @@ export const lockPassword = Atom.make("");
 
 /**
  * True once the password checks out, while the lock surfaces fade out. The session stays locked
- * until `finishUnlock` runs, once every monitor has faded.
+ * until `finishUnlock` runs, once every monitor has faded or the fade's time limit has passed.
  */
 export const lockUnlocking = Atom.make(false);
 
@@ -49,7 +50,7 @@ export const sessionLockState = shellRuntime.atom((get) =>
           Effect.sync(() => {
             // Reset once unlocked so the next lock (manual, logind, or idle) starts on the shield
             // without flashing the shield while the lock surface is still closing.
-            if (!state.locked) {
+            if (state.phase === "unlocked") {
               resetLockPrompt(get);
             }
           }),
@@ -59,11 +60,14 @@ export const sessionLockState = shellRuntime.atom((get) =>
   ),
 );
 
-/** Locks the session across all monitors, unless the lock screen module is off. */
+/**
+ * Locks the session across all monitors, saying what asked for it, unless the lock screen module
+ * is off.
+ */
 export const lockSession = shellRuntime.fn(
-  Effect.fn("lockSession")(function* (_: void, get: Atom.FnContext) {
+  Effect.fn("lockSession")(function* (trigger: LockTrigger, get: Atom.FnContext) {
     if (!get(moduleEnabled("lockScreen"))) {
-      return yield* Effect.logInfo("Not locking, as the lock screen is off in the settings");
+      return yield* Effect.logDebug("Not locking, as the lock screen is off in the settings");
     }
 
     if (!isLocked(get(sessionLockState)) || get(lockAuthPending) || get(lockUnlocking)) {
@@ -71,47 +75,51 @@ export const lockSession = shellRuntime.fn(
     }
 
     const sessionLock = yield* SessionLock;
-    yield* sessionLock.lock;
+    yield* sessionLock.lock(trigger);
   }),
 );
 
-/** Watches systemd-logind Lock, Unlock, and PrepareForSleep signals while the shell runs. */
+/**
+ * Watches systemd-logind Lock, Unlock, and PrepareForSleep signals while the shell runs. A
+ * `LockedHint` already set at startup means the shell stopped while locked, so it locks again
+ * straight away. `SessionLock` keeps the hint in step from then on.
+ */
 export const logindLockWatcher = shellRuntime.atom((get) =>
   Effect.gen(function* () {
     const logind = yield* Logind;
     const sessionLock = yield* SessionLock;
 
+    const lock = (trigger: LockTrigger) => {
+      if (
+        !isLocked(get.once(sessionLockState)) ||
+        get.once(lockAuthPending) ||
+        get.once(lockUnlocking)
+      ) {
+        resetLockPrompt(get);
+      }
+
+      return sessionLock.lock(trigger);
+    };
+
+    if (yield* logind.lockedHint) {
+      yield* Effect.logWarning("Locking again, as the session was left locked");
+      yield* lock("left locked");
+    }
+
     yield* logind.lockEvents.pipe(
       Stream.runForEach((event) => {
         if (event === "lock") {
-          if (
-            !isLocked(get.once(sessionLockState)) ||
-            get.once(lockAuthPending) ||
-            get.once(lockUnlocking)
-          ) {
-            resetLockPrompt(get);
-          }
-
-          return sessionLock.lock;
+          return lock("logind");
         }
 
         get.set(checkLockPassword, Atom.Reset);
         get.set(lockAuthError, null);
         get.set(lockPassword, "");
-        return sessionLock.unlock;
+        // Queued without waiting for it to finish, so a Lock right after can still cancel it.
+        // Starting it immediately queues it before the next event, keeping logind's order.
+        return Effect.forkChild(sessionLock.unlock, { startImmediately: true });
       }),
     );
-  }),
-);
-
-/** Binds an unrealized GTK window to a monitor on the active session lock. */
-export const assignLockWindow = shellRuntime.fn(
-  Effect.fn("assignLockWindow")(function* (input: {
-    readonly window: Gtk.Window;
-    readonly monitor: Gdk.Monitor;
-  }) {
-    const sessionLock = yield* SessionLock;
-    yield* sessionLock.assignWindow(input.window, input.monitor);
   }),
 );
 
@@ -133,6 +141,7 @@ const checkLockPassword = shellRuntime
       const ok = yield* authenticator.authenticate(GLib.getUserName(), password);
 
       if (ok) {
+        yield* Effect.logDebug("Password accepted, unlocking once the lock screen fades out");
         get.set(lockUnlocking, true);
       } else {
         get.set(lockAuthError, "Sorry, that didn't work. Please try again.");
@@ -157,7 +166,10 @@ export const submitLockPassword = Atom.writable(
   },
 );
 
-/** Releases the session lock once the lock surfaces have faded out after a right password. */
+/**
+ * Releases the session lock after a right password, once the lock surfaces have faded out or the
+ * fade's time limit has passed.
+ */
 export const finishUnlock = shellRuntime.fn(
   Effect.fn("finishUnlock")(function* (_: void, get: Atom.FnContext) {
     if (!get(lockUnlocking)) {
@@ -169,6 +181,8 @@ export const finishUnlock = shellRuntime.fn(
   }),
 );
 
-function isLocked(result: AsyncResult.AsyncResult<{ readonly locked: boolean }, unknown>): boolean {
-  return AsyncResult.getOrElse(result, () => ({ locked: false })).locked;
+function isLocked(result: AsyncResult.AsyncResult<SessionLockState, unknown>): boolean {
+  const state = AsyncResult.getOrElse(result, () => null);
+
+  return state !== null && state.phase !== "unlocked";
 }

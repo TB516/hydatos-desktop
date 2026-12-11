@@ -36,9 +36,8 @@ export class LogindCallFailed extends Schema.TaggedError<
   message: Schema.String,
 }) {}
 
-const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(function* () {
-  const bus = yield* getSystemBus;
-
+/** The user's display session from logind on `bus`, else from the environment. */
+const displaySession = Effect.fnUntraced(function* (bus: Gio.DBusConnection | null) {
   if (bus === null) {
     return fallbackSessionFromEnv();
   }
@@ -67,7 +66,12 @@ const resolveDisplaySession: Effect.Effect<LogindSession | null> = Effect.gen(fu
   }
 
   return { sessionId, objectPath };
-}).pipe(Effect.orElseSucceed(fallbackSessionFromEnv), Effect.withSpan("Logind.session"));
+}, Effect.orElseSucceed(fallbackSessionFromEnv));
+
+const resolveDisplaySession = getSystemBus.pipe(
+  Effect.flatMap(displaySession),
+  Effect.withSpan("Logind.session"),
+);
 
 const setBrightness = Effect.fn("Logind.setBrightness")(function* (
   subsystem: string,
@@ -87,6 +91,76 @@ const setBrightness = Effect.fn("Logind.setBrightness")(function* (
     interfaceName: LOGIND_SESSION_INTERFACE,
     method: "SetBrightness",
     parameters: new GLib.Variant("(ssu)", [subsystem, device, value]),
+    timeoutMs: LOGIND_TIMEOUT_MS,
+  }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
+});
+
+/**
+ * Reads the display session's `LockedHint` from logind on the bus from `connect`, which tests
+ * point at their private bus. False without logind or a session, so a missing logind never
+ * locks the screen.
+ */
+export const readLockedHint = Effect.fn("Logind.lockedHint")(
+  function* (connect: Effect.Effect<Gio.DBusConnection | null>) {
+    const bus = yield* connect;
+
+    if (bus === null) {
+      return false;
+    }
+
+    const session = yield* displaySession(bus);
+
+    if (session === null) {
+      return false;
+    }
+
+    return yield* callDBus(
+      bus,
+      {
+        busName: LOGIND_BUS_NAME,
+        objectPath: session.objectPath,
+        interfaceName: PROPERTIES_INTERFACE,
+        method: "Get",
+        parameters: new GLib.Variant("(ss)", [LOGIND_SESSION_INTERFACE, "LockedHint"]),
+        replyType: "(v)",
+        timeoutMs: LOGIND_TIMEOUT_MS,
+      },
+      (reply) => reply.getChildValue(0).getVariant().getBoolean(),
+    );
+  },
+  Effect.catch((error) =>
+    Effect.logWarning("Reading logind's LockedHint failed", Cause.fail(error)).pipe(
+      Effect.as(false),
+    ),
+  ),
+);
+
+/**
+ * Tells logind whether the display session is locked (`Session.SetLockedHint`) on the bus from
+ * `connect`, which tests point at their private bus.
+ */
+export const setLockedHint = Effect.fn("Logind.setLockedHint")(function* (
+  connect: Effect.Effect<Gio.DBusConnection | null>,
+  locked: boolean,
+) {
+  const bus = yield* connect;
+
+  if (bus === null) {
+    return yield* new LogindCallFailed({ message: "No system bus to set LockedHint on" });
+  }
+
+  const session = yield* displaySession(bus);
+
+  if (session === null) {
+    return yield* new LogindCallFailed({ message: "No logind session to set LockedHint on" });
+  }
+
+  yield* callDBus(bus, {
+    busName: LOGIND_BUS_NAME,
+    objectPath: session.objectPath,
+    interfaceName: LOGIND_SESSION_INTERFACE,
+    method: "SetLockedHint",
+    parameters: new GLib.Variant("(b)", [locked]),
     timeoutMs: LOGIND_TIMEOUT_MS,
   }).pipe(Effect.mapError((error) => new LogindCallFailed({ message: error.message })));
 });
@@ -148,6 +222,13 @@ export class Logind extends Context.Service<
     /** Stream of lock/unlock requests from logind (Lock, Unlock, PrepareForSleep). */
     readonly lockEvents: Stream.Stream<LockEvent>;
     /**
+     * The display session's `LockedHint`: whether it was left locked, such as by a shell that
+     * crashed or restarted while locked. False without logind.
+     */
+    readonly lockedHint: Effect.Effect<boolean>;
+    /** Tells logind whether the display session is locked, for `loginctl` and other desktop parts. */
+    readonly setLockedHint: (locked: boolean) => Effect.Effect<void, LogindCallFailed>;
+    /**
      * Whether an app holds a `sleep` inhibitor lock in block mode, from logind's
      * `BlockInhibited`, then each change. False without logind, so nothing waits on it forever.
      */
@@ -176,6 +257,8 @@ export class Logind extends Context.Service<
     Logind.of({
       session: resolveDisplaySession,
       lockEvents: watchLockEvents(resolveDisplaySession),
+      lockedHint: readLockedHint(getSystemBus),
+      setLockedHint: (locked) => setLockedHint(getSystemBus, locked),
       sleepInhibited: watchSleepInhibited(getSystemBus),
       setBrightness,
       suspend: callManager("Suspend").pipe(Effect.withSpan("Logind.suspend")),

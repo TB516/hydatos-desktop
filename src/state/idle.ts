@@ -102,7 +102,7 @@ export const runIdle = Effect.fn("runIdle")(function* (settings: IdleSettings, l
         yield* Effect.sleep(Duration.subtract(profile.lockAfter, idleFor));
 
         if (locks) {
-          yield* sessionLock.lock;
+          yield* sessionLock.lock("idle");
         }
 
         // Forked so a slow command never delays suspending.

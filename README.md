@@ -196,6 +196,7 @@ You can also write any other GTK CSS rule, for example to change fonts or spacin
 | `.hydatos-battery-row`           | One battery in the Batteries drawer, with `.low` and `.charging`                |
 | `.hydatos-quick-settings-drawer` | The card that opens below a quick toggle or slider, like the Wi-Fi network list |
 | `.hydatos-osd`                   | The on-screen display pill (volume, mute and brightness)                        |
+| `.hydatos-lock-window`           | Each monitor's lock screen window, under the wallpaper and scrim                |
 | `.hydatos-lock-screen`           | The lock screen content layer (sits above the wallpaper and scrim)              |
 | `.hydatos-lock-scrim`            | The dark overlay that dims the lock screen wallpaper                            |
 | `.hydatos-polkit-dialog`         | The Polkit authentication dialog card                                           |

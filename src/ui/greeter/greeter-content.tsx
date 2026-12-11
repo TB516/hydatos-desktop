@@ -14,6 +14,7 @@ import {
   GtkOverlay,
   GtkPasswordEntry,
 } from "@gtkx/jsx/gtk";
+import { AdwClamp } from "@gtkx/jsx/adw";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { formatDateAndTime } from "../../state/clock.ts";
@@ -326,24 +327,26 @@ function GreeterPrompt(props: { step: GreeterStep }) {
   const { step } = props;
   const users = AsyncResult.getOrElse(useAtomValue(greeterUsers), () => []);
 
+  // A clamp, not a centered box: GTK sizes a centered box's height for the whole screen width,
+  // where a long error fits on one line, then widens the box to keep that line.
   return (
-    <GtkBox
-      orientation={Gtk.Orientation.VERTICAL}
-      halign={Gtk.Align.CENTER}
+    <AdwClamp
+      maximumSize={PROMPT_WIDTH}
+      tighteningThreshold={PROMPT_WIDTH}
       valign={Gtk.Align.CENTER}
-      widthRequest={PROMPT_WIDTH}
-      spacing={14}
     >
-      {step.step === "picker" && <UserPicker users={users} />}
-      {step.step === "username" && <UsernamePrompt />}
-      {step.step === "auth" && (
-        <AuthView
-          username={step.username}
-          user={users.find((user) => user.username === step.username)}
-          prompt={step.prompt}
-        />
-      )}
-    </GtkBox>
+      <GtkBox orientation={Gtk.Orientation.VERTICAL} widthRequest={PROMPT_WIDTH} spacing={14}>
+        {step.step === "picker" && <UserPicker users={users} />}
+        {step.step === "username" && <UsernamePrompt />}
+        {step.step === "auth" && (
+          <AuthView
+            username={step.username}
+            user={users.find((user) => user.username === step.username)}
+            prompt={step.prompt}
+          />
+        )}
+      </GtkBox>
+    </AdwClamp>
   );
 }
 

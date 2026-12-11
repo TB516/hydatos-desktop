@@ -46,13 +46,14 @@ export const dialogStyles = {
     }
   `,
   /**
-   * Every button along the bottom, alongside `suggested-action` or `neutralButton`: a full pill,
-   * like the shell's other action buttons.
+   * Every button along the bottom, alongside `suggested-action` or `neutralButton`. Like GNOME's,
+   * these wide buttons fill the dialog's row, so they round by the row radius; only small
+   * text-sized buttons (notification actions, "Clear all", "Not listed?") stay pills.
    */
   button: css`
     min-height: 38px;
     padding: 0 20px;
-    border-radius: 999px;
+    border-radius: ${theme.radiusRow};
     font-weight: bold;
   `,
   /** A button with no color of its own, like Cancel. */

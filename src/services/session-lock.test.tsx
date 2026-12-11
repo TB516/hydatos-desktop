@@ -136,6 +136,50 @@ it.live("ends locked when a lock follows an unlock still waiting its turn", () =
   }),
 );
 
+it.live("locks again when a lock arrives while an unlock is still being finished", () =>
+  Effect.gen(function* () {
+    // `gtk4-session-lock` emits `unlocked` within `unlock()` itself, so the unlock is still in
+    // flight only while logind hears the cleared hint. Holding that answer opens the gap.
+    const clearing = yield* Deferred.make<void>();
+    const cleared = yield* Deferred.make<void>();
+    const hints: Array<boolean> = [];
+    const logind = standInLogind((locked) =>
+      Effect.gen(function* () {
+        if (!locked) {
+          yield* Deferred.succeed(clearing, undefined);
+          yield* Deferred.await(cleared);
+        }
+
+        hints.push(locked);
+      }),
+    );
+    const sessionLock = Context.get(
+      yield* Layer.build(SessionLock.layer.pipe(Layer.provide(logind))),
+      SessionLock,
+    );
+    const next = yield* watchStates(sessionLock.changes);
+    yield* Effect.addFinalizer(() => sessionLock.unlock);
+    expect((yield* next(() => true)).phase).toBe("unlocked");
+
+    yield* sessionLock.lock("shortcut or CLI");
+    expect((yield* next(isSettled)).phase).toBe("locked");
+
+    const unlocked = yield* Effect.forkChild(sessionLock.unlock, { startImmediately: true });
+    yield* Deferred.await(clearing);
+    yield* sessionLock.lock("shortcut or CLI");
+    yield* Deferred.succeed(cleared, undefined);
+
+    yield* Fiber.join(unlocked);
+    expect((yield* next(isSettled)).phase).toBe("unlocked");
+    expect((yield* next(isSettled)).phase).toBe("locked");
+    expect(hints).toEqual([true, false, true]);
+
+    yield* sessionLock.unlock;
+    expect((yield* next(isUnlocked)).phase).toBe("unlocked");
+    yield* locksAgain(sessionLock, next);
+  }),
+);
+
 /** The lock surface on `connector`, held weakly so the test itself never keeps it alive. */
 const weakSurface = (state: SessionLockState, connector: string) => {
   const entry = state.monitors.find(({ monitor }) => monitor.getConnector() === connector);

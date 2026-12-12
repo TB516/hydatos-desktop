@@ -130,13 +130,13 @@ function BannerWindow(props: {
         return;
       }
 
-      const animation = Adw.TimedAnimation.new(
-        frame,
-        1,
-        0,
-        FADE_OUT_MS,
-        Adw.PropertyAnimationTarget.new(frame, "opacity"),
-      );
+      const animation = new Adw.TimedAnimation({
+        widget: frame,
+        valueFrom: 1,
+        valueTo: 0,
+        duration: FADE_OUT_MS,
+        target: Adw.PropertyAnimationTarget.new(frame, "opacity"),
+      });
       animation.connect("done", () => {
         if (animation.getValueTo() === 0) {
           onHidden();

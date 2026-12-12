@@ -6,7 +6,9 @@ import { render, screen, userEvent, waitFor } from "@gtkx/testing";
 import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import assert from "node:assert";
 import { setTimeout as sleep } from "node:timers/promises";
-import { expect, test } from "vitest";
+import * as Adw from "@gtkx/gi/adw";
+import { expect, onTestFinished, test } from "vitest";
+import { waitForCollected } from "../../../tests/fixtures/gc.ts";
 import { NotificationCenter } from "../../services/notifications/center.ts";
 import { DoNotDisturb } from "../../services/notifications/do-not-disturb.ts";
 import { Notifications } from "../../services/notifications/notifications.ts";
@@ -220,4 +222,37 @@ test("the next banner counts down even when the pointer was over the last one as
   // Its window goes without the pointer ever leaving it, and the next one drops in elsewhere.
   await screen.findByText("Message 2");
   await waitFor(() => expect(screen.queryByText("Message 2")).toBeNull(), { timeout: 4000 });
+});
+
+test("lets go of each banner's animations once it has hidden", async () => {
+  // Nothing else reaches a banner's fade or expiry bar, so this holds each one's target weakly as
+  // it's made, which only its animation holds. Adwaita holds the banner itself only weakly.
+  const targets: Array<WeakRef<Adw.PropertyAnimationTarget>> = [];
+  const newTarget = Adw.PropertyAnimationTarget.new;
+  Adw.PropertyAnimationTarget.new = (object, propertyName) => {
+    const target = newTarget(object, propertyName);
+    targets.push(new WeakRef(target));
+    return target;
+  };
+  onTestFinished(() => {
+    Adw.PropertyAnimationTarget.new = newTarget;
+  });
+  const { send } = await renderBanner({ areAnimationsEnabled: true });
+  let firstBannerTargets = 0;
+
+  for (const id of [1, 2]) {
+    send(id, { expireTimeout: 15_000 });
+    await screen.findByText(`Message ${id}`);
+    await userEvent.click(screen.getByRole(Gtk.AccessibleRole.BUTTON, { name: "Dismiss" }));
+    await waitFor(() => expect(screen.queryByText(`Message ${id}`)).toBeNull());
+    firstBannerTargets ||= targets.length;
+  }
+
+  // Its expiry bar and its fade. React holds on to its last render's state until it renders
+  // again, so only the first banner's have to be gone.
+  expect(firstBannerTargets).toBe(2);
+
+  for (const target of targets.slice(0, firstBannerTargets)) {
+    await waitForCollected(target);
+  }
 });

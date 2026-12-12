@@ -148,13 +148,11 @@ function OsdLevelBar(props: { level: number; warning: boolean }) {
         return;
       }
 
-      animationRef.current = Adw.TimedAnimation.new(
-        bar,
-        0,
-        0,
-        100,
-        Adw.PropertyAnimationTarget.new(bar, "fraction"),
-      );
+      animationRef.current = new Adw.TimedAnimation({
+        widget: bar,
+        duration: 100,
+        target: Adw.PropertyAnimationTarget.new(bar, "fraction"),
+      });
     }
 
     animationRef.current.setValueFrom(bar.getFraction());

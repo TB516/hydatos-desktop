@@ -199,14 +199,14 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
 
     pin(from);
 
-    const animation = Adw.TimedAnimation.new(
-      scroll,
-      from,
-      to,
-      SLIDE_MS,
-      Adw.CallbackAnimationTarget.new((value) => pin(value)),
-    );
-    animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
+    const animation = new Adw.TimedAnimation({
+      widget: scroll,
+      valueFrom: from,
+      valueTo: to,
+      duration: SLIDE_MS,
+      easing: Adw.Easing.EASE_OUT_CUBIC,
+      target: Adw.CallbackAnimationTarget.new((value) => pin(value)),
+    });
     animation.connect("done", () => {
       scroll.setMinContentHeight(-1);
       scroll.setMaxContentHeight(LIST_MAX_HEIGHT);
@@ -215,7 +215,14 @@ function LauncherCard(props: { visible: boolean; onClose: () => void; onRolledSh
     animation.play();
   }, [results]);
 
-  useEffect(() => () => resizeRef.current?.pause(), []);
+  useEffect(
+    () => () => {
+      resizeRef.current?.pause();
+      // The resize's callback reaches this card, so holding on to the resize would keep both alive.
+      resizeRef.current = null;
+    },
+    [],
+  );
 
   const focusEntry = useCallback((entry: Gtk.SearchEntry | null) => {
     if (entry !== null) {

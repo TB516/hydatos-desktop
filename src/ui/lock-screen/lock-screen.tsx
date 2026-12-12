@@ -153,35 +153,25 @@ function LockMonitorContent(props: {
       return;
     }
 
-    const animation = Adw.TimedAnimation.new(
-      box,
-      box.getOpacity(),
-      isUnlocking ? 0 : 1,
-      LOCK_FADE_MS,
-      Adw.PropertyAnimationTarget.new(box, "opacity"),
-    );
-
-    // A connected handler keeps the animation, and through this closure the lock surface, alive
-    // for good, so it's disconnected again even once it has run.
-    let doneHandlerId: bigint | null = null;
+    const animation = new Adw.TimedAnimation({
+      widget: box,
+      valueFrom: box.getOpacity(),
+      valueTo: isUnlocking ? 0 : 1,
+      duration: LOCK_FADE_MS,
+      target: Adw.PropertyAnimationTarget.new(box, "opacity"),
+    });
 
     if (isUnlocking) {
       // Eased at both ends, like the greeter's, so it dissolves rather than cuts.
       animation.setEasing(Adw.Easing.EASE_IN_OUT_CUBIC);
-      doneHandlerId = animation.connect("done", () => onFaded(monitor));
+      animation.connect("done", () => onFaded(monitor));
     } else {
       animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
     }
 
     animation.play();
 
-    return () => {
-      animation.pause();
-
-      if (doneHandlerId !== null) {
-        GObject.signalHandlerDisconnect(animation, doneHandlerId);
-      }
-    };
+    return () => animation.pause();
   }, [isMapped, isUnlocking, onFaded, monitor]);
 
   // The compositor giving this monitor's surface the keyboard makes it the active one, as does it

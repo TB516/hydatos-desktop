@@ -222,16 +222,16 @@ function FadeOut(props: { onFaded: () => void }) {
       return;
     }
 
-    const animation = Adw.TimedAnimation.new(
-      box,
-      0,
-      1,
-      LOCK_FADE_MS,
-      Adw.PropertyAnimationTarget.new(box, "opacity"),
-    );
-    // Eased at both ends, so the screen visibly dissolves into the compositor's first black frame
-    // rather than cutting to it.
-    animation.setEasing(Adw.Easing.EASE_IN_OUT_CUBIC);
+    const animation = new Adw.TimedAnimation({
+      widget: box,
+      valueFrom: 0,
+      valueTo: 1,
+      duration: LOCK_FADE_MS,
+      // Eased at both ends, so the screen visibly dissolves into the compositor's first black
+      // frame rather than cutting to it.
+      easing: Adw.Easing.EASE_IN_OUT_CUBIC,
+      target: Adw.PropertyAnimationTarget.new(box, "opacity"),
+    });
     // `done` comes before GTK draws the last frame, but eased in and out over this short a fade,
     // the frame before it is already all but opaque.
     animation.connect("done", onFaded);

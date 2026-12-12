@@ -176,14 +176,14 @@ export function useDesktopFadeIn(isReady: boolean) {
       return;
     }
 
-    const animation = Adw.TimedAnimation.new(
-      window,
-      window.getOpacity(),
-      1,
-      FADE_IN_MS,
-      Adw.PropertyAnimationTarget.new(window, "opacity"),
-    );
-    animation.setEasing(Adw.Easing.EASE_OUT_CUBIC);
+    const animation = new Adw.TimedAnimation({
+      widget: window,
+      valueFrom: window.getOpacity(),
+      valueTo: 1,
+      duration: FADE_IN_MS,
+      easing: Adw.Easing.EASE_OUT_CUBIC,
+      target: Adw.PropertyAnimationTarget.new(window, "opacity"),
+    });
     animation.play();
 
     return () => animation.pause();

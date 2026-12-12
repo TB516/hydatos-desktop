@@ -2,7 +2,7 @@
 
 Desktop shell (`hydatos-shell`) for Hydatos: TypeScript on Node 26, GTKX 2.0 (React + GTK4/libadwaita/gtk4-layer-shell), Effect 4, `@effect/atom-react`, and a small Rust PAM helper in `native/hydatos-shell-pam/`.
 
-Read [docs/design.md](docs/design.md) for user-facing behavior and scope, [docs/development.md](docs/development.md) for platform/GTKX gotchas and testing details, and `node_modules/effect/AGENTS.md` before writing Effect code.
+Read [docs/design.md](docs/design.md) for the shell's feel, principles and key decisions, [docs/roadmap.md](docs/roadmap.md) for what's next, [docs/development.md](docs/development.md) for platform/GTKX gotchas and testing details, and `node_modules/effect/AGENTS.md` before writing Effect code.
 
 ## Commands
 
@@ -33,6 +33,8 @@ One-way dependencies: `src/ui/` → `src/state/` → `src/services/`. Import fil
 - **GObject/D-Bus signals only tick.** Push into a sliding-1 `Stream.callback` and yield (`Effect.yieldNow`) before reading state or freeing native objects.
 - **Effect vs GLib:** Use Effect `Clock`/`Schedule`/`Effect.sleep` for time and `@effect/platform-node` (`FileSystem`, `ChildProcess`, `Path`, `Socket`) for I/O. Use GLib/GIO only for desktop/GTK boundaries (XDG dirs, D-Bus, `.desktop` apps, monitors, CSS providers).
 - **UI signal handlers must not throw** (an uncaught throw in a GTKX signal handler exits the shell). Trigger atom actions or local UI state only.
+- **Disconnect handlers on short-lived objects.** A connected GTKX signal handler keeps its object, and everything its closure holds, alive. Disconnect handlers you connect by hand (like an animation's `done`, or a monitor's `invalidate`) once they've done their job, or the object leaks.
+- **Log levels:** Info for rare, meaningful events (like locking and unlocking), Warn for real problems someone should look at, Debug for everything else. Info and above reach the journal by default, so keep them quiet.
 - **Public styling API:** `--hydatos-*` CSS variables and `.hydatos-*` classes documented in [README.md](README.md) are user-facing; keep them stable and update `README.md` when adding or changing them.
 - **Lint overrides:** Only inline `// oxlint-disable-next-line <rule> -- <reason>` at real boundaries; unused directives fail `pnpm check`.
 

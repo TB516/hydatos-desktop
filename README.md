@@ -14,6 +14,29 @@ binds {
 
 Start typing to find an app by its name, what kind of app it is or its keywords. ↑ and ↓ (or Tab) pick a different app and Enter starts it. Escape, or a click outside the launcher, closes it. Before you type, it lists the apps you've used most, and most lately, first. It learns this from what you start, with nothing to set up.
 
+## Keyboard shortcuts
+
+The shell doesn't take over any keys itself. Bind them in your compositor to these commands, which the running shell carries out, showing each change on screen:
+
+| Command                                                | What it does                                |
+| ------------------------------------------------------ | ------------------------------------------- |
+| `hydatos-shell launcher toggle`                        | Opens or closes the app launcher            |
+| `hydatos-shell lock`                                   | Locks the screen                            |
+| `hydatos-shell volume up`, `down` or `mute`            | Changes the volume, or mutes and unmutes it |
+| `hydatos-shell mic mute`                               | Mutes or unmutes the microphone             |
+| `hydatos-shell brightness up` or `down`                | Changes the screen brightness               |
+| `hydatos-shell media play-pause`, `next` or `previous` | Controls the music or video that's playing  |
+
+For example, in niri:
+
+```kdl
+binds {
+    XF86AudioRaiseVolume allow-when-locked=true { spawn "hydatos-shell" "volume" "up"; }
+    XF86AudioPlay allow-when-locked=true { spawn "hydatos-shell" "media" "play-pause"; }
+    Super+Alt+L { spawn "hydatos-shell" "lock"; }
+}
+```
+
 ## Set a wallpaper
 
 The shell draws a wallpaper behind your windows on every monitor, a plain dark color until you pick one under `wallpaper` in your [settings](#change-settings). The lock screen shows the same wallpaper, dimmed so the clock stays readable, unless you give it its own.

@@ -1,111 +1,163 @@
-# Development notes
+# Development
 
-Non-obvious architecture, platform constraints, build pipeline, and testing setup. For user-facing behavior and scope, see [design.md](design.md). For day-to-day commands and coding rules, see [AGENTS.md](../AGENTS.md).
+How `hydatos-shell` is put together, the platform gotchas behind its less obvious code, and how it's built, shipped and tested. Read this before your first change.
 
-## Runtime & Dependencies
+Other docs:
 
-The shell runs TypeScript on Node 26 with GTKX 2.0 (React + GTK4/libadwaita/gtk4-layer-shell), Effect 4, and `@effect/atom-react`. Versions in `package.json` stay pinned exactly.
+- [AGENTS.md](../AGENTS.md): the short list of commands and rules every change follows.
+- [design.md](design.md): how the shell should feel, its principles and the decisions behind them.
+- [roadmap.md](roadmap.md): what's planned next.
 
-- **GIR libraries** (`Wp-0.5`, `NM-1.0`, `UPowerGlib-1.0`, `Polkit-1.0`, `PolkitAgent-1.0`) are generated from the OS image's GIR files (`gtkx codegen`).
-- **Direct D-Bus services** (logind, BlueZ, power-profiles-daemon, UPower keyboard backlight, tray, notifications, MPRIS, polkit agent registration) go through `src/services/dbus/client.ts` and `src/services/dbus/server.ts`.
-- **Single package** until `hydatos-settings` starts, at which point this repo becomes a pnpm workspace.
+## Orientation
 
-## Platform & Service Gotchas
+The shell is TypeScript on Node 26, with GTKX 2.0 (React on GTK4, libadwaita and gtk4-layer-shell), Effect 4 and `@effect/atom-react`. `src/index.tsx` is one `effect/cli` program: with no subcommand it starts the shell, `greeter` starts the greetd login screen, and the rest (`lock`, `volume`, `media`…) are small CLI commands.
 
-### General
+### Code layout
 
-- **Shared runtime & optional services:** Every service shares one `Atom.runtime` kept alive in `src/state/runtime.ts`. Optional services connect lazily on first use and report `available: false` (or `null`) when their daemon or hardware is missing so a missing dependency never fails the runtime.
-- **No auto-start on D-Bus:** `callDBus` passes `NO_AUTO_START` so optional daemons read as unavailable rather than being activated. Only `Polkit` explicitly calls `startDBusService` before registering its agent, since `polkitd` is bus-activated on demand.
-- **Signals only tick:** GObject/D-Bus signal handlers push an empty tick into a `sliding(1)` `Stream.callback`, and the stream yields (`Effect.yieldNow`) before reading state or mutating native objects. This coalesces signal bursts and avoids re-entering GObject signal emission.
-- **Unpacking replies inside `Effect.try`:** `callDBus` runs its `read` callback inside `Effect.tryPromise` so malformed D-Bus replies become `DBusCallFailed` instead of uncaught defects.
+Dependencies only point one way: `src/ui/` → `src/state/` → `src/services/`.
 
-### Audio & Privacy (`src/services/audio/`)
+- **`src/services/`**: Effect services for everything outside the process: D-Bus daemons, PipeWire, NetworkManager, Wayland protocols, files. Direct D-Bus calls go through `src/services/dbus/client.ts`, and the objects the shell exports (notifications, tray watcher, polkit agent) through `server.ts`.
+- **`src/state/`**: atoms over those services. `runtime.ts` builds the one shared `Atom.runtime`, and `greeter.ts` builds the greeter's smaller one.
+- **`src/ui/`**: GTKX components, one folder per surface (bar, launcher, lock screen, greeter…), plus shared pieces in `components/` and timings in `motion.ts`.
+- **`src/cli/`**: the CLI subcommands. They never load GTK: each calls one of the running shell's `GApplication` actions over D-Bus (`org.gtk.Actions`, through `ShellActions`) and exits.
+- **`native/hydatos-shell-pam/`**: the Rust helper the lock screen runs to check passwords (see [PAM helper](#pam-helper)).
+- **`packaging/`**: the launcher script and systemd user unit the OS installs.
+- **`scripts/`**: builds for the test sway, the PAM helper and the settings JSON Schema.
+- **`tests/`**: shell-level tests and the fixtures every UI test shares.
 
-- **WirePlumber plugins use runtime action signals** with no GIR bindings, invoked via `GObject.signalEmitv` and `GObject.signalConnectClosure`. Volumes use WirePlumber's cubic scale (`mixer-api`, matching `wpctl` and GNOME).
-- **`wp_init` flags:** Only pass `PIPEWIRE | SPA_TYPES`. Enabling WirePlumber's log flags takes over GLib's log handler and aborts if called twice.
-- **Yield before teardown:** Effect resumes fibers synchronously inside the GObject signal that woke them. Always `Effect.yieldNow` before freeing WirePlumber objects or calling back into a plugin, or disconnecting inside a signal handler crashes the process.
-- **Serialized mutations:** Volume and default-device changes run one at a time and wait (up to 1s) for WirePlumber's `changed` signal so rapid key repeats don't step from a stale value.
-- **Privacy detection** inspects PipeWire's graph for running input streams linked to a microphone, camera (video source with a hardware device), or screencast (video source without one), ignoring idle streams, level meters, and speaker monitors.
+The GIR libraries GTKX doesn't ship (`Gtk4SessionLock-1.0`, `NM-1.0`, `Wp-0.5`, `Polkit-1.0`, `PolkitAgent-1.0`, `UPowerGlib-1.0` and others, listed in `gtkx.config.ts`) are generated from the system's GIR files by `gtkx codegen`, which `pnpm check` runs.
 
-### System Services
+This is a single package. It becomes a pnpm workspace once `hydatos-settings` starts.
 
-- **NetworkManager (`src/services/network/`):** `NM.Device.filterConnections` is marked unsafe for bindings ([gobject-introspection#305](https://gitlab.gnome.org/GNOME/gobject-introspection/-/issues/305)) and crashes libnm on client teardown; check saved connections one by one with `Device.connectionValid` instead. New personal Wi-Fi joins scope credentials to the user when system-wide saves aren't permitted and forget half-made connections on failure/cancel.
-- **Bluetooth (`src/services/bluetooth.ts`):** `PropertiesChanged` only triggers a re-read for shown fields (`Paired`, `Connected`, `Alias`, `Name`, `Icon`) to ignore high-frequency RSSI/advertising chatter during scans.
-- **DarkStyle (`src/services/dark-style.ts`):** Opening a missing GSettings schema aborts the process; always look up the schema source first and report unavailable if absent.
-- **Logind (`src/services/logind.ts`):** Logout stops `graphical-session.target` on the user systemd bus rather than calling `Session.Terminate` — `Session.Terminate` leaves compositor user units like `niri.service` alive, causing the next login to bounce back to the greeter.
-- **Session lock (`src/services/session-lock.ts`, `src/state/lock-screen.ts`, `src/ui/lock-screen/`):** `SessionLock` is the only code that talks to `gtk4-session-lock`. One fiber takes lock and unlock requests off a queue, one at a time in arrival order, so there are no flags to keep in step: a lock while locked does nothing, an unlock while unlocked returns straight away, an unlock queued behind a lock still waiting on the compositor runs once it confirms (and does nothing if it's refused), and a lock queued behind an unlock locks again after it. Each lock gets a fresh `Instance`, dropped once that lock ends, so nothing a refused lock leaves behind (the library's `failed` is sticky) can affect the next. Its `monitor` handler makes that monitor's bare `Gtk.Window` (with `.hydatos-lock-window`, styled dark, so a surface shows dark before the lock screen fills it rather than the compositor's fallback red) and calls `assignWindowToMonitor` right there, then publishes `{ id, monitor, window }` in the state. The window lasts the monitor's lifetime in that lock: `invalidate` drops it, and the library destroys it, and a returning monitor is a new `Gdk.Monitor` that gets one new window. Since nothing else ever assigns a window, a second lock surface for an output, the protocol error that crashed v0.1.10 when a reconnected monitor's late connector remounted its window, can't happen. The lock screen never creates or destroys lock windows: it portals its content into them with `createPortal`, keyed by ID, so a React remount only refills the same window, and its monitor-activation controllers sit on the content root. Unmounting a portal after the library has destroyed its window is safe. Closing the lock's scope only disconnects handlers and never calls `unlock()`, so a shell that stops while locked leaves the session locked. `SessionLock` sets logind's `LockedHint` right after asking the compositor to lock, without waiting for logind, and clears it once fully unlocked or refused (each call waits at most a second on logind); `logindLockWatcher` locks straight away if the hint is already set when it starts. At info, the journal gets only each lock's start, with what asked for it (`LockTrigger`: idle, logind, left locked, shortcut or CLI, or Quick Settings), and each unlock; at warning, a refused lock, the compositor ending a lock by itself (which leaves the session unlocked without a password), locking again at startup and `LockedHint` failures; everything else is at debug. `gtk4-session-lock` 1.3 keeps windows it released (on unlock, or when their monitor goes) in its list of lock surfaces until they're finalized, which waits on JavaScript's garbage collector, so new lock surfaces log a harmless `gtk_native_get_surface: assertion 'GTK_IS_NATIVE (self)' failed` critical until then. Anything that still holds a window keeps that critical coming on every later lock, so the lock lets go of each window as soon as it's released: a monitor's `invalidate` handler disconnects itself, and the lock screen disconnects its fade-out's `done` handler, since a connected GTKX handler keeps its object, and whatever its closure holds, alive. React still holds the last lock's state until the lock screen renders the next one. The leak tests (`waitForCollected` in `tests/fixtures/gc.ts`, with the `ui` workers running under `--expose-gc`) check a released window is collected; `failOnGtkCriticals` (`tests/fixtures/gtk-criticals.ts`) fails the lock tests on any other GTK, GDK or `gtk4-session-lock` critical (the library logs under the default domain).
-- **Launcher (`src/services/launcher/launcher.ts`):** `launchUrisAsManagerWithFds` passes `/dev/null` for stdin/stdout/stderr (opened via `node:fs` because Effect's `File` doesn't expose raw fds). Without this, close-on-exec stdio leaves launched apps with closed fds 0–2, causing their first socket (e.g. D-Bus) to land on fd 1 and break on stray `printf` output.
-- **Settings (`src/services/settings/`):** JSON Schema is generated from the Effect Schema (`scripts/generate-schema.ts`), never hand-written. File watching watches the parent directory (walking up to the nearest existing ancestor when missing) because editors save via atomic rename; 50ms debounce coalesces multi-step saves.
-- **Tailscale (`src/services/tailscale.ts`):** Talks HTTP to `tailscaled`'s LocalAPI over its Unix socket with `NodeHttpClient.layerNodeHttpOptions({ socketPath })`. Requests must use the host `local-tailscaled.sock`, or tailscaled answers 403. Bus messages from `watch-ipn-bus` only tick (into a sliding-1 `Stream.callback`) and the state is re-read from `status`, `prefs`, `profiles/` and `profiles/current`, so the shell never parses netmaps. `Stream.retry` reconnects after the bus drops, with its backoff starting over once a message arrives, and the retry schedule's `tap` ticks so the state reads unavailable meanwhile. Changes go through `PATCH prefs` with `MaskedPrefs` (`…Set` flags) and `POST profiles/<id>`.
-- **Wayland protocols (`src/services/wayland-wire.ts`, `idle-monitor.ts`):** Protocols GTK doesn't expose (`ext-idle-notify-v1`) run over Effect's `Socket` on `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`. `IdleMonitor` uses `get_idle_notification` (respecting media idle inhibitors).
+### Running, testing and building
 
-### GTKX, Layer-Shell & UI Rules
+Tools come from `mise` (`mise install`), then `pnpm install`.
 
-- **Keep the app alive:** Call `application.hold()` at startup so disconnecting the last monitor doesn't quit the shell.
-- **Layer-shell bar keyboard timing:** Bars stay at `KeyboardMode.NONE` when closed (leaving `ON_DEMAND` causes niri to keep focus on the bar and break Alt+Tab). Because popups only receive keyboard input if their parent bar already allowed it before mapping, a capture-phase press switches the bar to `ON_DEMAND` ahead of the release that opens a dropdown, and drops back to `NONE` after 300ms if no dropdown opened. `BarDropdown` tracks open count via `BarDropdownTracker`.
-- **Overlays & dialogs:** `OverlayWindow` handles Escape on key **release** (so the release never leaks to underlying windows) and accepts an `interactive` flag so children with their own close animation (the launcher's 220ms roll-up) can immediately return keyboard focus and clicks while finishing the animation. `DialogWindow` shares modal chrome across Polkit, power, and Wi-Fi dialogs, and `FadeRevealer` with `useLastShown` (`components/fade-revealer.tsx`) gives overlays, dialogs and the OSD the same fade-out-then-unmount plumbing. Shared animation timings live in `src/ui/motion.ts`.
-- **Lazy dropdowns:** `BarDropdown` mounts its contents on the first open and keeps them, which keeps every menu and panel off the startup path. GTK picks a popover's focus when it shows, before React commits that first mount, so `BarDropdown` sets focus itself afterwards: menus focus their first control, while panels keep focus on the popover itself so Space or Enter can't accidentally dismiss the newest notification's `×` (Escape still closes and Tab steps into the controls).
-- **Fades:** Desktop fade-ins (`useDesktopFadeIn`), the lock screen's fade in and out, and the greeter's fade-out are `Adw.TimedAnimation`s on widget `opacity`, so both finish straight away when `gtk-enable-animations` is off or the widget is unmapped (which UI tests rely on), tests can read the result with `getOpacity()`, and a window hidden at `opacity: 0` from its ref never flashes before its first frame. `DesktopReveal` holds the wallpapers and bars that mount together until all have mapped and loaded, or `revealDeadline` (500ms, Effect time) passes. `WallpaperSurface`'s `instant` skips the stack crossfade while its window is still hidden. The greeter's 200ms ease-in-out fade-out exits on `done`: that fires before GTK draws the last frame, but the one before it is already effectively opaque. The lock screen fades the content it portals into each lock window rather than the window, so the lock surface itself stays opaque whatever the compositor draws behind it. A right password sets `lockUnlocking` instead of unlocking: the prompt stays dimmed, every monitor fades out over 200ms, and `finishUnlock` releases the lock once all have finished (straight away with animations off or no monitors), or after `LOCK_FADE_LIMIT_MS` (1s) at the latest, so a stuck or missing animation can't keep the session locked.
-- **Popover focus retention:** Disabled GTK buttons eject keyboard focus out of popovers and break Escape. Controls like Clear, Today, and unavailable media buttons stay sensitive and toggle `focusable`/`canTarget` instead.
-- **Bundled icons:** Custom icons are imported with GTKX's `?icon` query (like `./tailscale-symbolic.svg?icon`), which bundles them into `gtkx.gresource` under the app's resource path, where GTK's icon theme finds them. A `-symbolic` file name makes GTK recolor it with the text color. `gtkx build` writes `dist/gtkx.gresource` beside the bundle, which the OS installs with the rest of `dist/`.
-- **Scrolling in popovers:** A `GtkScrolledWindow` with `propagateNaturalHeight` inside the Quick Settings popover closes the popover when its drawer opens, so scrolling lists there keep a fixed height.
-- **Fixed panel width:** Ellipsizing GTK labels report their full unwrapped natural width (even inside closed revealers), which widens Quick Settings and the clock column. Long labels use `FittedLabel` (`src/ui/components/fitted-label.tsx`).
-- **Sliders:** Only react to `change-value` (user input) and hold the dragged value while an async write is in flight so stale system events don't pull the thumb back.
-- **Notifications & wallpapers:** Notification body markup is rebuilt via `toSafeMarkup` (never trusted as raw Pango markup). `WallpaperSurface` shares decoded `Gdk.Texture`s by path via an atom family and crossfades only after the new image loads. Images decode with `GdkPixbuf.Pixbuf.newFromStreamAsync` (on GIO's worker threads, cancelled when the atom is dropped) into a `Gdk.MemoryTexture`, since `Gdk.Texture.newFromFilename` blocks the main thread and `Gdk.Texture.newForPixbuf` is deprecated. Glycin (`Gly-2`) would be GTK's recommended loader, but needs its sandboxed loaders and `bwrap` at runtime and its GIR files in CI.
-- **Active monitor:** The lock screen and greeter render their interactive content on one monitor only (`useActiveMonitor` + `monitorActivationControllers` in `src/ui/components/active-monitor.tsx`), so state that must survive the move (lock mode and password, the greeter's typed response) lives in atoms rather than widgets.
-- **Logger:** One global syslog-prefixed stderr logger (`Atom.runtime.addGlobalLayer`) so `journalctl --user -u hydatos-shell -p err` filters cleanly.
+- `pnpm dev --headless` runs the shell on a private headless display. Plain `pnpm dev` attaches it to your live session.
+- `pnpm check` runs codegen, type-aware lint, formatting checks and the Rust checks.
+- `pnpm test` builds the test sway and PAM helper on first run, then runs Vitest (see [Testing](#testing)).
+- `pnpm build` bundles to `dist/`, with the PAM helper and `settings.schema.json`.
 
-### Greeter (`src/services/greeter/`, `src/state/greeter.ts`)
+## Patterns that hold everywhere
 
-- **Own runtime:** `greeterRuntime` builds only greetd, users, sessions, settings, time zone, logind and monitors, so none of the session daemons (notifications, tray, MPRIS, idle, polkit, session lock) start in the greeter. `src/ui/greeter/` must only use atoms from `state/greeter.ts` (plus runtime-free ones like `state/wallpaper.ts`), never `shellRuntime` atoms, or the whole shell layer gets built.
-- **One greetd connection:** greetd drops a login in progress when its connection closes, so `Greetd` keeps one connection (an `RcRef` with infinite idle time) and serializes requests; a failed or interrupted request invalidates it so the next one reconnects.
-- **argv and exit:** GTKX hands `process.argv` to `GApplication.run`, which would treat `greeter` as a file to open, so `startGreeter` clears the parsed arguments first. greetd only starts the session after the greeter exits, and open GLib sources and file watchers would keep Node alive, so `runMain`'s teardown always calls `process.exit`.
+- **One runtime, optional everything.** Every service shares one `Atom.runtime`, kept alive in `src/state/runtime.ts`. Optional services connect on first use and report `available: false` (or `null`) when their daemon or hardware is missing, so one missing dependency never takes the shell down.
+- **D-Bus never auto-starts services.** `callDBus` passes `NO_AUTO_START`, so an optional daemon that isn't running reads as unavailable instead of being activated. `Polkit` is the exception: `polkitd` is bus-activated on demand, so it calls `startDBusService` before registering the agent.
+- **Signals only tick.** GObject and D-Bus signal handlers push an empty tick into a `sliding(1)` `Stream.callback`, and the stream yields (`Effect.yieldNow`) before reading state or touching native objects. That coalesces bursts of signals and keeps the shell from re-entering a GObject signal while it's still being emitted.
+- **Logging goes to the journal.** One global logger writes logfmt to stderr with a syslog `<N>` prefix, so `journalctl --user -u hydatos-shell -p err` filters by level.
 
 ### Effect vs GLib
 
 1. **Time is always Effect** (`Clock`, `Schedule`, `Effect.sleep`), never `GLib.timeout_add`, so `TestClock` and fake timers control it.
-2. **Default to Effect's platform services** (`FileSystem`, `ChildProcess`, `Path`, `Socket`) over `node:*` or GLib. Use GLib/GIO only when touching desktop/GTK objects (XDG dirs, D-Bus, `.desktop` apps, monitors, CSS providers).
-3. **Don't bounce across boundaries:** Once data goes straight into a GTK/GLib API (e.g. `Gtk.CssProvider` watching `style.css`), keep that job in GLib.
-4. **Long-lived child processes** launched via Effect's `ChildProcess` need `detached: false` + `handle.unref` (otherwise Effect terminates the child's process group on exit/interruption).
+2. **I/O defaults to Effect's platform services** (`FileSystem`, `ChildProcess`, `Path`, `Socket`) over `node:*` or GLib. GLib/GIO is for desktop and GTK objects: XDG dirs, D-Bus, `.desktop` apps, monitors, CSS providers. The rare `node:*` exception is for something Effect doesn't expose, like the launcher's raw `/dev/null` file descriptors.
+3. **Don't bounce across the boundary.** Once data goes straight into a GTK or GLib API (like `Gtk.CssProvider` watching `style.css`), keep that whole job in GLib.
+4. **Long-lived child processes** started with Effect's `ChildProcess` need `detached: false` and `handle.unref`, or Effect kills the child's process group when the shell exits or the fiber is interrupted.
 
-## Tooling, Packaging & Shipping
+## Service gotchas
 
-- **Lint & type-check:** `oxlint.config.ts` combines `@cloudflare/oxlint-config` with `@effect/tsgo`'s `correctness` and `antipattern` presets, running type-aware via `oxlint-tsgolint`. `pnpm check` passes `--type-check` on the CLI so TypeScript errors are checked in one pass without making Zed's `oxlint` LSP duplicate them alongside `typescript-ls`. Unused `oxlint-disable` directives fail `pnpm check`.
-- **Packaging (`packaging/`):**
-  - `packaging/hydatos-shell` (`/usr/bin/hydatos-shell`) runs `/usr/lib/hydatos-shell/bundle.mjs` (or `$HYDATOS_SHELL_DIR`) using the image's private Node (`/usr/libexec/hydatos/node`) and sets `LD_PRELOAD=libgtk4-layer-shell.so.0` only when starting the shell or `greeter` (not the other CLI subcommands). `gtk4-layer-shell` must preload before `libwayland-client`. It also sets `NODE_COMPILE_CACHE` to `$XDG_CACHE_HOME/hydatos-shell` when unset, so warm starts reuse V8 bytecode; `src/index.tsx` clears that wrapper-set variable at startup (alongside `LD_PRELOAD`) so launched apps don't inherit it. `gtkx build` already minifies the bundle.
-  - `packaging/hydatos-shell.service` ties to `graphical-session.target` and sets `SuccessExitStatus=130` so Effect's normal stop exit code isn't marked failed on logout.
-- **BuildStream & releases:** Releases are `0.x` git tags. The OS repo builds `hydatos-shell` offline with its local `pnpm` BuildStream plugin against the image's GIR files, and builds the PAM helper separately as a `cargo` element from `native/hydatos-shell-pam/Cargo.lock`.
-- **CI (`.github/workflows/ci.yml`):** Runs `pnpm check`, `pnpm test`, and `pnpm build` in a Fedora 45 container, caching the test sway build, Cargo target dir, and pnpm store.
+### Audio and privacy (`src/services/audio/`)
 
-### PAM Helper (`native/hydatos-shell-pam/`)
+- **WirePlumber plugins have no GIR bindings.** Their actions are runtime signals, called through `GObject.signalEmitv` and `GObject.signalConnectClosure`. Volumes use `mixer-api`'s cubic scale, matching `wpctl` and GNOME.
+- **Yield before teardown.** Effect resumes a fiber synchronously inside the GObject signal that woke it. Freeing a WirePlumber object, calling back into a plugin or disconnecting a handler from there crashes the process, so always `Effect.yieldNow` first.
+- **Changes run one at a time.** Volume and default-device changes are serialized and each waits (up to 1s) for WirePlumber's `changed` signal, so holding a volume key never steps from a stale value.
+- **Privacy detection** reads PipeWire's graph for running input streams linked to a microphone, a camera (a video source with a hardware device) or a screencast (a video source without one), and ignores idle streams, level meters and speaker monitors.
 
-A small Rust binary (`#![forbid(unsafe_code)]`, `pam-client2` + `zeroize`) that reads the password from stdin (no trailing newline), takes the username as argv[1], and exits `0` on success, `1` for a wrong password (PAM's `AUTH_ERR`, `CRED_INSUFFICIENT` or `MAXTRIES`), or `2` for anything else (no PAM service, a module asking something it can't answer, an expired or locked account), with PAM's reason on stderr. The shell logs exit `1` at Debug and exit `2` at Warn, and refuses the unlock either way. It answers only the first PAM prompt (avoiding `systemd-homed` retry lockouts), allows expired passwords so a session never stays permanently locked, and checks `/etc/pam.d` then `/usr/lib/pam.d` for `hydatos-shell`, `system-auth`, `common-auth`, and `login`.
+### Other services
 
-`scripts/build-pam-helper.ts` builds into `.cache/pam/target` and copies the binary to `.cache/pam/` (pointed to by `HYDATOS_SHELL_PAM_HELPER` in `mise.toml`) or `dist/` during `pnpm build`. Manual check: `printf '%s' 'password' | .cache/pam/hydatos-shell-pam "$USER"; echo $?`.
+- **Bluetooth (`src/services/bluetooth.ts`):** Only `PropertiesChanged` for the shown fields (`Paired`, `Connected`, `Alias`, `Name`, `Icon`) triggers a re-read, which ignores the RSSI and advertising chatter of a scan.
+- **Settings (`src/services/settings/`):** The JSON Schema for `settings.jsonc` is generated from the Effect Schema (`scripts/generate-schema.ts`), never written by hand. The settings file is watched through its parent directory (or the nearest existing ancestor) because editors save by atomic rename, with a 50ms debounce over multi-step saves.
+- **Tailscale (`src/services/tailscale.ts`):** Talks HTTP to `tailscaled`'s LocalAPI over its Unix socket. IPN bus messages only tick, and the state is re-read from `status`, `prefs` and `profiles/`, so the shell never parses netmaps. Changes go through `PATCH prefs` with `MaskedPrefs` and `POST profiles/<id>`.
+- **Wayland protocols (`src/services/wayland-wire.ts`, `idle-monitor.ts`):** Protocols GTK doesn't expose (`ext-idle-notify-v1`) run over Effect's `Socket` on `$XDG_RUNTIME_DIR/$WAYLAND_DISPLAY`.
+
+### Session lock
+
+Files: `src/services/session-lock.ts`, `src/state/lock-screen.ts`, `src/ui/lock-screen/`.
+
+**One controller.** `SessionLock` is the only code that talks to `gtk4-session-lock`. A single fiber takes lock and unlock requests off a queue, one at a time in arrival order, so there are no flags to keep in step. A lock while locked does nothing, and an unlock while unlocked returns straight away. An unlock queued behind a pending lock waits for the compositor's answer, and does nothing if the lock is refused. A lock cancels any unlock requested before it, so the session never briefly unlocks in between.
+
+**A fresh `Instance` per lock.** Each lock gets its own library instance, dropped when that lock ends. The library's `failed` state is sticky, so reusing an instance would let one refused lock break every later one.
+
+**Windows belong to the lock, not the UI.** The instance's `monitor` handler creates that monitor's bare `Gtk.Window` (with `.hydatos-lock-window`, styled dark so a surface never shows the compositor's fallback red before content arrives), assigns it with `assignWindowToMonitor` right there, and publishes it in the state. The library destroys the window when the monitor goes or the lock ends, and a returning monitor is a new `Gdk.Monitor` with a new window. Since nothing else assigns windows, an output can never get a second lock surface. That protocol error is what crashed v0.1.10 when a reconnected monitor's window remounted. The lock screen never creates or destroys lock windows: it portals its content into them with `createPortal`, keyed by ID, so a React remount only refills the same window. Unmounting a portal after the library has destroyed its window is safe.
+
+**Left locked stays locked.** `SessionLock` sets logind's `LockedHint` alongside asking the compositor to lock, and clears it once fully unlocked or refused (each call waits at most 1s on logind). Stopping the shell only disconnects handlers and never calls `unlock()`. On startup, `logindLockWatcher` locks straight away if the hint is still set, so a restarted shell picks the lock back up.
+
+**Unlocking fades first.** A right password sets `lockUnlocking` rather than unlocking. Every monitor fades out over 200ms, then `finishUnlock` releases the lock, straight away with animations off or no monitors, and after `LOCK_FADE_LIMIT_MS` (1s) at the latest, so a stuck animation can't keep the session locked. The lock screen fades the content it portals in, not the window, so the lock surface itself stays opaque.
+
+**Released windows must be collectable.** `gtk4-session-lock` 1.3 keeps every window it released (on unlock, or when its monitor goes) in its surface list until the window is finalized, which waits on JavaScript's garbage collector. Until then, each new lock surface logs a harmless `gtk_native_get_surface: assertion 'GTK_IS_NATIVE (self)' failed` critical. Anything still holding a window keeps that critical coming on every later lock. A connected GTKX handler keeps its object, and whatever its closure holds, alive, so the lock disconnects each monitor's `invalidate` handler as soon as it fires, and the lock screen disconnects its fade-out's `done` handler. React still holds the last lock's state until it renders the next one.
+
+**Logging.** At info, each lock's start with what asked for it (`LockTrigger`: idle, logind, left locked, shortcut or CLI, Quick Settings) and each unlock. At warning, a refused lock, the compositor ending a lock by itself (which leaves the session unlocked without a password), locking again at startup and `LockedHint` failures. Everything else is debug.
+
+### Greeter
+
+Files: `src/services/greeter/`, `src/state/greeter.ts`, `src/ui/greeter/`.
+
+- **Its own runtime.** `greeterRuntime` builds only greetd, users, sessions, the last session, settings, time zone, logind and monitors, so none of the session daemons (notifications, tray, MPRIS, idle, polkit, session lock) start at the login screen. `src/ui/greeter/` only uses atoms from `state/greeter.ts` (plus runtime-free ones like `state/wallpaper.ts`). One `shellRuntime` atom would build the whole shell layer.
+- **One greetd connection.** greetd drops a login in progress when its connection closes, so `Greetd` keeps one connection open (an `RcRef` that never idles out) and sends one request at a time. A failed or interrupted request drops it, so the next one reconnects.
+
+## GTKX and UI gotchas
+
+- **Overlays and dialogs.** `OverlayWindow` handles Escape on key release, so the release never leaks to the window underneath. Its `interactive` flag lets a child with its own close animation (the launcher's roll-up) hand back keyboard focus and clicks while it finishes. `DialogWindow` shares modal chrome across the polkit, power and Wi-Fi dialogs.
+- **Lazy dropdowns.** `BarDropdown` mounts its contents on the first open and keeps them, which keeps every menu and panel off the startup path. GTK picks a popover's focus before that first mount commits, so `BarDropdown` sets focus itself afterwards.
+- **Fades are `Adw.TimedAnimation`s on `opacity`.** Desktop fade-ins (`useDesktopFadeIn`), the lock screen and the greeter's fade-out all animate widget opacity. They finish straight away when `gtk-enable-animations` is off or the widget is unmapped (which UI tests rely on), tests can read the result with `getOpacity()`, and a window hidden at `opacity: 0` never flashes before its first frame. `FadeRevealer` with `useLastShown` gives overlays, dialogs and the OSD the same fade-out-then-unmount plumbing, and shared timings live in `src/ui/motion.ts`.
+- **Disabled buttons break popovers.** A disabled GTK button ejects keyboard focus from its popover, which breaks Escape. Controls like Clear, Today and unavailable media buttons stay sensitive and toggle `focusable` and `canTarget` instead.
+- **No natural-height scrolling in Quick Settings.** A `GtkScrolledWindow` with `propagateNaturalHeight` inside the Quick Settings popover closes it when its drawer opens, so scrolling lists there keep a fixed height.
+- **Ellipsized labels still ask for their full width**, even in closed revealers, which would widen Quick Settings and the clock column. Long labels use `FittedLabel`.
+- **Sliders** only react to `change-value` (user input) and hold the dragged value while an async write is in flight, so stale system events don't pull the thumb back.
+- **Bundled icons.** Custom icons are imported with GTKX's `?icon` query (like `./tailscale-symbolic.svg?icon`), which bundles them into `dist/gtkx.gresource` under the app's resource path, where GTK's icon theme finds them. A `-symbolic` name makes GTK recolor the icon with the text color.
+- **Notifications and wallpapers.** Notification body markup is rebuilt by `toSafeMarkup`, never trusted as raw Pango markup. Wallpapers decode with `GdkPixbuf.Pixbuf.newFromStreamAsync` (on GIO's worker threads, cancelled when the atom is dropped) into a `Gdk.MemoryTexture`, because `Gdk.Texture.newFromFilename` blocks the main thread. Decoded textures are shared by path, and `WallpaperSurface` crossfades only once the new image has loaded. Glycin (`Gly-2`) would be GTK's recommended loader, but it needs its sandboxed loaders and `bwrap` at runtime and its GIR files in CI.
+- **One active monitor.** The lock screen and greeter show their interactive content on one monitor at a time (`useActiveMonitor` and `monitorActivationControllers` in `src/ui/components/active-monitor.tsx`). State that must survive moving to another monitor (lock mode, the typed password or greeter response) lives in atoms, not widgets.
+
+## Build, packaging and release
+
+- **Lint and type-check.** `oxlint.config.ts` combines `@cloudflare/oxlint-config` with `@effect/tsgo`'s `correctness` and `antipattern` presets, type-aware through `oxlint-tsgolint`. `pnpm check` adds `--type-check` on the command line, so TypeScript errors come out in the same pass without Zed's oxlint LSP duplicating `typescript-ls`. Unused `oxlint-disable` directives fail the check.
+- **Launcher script (`packaging/hydatos-shell`).** Installed as `/usr/bin/hydatos-shell`. It runs `/usr/lib/hydatos-shell/bundle.mjs` (or `$HYDATOS_SHELL_DIR`, like `./dist`) with the `node` beside the bundle, which the OS links to its private Node, falling back to `node` on `PATH`. For the shell and `greeter` only, it preloads `libgtk4-layer-shell.so.0`, which has to load before `libwayland-client`. It also points `NODE_COMPILE_CACHE` at `$XDG_CACHE_HOME/hydatos-shell` when unset, so later starts reuse compiled bytecode. At startup, `src/index.tsx` removes only its own `libgtk4-layer-shell.so.0` entry from `LD_PRELOAD`, and clears `NODE_COMPILE_CACHE` only when the launcher set it (marked by `HYDATOS_OWNED_COMPILE_CACHE`), so launched apps don't inherit them.
+- **systemd unit (`packaging/hydatos-shell.service`).** Tied to `graphical-session.target`, with `SuccessExitStatus=130` because that's Effect's exit code for a normal stop.
+- **Releases** are `v0.x` git tags. The OS repo's `hydatos-shell` BuildStream element builds a tag offline with its local `pnpm` source plugin against the image's GIR files, vendors the PAM helper's crates from `native/hydatos-shell-pam/Cargo.lock` with a `cargo2` source, and runs `pnpm build`.
+- **CI (`.github/workflows/ci.yml`)** runs `pnpm check`, `pnpm test` and `pnpm build` in a Fedora 45 container, which has the system libraries and GIR files closest to the Hydatos image. It caches the test sway, the PAM helper's Cargo build and the pnpm store.
+
+### PAM helper
+
+`native/hydatos-shell-pam/` is a small Rust binary (`#![forbid(unsafe_code)]`, `pam-client2` and `zeroize`). It takes the username as its argument and the password on stdin with no trailing newline, and exits:
+
+- `0` when PAM accepts the password;
+- `1` for a wrong password (PAM's `AUTH_ERR`, `CRED_INSUFFICIENT` or `MAXTRIES`);
+- `2` for anything else (no PAM service, a module asking something it can't answer, an expired or locked account), with PAM's reason on stderr.
+
+The shell refuses the unlock either way, logging exit `1` at debug and exit `2` at warning. The helper answers only the first PAM prompt, so modules that re-prompt (like `pam_systemd_home`) can't replay a wrong password into a lockout. It accepts expired passwords, since changing one isn't the lock screen's job and the session must never stay locked. It uses the first of `hydatos-shell`, `system-auth`, `common-auth` and `login` found in `/etc/pam.d` or `/usr/lib/pam.d`.
+
+`scripts/build-pam-helper.ts` builds into `.cache/pam/target` and copies the binary to `.cache/pam/` (where `HYDATOS_SHELL_PAM_HELPER` in `mise.toml` points) or, during `pnpm build`, to `dist/`. To try it by hand: `printf '%s' 'password' | .cache/pam/hydatos-shell-pam "$USER"; echo $?`.
 
 ## Testing
 
-Vitest runs two projects with `TZ=UTC` and `LC_ALL=en_US.UTF-8`:
+Vitest runs two projects, both with `TZ=UTC` and `LC_ALL=en_US.UTF-8`:
 
-- **`logic`** (`src/**/*.test.ts`): Plain Node. Can import `@gtkx/gi/gdk` and `@gtkx/gi/gio`, but never `@gtkx/gi/gtk` or `@gtkx/gi/adw` (those open a display on import).
-- **`ui`** (`src/**/*.test.tsx`, `tests/`): Runs under `@gtkx/cli/vitest-plugin` with per-worker headless sway, private D-Bus, virtual seat, in-memory GSettings, and `LD_PRELOAD=libgtk4-layer-shell.so.0`.
+- **`logic`** (`src/**/*.test.ts`) runs on plain Node. It can import `@gtkx/gi/gdk` and `@gtkx/gi/gio`, but never `@gtkx/gi/gtk` or `@gtkx/gi/adw`, which open a display on import.
+- **`ui`** (`src/**/*.test.tsx`, `tests/**/*.test.ts`) runs under `@gtkx/cli/vitest-plugin`: each worker gets its own headless sway, private D-Bus, virtual seat and in-memory GSettings, with `libgtk4-layer-shell` preloaded and `--expose-gc` for the leak tests. `XDG_STATE_HOME` points at a temp folder so tests never touch your real state files.
 
-### Test Compositor (`scripts/build-sway.ts`)
+### Test compositor
 
-Builds a pinned minimal static sway + wlroots (`sway 1.12` + `wlroots 0.20.2`) into `.cache/sway/` (put on `PATH` via `mise.toml`). To update, bump `swayVersion`/`wlrootsVersion` at the top of `scripts/build-sway.ts` to matching tags.
+`scripts/build-sway.ts` builds a pinned, minimal, statically linked sway and wlroots (`sway 1.12`, `wlroots 0.20.2`) into `.cache/sway/`, which `mise.toml` puts on `PATH`. Building it means every machine and CI run tests against the same compositor, whatever the distro packages. To update, bump `swayVersion` and `wlrootsVersion` at the top of the script to matching tags.
 
-### Fixtures & Sandbox Boundaries
+### Fixtures and stand-ins
 
-- **Effect tests:** Use `it.effect` (`TestClock`) or `it.live` (real time). Both close scopes on timeout via Vitest's abort signal. Logic/component tests build a fresh `AtomRegistry` / `RegistryProvider`.
-- **Private daemons:** `Audio` spawns private PipeWire + WirePlumber per test under `/tmp` (`tests/fixtures/pipewire.ts`, keeping Unix socket paths under 108 bytes). `Notifications` spawns a private `dbus-daemon` (`ownBus` in `tests/fixtures/dbus.ts`) because `@gtkx/cli/vitest-plugin` owns `org.freedesktop.Notifications` on the worker bus.
-- **Stand-in greetd:** `tests/fixtures/greetd.ts` serves greetd's real framing and messages on a private Unix socket under `/tmp`, with a password per user standing in for PAM, since the real greetd runs as root and starts sessions. Greeter UI tests use it with the real users (a temp passwd file) and sessions (a temp folder of desktop entries) services.
-- **Stand-in D-Bus daemons:** `UserAccounts` (AccountsService and `systemd-homed`), `Bluetooth`, `PowerProfiles`, `KeyboardBacklight`, `Logind` (`watchSleepInhibited`, `readLockedHint`, `setLockedHint`), `Tray`, and `Media` accept a test bus via `layerOn` and run against minimal D-Bus fixtures in `tests/fixtures/` inside the `ui` project (for its private bus).
-- **Stand-in tailscaled:** `tests/fixtures/tailscale.ts` serves the LocalAPI endpoints the shell uses, with their real JSON field names, on a private Unix socket under `/tmp`, applies prefs patches and profile switches to a made-up tailnet, and streams IPN bus messages. `Tailscale.layerAt(socketPath)` points the real service at it, in both `logic` and `ui` tests, and Quick Settings' other tests point it at a missing socket so it never reaches the machine's own tailscaled.
-- **What stays manual (VM / hardware):** Real NetworkManager/UPower hardware state, camera/screencast PipeWire nodes, real PAM unlocks and greetd logins, niri overview wallpaper backdrop, and long-running memory checks. Never toggle real host networking, Bluetooth, power profiles, or session power from automated tests.
-- **Real session lock:** `src/services/session-lock.test.tsx` and the lock screen's startup, remount, monitor hotplug and reconnect tests lock the worker sway through `ext-session-lock-v1` for real, and always unlock again before the next test. A protocol error there disconnects the worker, which fails the file.
-- **Shell tests (`tests/shell.test.ts`):** Build to `.cache/shell-build`, run the real shell against worker sway with empty `XDG_CONFIG_HOME`/`XDG_CONFIG_DIRS` and the worker's private bus as its system bus (so it never reaches the host's logind), and test monitor hotplug via sway IPC (`sway-ipc.*.sock` in `$XDG_RUNTIME_DIR`).
+The rule is private real dependencies where possible, and a documented stand-in where not.
 
-## Open Questions
+- **Effect tests** use `it.effect` (`TestClock`) or `it.live` (real time). Both close their scopes on timeout through Vitest's abort signal. Logic and component tests build a fresh `AtomRegistry` or `RegistryProvider`.
+- **Private PipeWire.** `Audio` tests start their own PipeWire and WirePlumber under `/tmp` (`tests/fixtures/pipewire.ts`), keeping Unix socket paths under the 108-byte limit.
+- **Private D-Bus.** `Notifications` tests run their own `dbus-daemon` (`ownBus` in `tests/fixtures/dbus.ts`), because the GTKX plugin already owns `org.freedesktop.Notifications` on the worker bus.
+- **Stand-in D-Bus daemons.** `Bluetooth`, `PowerProfiles`, `KeyboardBacklight`, `Tray`, `Media` and `SystemUpdate` take a test bus through `layerOn`, `UserAccounts` through `layerAt`, and logind's functions take one directly. They run against small fakes in `tests/fixtures/` (AccountsService, `systemd-homed`, BlueZ, logind…) on the `ui` project's private bus.
+- **Stand-in greetd.** `tests/fixtures/greetd.ts` speaks greetd's real framing and messages on a private socket under `/tmp`, with a password per user standing in for PAM, since the real greetd runs as root and starts sessions. Greeter UI tests pair it with the real users (a temp passwd file) and sessions (a temp folder of desktop entries) services.
+- **Stand-in tailscaled.** `tests/fixtures/tailscale.ts` serves the LocalAPI endpoints the shell uses, with their real JSON field names, on a private socket under `/tmp`: it applies prefs patches and profile switches to a made-up tailnet and streams IPN bus messages. `Tailscale.layerAt(socketPath)` points the real service at it, and Quick Settings' other tests point it at a missing socket so nothing reaches your own tailscaled.
+
+### Session lock and shell tests
+
+- **Real session locks.** `src/services/session-lock.test.tsx` and the lock screen's startup, remount, monitor hotplug and reconnect tests lock the worker sway through `ext-session-lock-v1` for real, and always unlock before the next test. A protocol error there disconnects the worker and fails the file. `failOnGtkCriticals` (`tests/fixtures/gtk-criticals.ts`) fails these tests on any GTK, GDK or `gtk4-session-lock` critical other than the known stale-window one, and `waitForCollected` (`tests/fixtures/gc.ts`) checks a released lock window really is garbage-collected.
+- **Shell tests (`tests/shell.test.ts`)** build to `.cache/shell-build` and run the real shell against the worker sway, with empty `XDG_CONFIG_HOME` and `XDG_CONFIG_DIRS` and the worker's private bus as its system bus, so it never reaches your logind. They test monitor hotplug through sway's IPC socket.
+
+### What stays manual
+
+Real NetworkManager and UPower hardware state, camera and screencast PipeWire nodes, real PAM unlocks and greetd logins, niri's overview wallpaper backdrop, and long-running memory checks are tested in a VM or on hardware. Automated tests never toggle real host networking, Bluetooth, power profiles or session power.
+
+## Open questions
 
 - Whether niri can run headless, which would let shell tests run against the real compositor instead of sway.
-- Memory profile over a full day of live desktop use.
+- The shell's memory profile over a full day of live desktop use.

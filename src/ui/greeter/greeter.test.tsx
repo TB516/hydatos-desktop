@@ -322,7 +322,7 @@ test("starts the session picked from several", async () => {
 });
 
 test("picks each user's last session, else the last anyone started, and remembers the new one", async () => {
-  const { greetd, readLastSessions } = await renderGreeter({
+  const { greetd, readLastSessions, sessionStarted } = await renderGreeter({
     users: ["ada", "bob"],
     sessions: ["niri", "sway"],
     // Bob's last session is no longer installed.
@@ -351,6 +351,8 @@ test("picks each user's last session, else the last anyone started, and remember
   await waitFor(() =>
     expect(greetd.requests.at(-1)).toMatchObject({ type: "start_session", cmd: ["sway"] }),
   );
+  // The greeter saves the last session after greetd starts it, and reports it started once saved.
+  await waitFor(() => expect(sessionStarted).toHaveBeenCalledOnce());
   expect(await readLastSessions()).toEqual({
     lastSession: "sway",
     byUser: new Map([

@@ -1,5 +1,6 @@
 import { RegistryProvider, useAtomSet } from "@effect/atom-react";
 import { NodeServices } from "@effect/platform-node";
+import * as Adw from "@gtkx/gi/adw";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as LayerShell from "@gtkx/gi/gtk4layershell";
 import {
@@ -26,6 +27,7 @@ import type { DesktopNotification } from "../../services/notifications/notificat
 import { toggleLauncher } from "../../state/launcher.ts";
 import { shellRuntime } from "../../state/runtime.ts";
 import { LauncherWindow } from "./launcher-window.tsx";
+import { waitForCollected } from "../../../tests/fixtures/gc.ts";
 import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 
 const placeholder = "Search apps…";
@@ -169,6 +171,21 @@ function row(name: string) {
   return screen.getByRole(Gtk.AccessibleRole.BUTTON, { name });
 }
 
+/** The scrolled window the results are listed in. */
+function scrolledList() {
+  let scroll: Gtk.Widget | null = row("Files");
+
+  while (scroll !== null && !(scroll instanceof Gtk.ScrolledWindow)) {
+    scroll = scroll.getParent();
+  }
+
+  if (!(scroll instanceof Gtk.ScrolledWindow)) {
+    throw new Error("The launcher's list isn't scrolled");
+  }
+
+  return scroll;
+}
+
 test("opens listing apps by name until used, and the keybind closes it again", async () => {
   await renderLauncher();
 
@@ -219,17 +236,7 @@ test("the list eases to each search's height, then lets go of it", async () => {
   await renderLauncher();
   const entry = await openLauncher();
 
-  let scroll: Gtk.Widget | null = row("Files");
-
-  while (scroll !== null && !(scroll instanceof Gtk.ScrolledWindow)) {
-    scroll = scroll.getParent();
-  }
-
-  if (!(scroll instanceof Gtk.ScrolledWindow)) {
-    throw new Error("The launcher's list isn't scrolled");
-  }
-
-  const list = scroll;
+  const list = scrolledList();
   const settled = () => {
     expect(list.getMinContentHeight()).toBe(-1);
     expect(list.getMaxContentHeight()).toBe(420);
@@ -249,6 +256,43 @@ test("the list eases to each search's height, then lets go of it", async () => {
     settled();
     expect(list.getHeight()).toBe(fullHeight);
   });
+});
+
+test("lets go of each search's resize once the next one replaces it or the launcher closes", async () => {
+  // Nothing else reaches a resize, so this holds each resize's target weakly as it's made, which
+  // only its resize holds.
+  const resizeTargets: Array<WeakRef<Adw.CallbackAnimationTarget>> = [];
+  const newTarget = Adw.CallbackAnimationTarget.new;
+  Adw.CallbackAnimationTarget.new = (callback) => {
+    const target = newTarget(callback);
+    resizeTargets.push(new WeakRef(target));
+    return target;
+  };
+  onTestFinished(() => {
+    Adw.CallbackAnimationTarget.new = newTarget;
+  });
+  await renderLauncher();
+
+  // Each keystroke eases the list to its new height. Typed in a function of its own, so the
+  // entry isn't held here.
+  await (async () => {
+    await userEvent.type(await openLauncher(), "web browser");
+    await waitFor(() => expect(listedApps()).toEqual(["Firefox"]));
+  })();
+
+  // The card keeps hold of its latest resize until it closes.
+  expect(resizeTargets.length).toBeGreaterThan(1);
+
+  for (const target of resizeTargets.slice(0, -1)) {
+    await waitForCollected(target);
+  }
+
+  await act(() => toggle());
+  await waitForClosed();
+
+  for (const target of resizeTargets) {
+    await waitForCollected(target);
+  }
 });
 
 test("arrows, Tab and Ctrl+N/P move the selection while typing continues, and Enter launches", async () => {

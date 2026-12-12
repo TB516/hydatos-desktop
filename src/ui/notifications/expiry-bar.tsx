@@ -45,18 +45,17 @@ function ExpiryBar(props: { durationMs: number; paused: boolean }) {
       return;
     }
 
-    // One animation drives both halves, so they stay mirrored through pauses.
-    const animation = Adw.TimedAnimation.new(
-      box,
-      1,
-      0,
-      props.durationMs,
-      Adw.CallbackAnimationTarget.new((fraction) => {
-        left.setFraction(fraction);
-        right.setFraction(fraction);
-      }),
-    );
-    animation.setEasing(Adw.Easing.LINEAR);
+    // One animation drives both halves, so they stay mirrored through pauses. It's a property
+    // target and a binding, since a callback here would reach the animation and keep it alive.
+    const animation = new Adw.TimedAnimation({
+      widget: box,
+      valueFrom: 1,
+      valueTo: 0,
+      duration: props.durationMs,
+      easing: Adw.Easing.LINEAR,
+      target: Adw.PropertyAnimationTarget.new(left, "fraction"),
+    });
+    const binding = left.bindProperty("fraction", right, "fraction", GObject.BindingFlags.DEFAULT);
     animationRef.current = animation;
 
     const start = () => {
@@ -89,6 +88,7 @@ function ExpiryBar(props: { durationMs: number; paused: boolean }) {
       }
 
       animation.pause();
+      binding.unbind();
       animationRef.current = null;
     };
   }, [props.durationMs]);

@@ -2,6 +2,7 @@ import type * as Gdk from "@gtkx/gi/gdk";
 import * as GObject from "@gtkx/gi/gobject";
 import type * as Gtk from "@gtkx/gi/gtk";
 import { Context, Deferred, Effect, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { connectScoped } from "./gobject.ts";
 import { Logind } from "./logind.ts";
 
 /**
@@ -59,12 +60,6 @@ type Message =
   | { readonly kind: "ended"; readonly instance: object };
 
 type MonitorEvent = { readonly kind: "added" | "removed"; readonly entry: LockMonitor };
-
-/** Connects a signal handler for the scope, disconnecting it when the scope closes. */
-const connectScoped = (target: GObject.Object, connect: () => bigint) =>
-  Effect.acquireRelease(Effect.sync(connect), (handlerId) =>
-    Effect.sync(() => GObject.signalHandlerDisconnect(target, handlerId)),
-  );
 
 /**
  * Controls the Wayland `ext-session-lock-v1` session lock via `gtk4-session-lock`, and is the only
@@ -160,8 +155,8 @@ export class SessionLock extends Context.Service<
         const confirmed = Deferred.makeUnsafe<boolean>();
         const unlocked = Deferred.makeUnsafe<void>();
         const monitorEvents = yield* Queue.unbounded<MonitorEvent>();
-        // A connected handler keeps its monitor, and through its closure the lock surface, alive,
-        // so each is disconnected as soon as its monitor goes, and the rest once the lock ends.
+        // A connected handler holds its closure, and so the lock surface, as long as its monitor
+        // lives, so each is disconnected as soon as its monitor goes, and the rest once the lock ends.
         const invalidateHandlers = new Map<Gdk.Monitor, bigint>();
 
         yield* Effect.addFinalizer(() =>

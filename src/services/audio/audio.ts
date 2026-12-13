@@ -135,30 +135,32 @@ export class Audio extends Context.Service<
         }).pipe(Semaphore.withPermit(connecting));
 
         /** Watches PipeWire across restarts, backing off while it's away and resetting once back. */
-        const followConnections = (delayMs: number): Stream.Stream<AudioState> =>
-          Stream.unwrap(
+        const followConnections: Stream.Stream<AudioState> = Stream.suspend(() => {
+          let delayMs = RECONNECT_INITIAL_MS;
+
+          const attempt = Stream.unwrap(
             Effect.map(getConnection, (connection) => {
               if (connection === null) {
-                const nextDelayMs = Math.min(RECONNECT_MAX_MS, delayMs * 2);
-                return Stream.succeed(unavailableState).pipe(
-                  Stream.concat(
-                    Stream.fromEffectDrain(Effect.sleep(Duration.millis(delayMs))).pipe(
-                      Stream.concat(Stream.suspend(() => followConnections(nextDelayMs))),
-                    ),
-                  ),
+                const waitMs = delayMs;
+                delayMs = Math.min(RECONNECT_MAX_MS, delayMs * 2);
+                return Stream.concat(
+                  Stream.succeed(unavailableState),
+                  Stream.fromEffectDrain(Effect.sleep(Duration.millis(waitMs))),
                 );
               }
 
+              delayMs = RECONNECT_INITIAL_MS;
               return watchState(connection).pipe(
                 Stream.concat(Stream.succeed(unavailableState)),
                 Stream.concat(
-                  Stream.fromEffectDrain(Effect.sleep(Duration.millis(RECONNECT_INITIAL_MS))).pipe(
-                    Stream.concat(Stream.suspend(() => followConnections(RECONNECT_INITIAL_MS))),
-                  ),
+                  Stream.fromEffectDrain(Effect.sleep(Duration.millis(RECONNECT_INITIAL_MS))),
                 ),
               );
             }),
           );
+
+          return Stream.forever(attempt);
+        });
 
         /** The current state with the connection behind it, or null while PipeWire is away. */
         const current = Effect.map(getConnection, (connection) => {
@@ -254,7 +256,7 @@ export class Audio extends Context.Service<
         );
 
         return Audio.of({
-          changes: followConnections(RECONNECT_INITIAL_MS).pipe(Stream.changes),
+          changes: followConnections.pipe(Stream.changes),
 
           setVolume: (volume, maxVolume = DEFAULT_MAX_VOLUME) => {
             if (!Number.isFinite(volume)) {

@@ -233,42 +233,29 @@ export function watchState(connection: Connection): Stream.Stream<AudioState> {
           GObject.signalConnectClosure(defaultNodes, "changed", refresh, false),
         );
         yield* connectScoped(core, () =>
-          GObject.signalConnectClosure(
-            core,
-            "disconnected",
-            () => {
-              Queue.endUnsafe(queue);
-            },
-            false,
-          ),
+          GObject.signalConnectClosure(core, "disconnected", refresh, false),
         );
-
-        if (!core.isConnected()) {
-          Queue.endUnsafe(queue);
-          return;
-        }
 
         refresh();
       }),
     { bufferSize: 1, strategy: "sliding" },
   );
 
-  // Reads the state after the signal that ticked has finished, never inside it. A binding throw
-  // (such as a node disappearing mid-read) is caught so a single glitch doesn't end the stream.
+  // Reads the state after the signal that ticked has finished, never inside it. Ending the
+  // stream after yielding (rather than inside `disconnected`) ensures signal-handler teardown
+  // also runs outside the signal. A binding throw (such as a node disappearing mid-read) skips
+  // only that tick so controls don't flash unavailable while still connected.
   return ticks.pipe(
+    Stream.mapEffect(() => Effect.yieldNow),
+    Stream.takeWhile(() => core.isConnected()),
     Stream.mapEffect(() =>
-      Effect.yieldNow.pipe(
-        Effect.andThen(
-          wireplumber(() => (core.isConnected() ? readState(connection) : unavailableState)).pipe(
-            Effect.catch((error) =>
-              Effect.logDebug("Couldn't read PipeWire state", Cause.fail(error)).pipe(
-                Effect.as(unavailableState),
-              ),
-            ),
-          ),
+      wireplumber(() => readState(connection)).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("Couldn't read PipeWire state", Cause.fail(error)).pipe(Effect.as(null)),
         ),
       ),
     ),
+    Stream.filter((state) => state !== null),
   );
 }
 

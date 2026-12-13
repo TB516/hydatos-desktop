@@ -1,5 +1,5 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Scope } from "effect";
+import { Effect, Exit, Schedule, Scope } from "effect";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { fakeLogind } from "../../tests/fixtures/logind.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
@@ -112,8 +112,17 @@ it.live(
       }
 
       // Drop the stand-in daemon's JS wrapper around the sent `Gio.UnixFDList` so its copy closes.
-      globalThis.gc?.();
-      expect(yield* activeCount((count) => count === 0)).toBe(0);
+      const waitForNoInhibitors = Effect.gen(function* () {
+        const { gc } = globalThis;
+        expect(gc).toBeDefined();
+        yield* Effect.sync(() => gc?.()).pipe(
+          Effect.repeat(Schedule.spaced("20 millis")),
+          Effect.forkScoped,
+        );
+        expect(yield* activeCount((count) => count === 0)).toBe(0);
+      }).pipe(Effect.scoped);
+
+      yield* waitForNoInhibitors;
 
       // Waking re-acquires a fresh delay lock for the next suspend.
       yield* logind.prepareForSleep(false);
@@ -121,7 +130,6 @@ it.live(
 
       // Turning the watcher off releases the delay lock straight away.
       yield* Scope.close(watchScope, Exit.void);
-      globalThis.gc?.();
-      expect(yield* activeCount((count) => count === 0)).toBe(0);
+      yield* waitForNoInhibitors;
     }),
 );

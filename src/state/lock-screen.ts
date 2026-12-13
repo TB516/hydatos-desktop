@@ -121,7 +121,7 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
           return lock("logind");
         }
 
-        if (event !== "unlock") {
+        if (typeof event === "object") {
           resetIfNeeded();
           return sessionLock
             .lockAndWait("logind")

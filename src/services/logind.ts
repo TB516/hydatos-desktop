@@ -411,6 +411,7 @@ export function watchLockEvents(
         const [, , newOwner] = parameters.deepUnpack<"(sss)">();
 
         if (newOwner !== "") {
+          sleeping = false;
           requestArm();
         }
       });

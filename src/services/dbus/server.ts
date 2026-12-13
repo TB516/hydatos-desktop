@@ -124,6 +124,7 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
   return Effect.acquireRelease(
     Effect.gen(function* () {
       const interfaceInfo = yield* buildDBusInterfaceInfo(spec);
+      const runSync = Effect.runSyncWith(yield* Effect.context<never>());
       const dispatch = new Map<
         string,
         (parameters: GLib.Variant, invocation: Gio.DBusMethodInvocation) => void
@@ -149,23 +150,36 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
             return;
           }
 
-          // Without property closures, GDBus passes Properties calls to the method handler.
-          if (interfaceName === PROPERTIES_INTERFACE) {
-            answerPropertyCall(spec, properties, methodName, parameters, invocation);
-            return;
-          }
+          try {
+            // Without property closures, GDBus passes Properties calls to the method handler.
+            if (interfaceName === PROPERTIES_INTERFACE) {
+              answerPropertyCall(spec, properties, methodName, parameters, invocation);
+              return;
+            }
 
-          const handler = dispatch.get(methodName);
+            const handler = dispatch.get(methodName);
 
-          if (handler === undefined) {
-            invocation.returnDbusError(
-              "org.freedesktop.DBus.Error.UnknownMethod",
-              `Unknown method ${methodName}`,
+            if (handler === undefined) {
+              invocation.returnDbusError(
+                "org.freedesktop.DBus.Error.UnknownMethod",
+                `Unknown method ${methodName}`,
+              );
+              return;
+            }
+
+            handler(parameters, invocation);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            runSync(
+              Effect.logWarning("D-Bus handler failed unexpectedly", {
+                objectPath,
+                interfaceName,
+                methodName,
+                error: message,
+              }),
             );
-            return;
+            invocation.returnDbusError("org.freedesktop.DBus.Error.Failed", "Internal error");
           }
-
-          handler(parameters, invocation);
         },
         null,
         null,

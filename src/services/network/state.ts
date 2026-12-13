@@ -1,8 +1,16 @@
 import type * as GLib from "@gtkx/gi/glib";
 import * as GObject from "@gtkx/gi/gobject";
 import * as NM from "@gtkx/gi/nm";
-import { Effect, Queue, Stream } from "effect";
+import { Cause, Effect, Queue, Schema, Stream } from "effect";
 import { connectScoped } from "../gobject.ts";
+
+/** Reading libnm state threw mid-snapshot (for example a device or AP disappearing mid-read). */
+class NetworkReadFailed extends Schema.TaggedError<
+  NetworkReadFailed,
+  { readonly brand: unique symbol }
+>()("NetworkReadFailed", {
+  cause: Schema.Defect(),
+}) {}
 
 /**
  * What joining a Wi-Fi network takes: nothing for an open network, a password for a personal one
@@ -244,12 +252,27 @@ export function watchState(client: NM.Client): Stream.Stream<NetworkState> {
     { bufferSize: 1, strategy: "sliding" },
   );
 
-  // Reads the state after the signal that ticked has finished, never inside it, so a binding
-  // that throws fails the stream rather than the signal, which would end the shell.
+  // Reads the state after the signal that ticked has finished, never inside it. A transient
+  // binding throw (such as an access point disappearing mid-read) skips only that tick instead
+  // of ending the stream and freezing network updates.
   return ticks.pipe(
     Stream.mapEffect(() =>
-      Effect.yieldNow.pipe(Effect.andThen(Effect.sync(() => readState(client)))),
+      Effect.yieldNow.pipe(
+        Effect.andThen(
+          Effect.try({
+            try: () => readState(client),
+            catch: (cause) => new NetworkReadFailed({ cause }),
+          }).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Couldn't read NetworkManager state", Cause.fail(error)).pipe(
+                Effect.as(null),
+              ),
+            ),
+          ),
+        ),
+      ),
     ),
+    Stream.filter((state) => state !== null),
   );
 }
 

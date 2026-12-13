@@ -1,8 +1,10 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Cause, Context, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Cause, Context, Effect, Exit, Layer, Queue, Schema, Scope, Stream } from "effect";
+import { closeSync } from "node:fs";
 import {
   callDBus,
+  callDBusWithUnixFdList,
   getSessionBus,
   getSystemBus,
   nameOwnerChanged,
@@ -25,8 +27,15 @@ export type LogindSession = {
   readonly objectPath: string;
 };
 
-/** Session-level lock/unlock signal emitted by logind. */
-export type LockEvent = "lock" | "unlock";
+/**
+ * Session-level lock/unlock signal emitted by logind. A `sleep` event comes from
+ * `PrepareForSleep(true)` while the shell holds a `delay` sleep inhibitor; callers lock the
+ * session and run `release` so logind can proceed with suspending.
+ */
+export type LockEvent =
+  | "lock"
+  | "unlock"
+  | { readonly kind: "sleep"; readonly release: Effect.Effect<void> };
 
 /** A call to systemd-logind failed, or logind isn't reachable. */
 export class LogindCallFailed extends Schema.TaggedError<
@@ -256,7 +265,7 @@ export class Logind extends Context.Service<
     Logind,
     Logind.of({
       session: resolveDisplaySession,
-      lockEvents: watchLockEvents(resolveDisplaySession),
+      lockEvents: watchLockEvents(getSystemBus),
       lockedHint: readLockedHint(getSystemBus),
       setLockedHint: (locked) => setLockedHint(getSystemBus, locked),
       sleepInhibited: watchSleepInhibited(getSystemBus),
@@ -293,16 +302,118 @@ function hexEscapeSessionId(sessionId: string): string {
   return `${firstCode.toString(16)}${sessionId.slice(1)}`;
 }
 
-function watchLockEvents(
-  resolveSession: Effect.Effect<LogindSession | null>,
+/**
+ * Takes a `delay` sleep inhibitor lock from logind on `bus` for the current scope, closing the
+ * file descriptor as soon as the scope closes so logind can proceed with suspending.
+ */
+function acquireSleepDelayLock(bus: Gio.DBusConnection): Effect.Effect<void, never, Scope.Scope> {
+  return Effect.uninterruptibleMask((restore) =>
+    restore(
+      callDBusWithUnixFdList(
+        bus,
+        {
+          busName: LOGIND_BUS_NAME,
+          objectPath: LOGIND_MANAGER_PATH,
+          interfaceName: LOGIND_MANAGER_INTERFACE,
+          method: "Inhibit",
+          parameters: new GLib.Variant("(ssss)", [
+            "sleep",
+            "Hydatos Shell",
+            "Lock the screen before suspending",
+            "delay",
+          ]),
+          replyType: "(h)",
+          timeoutMs: LOGIND_TIMEOUT_MS,
+        },
+        (reply, fdList) => ({ handleIndex: reply.getChildValue(0).getHandle(), fdList }),
+      ),
+    ).pipe(
+      Effect.flatMap(({ handleIndex, fdList }) =>
+        Effect.acquireRelease(
+          Effect.sync(() => {
+            if (fdList === null) {
+              return null;
+            }
+
+            const fds = fdList.stealFds();
+            const kept = fds[handleIndex] ?? null;
+
+            for (const [index, fd] of fds.entries()) {
+              if (index !== handleIndex) {
+                closeSync(fd);
+              }
+            }
+
+            return kept;
+          }),
+          (fd) =>
+            Effect.sync(() => {
+              if (fd !== null) {
+                closeSync(fd);
+              }
+            }),
+        ),
+      ),
+      Effect.asVoid,
+      Effect.catch((error) =>
+        Effect.logDebug("Couldn't take a sleep delay lock from logind", Cause.fail(error)),
+      ),
+    ),
+  );
+}
+
+/**
+ * Watches logind's `PrepareForSleep`, `Lock`, and `Unlock` signals on the bus from `connect`,
+ * holding a `sleep` `delay` inhibitor while subscribed so logind waits for the shell to lock the
+ * screen before suspending. Re-acquires the inhibitor after resume or a logind restart.
+ */
+export function watchLockEvents(
+  connect: Effect.Effect<Gio.DBusConnection | null>,
 ): Stream.Stream<LockEvent> {
   return Stream.callback<LockEvent>((queue) =>
     Effect.gen(function* () {
-      const bus = yield* getSystemBus;
+      const bus = yield* connect;
 
       if (bus === null) {
         return;
       }
+
+      const scope = yield* Scope.Scope;
+      let delayScope: Scope.Closeable | null = null;
+      let sleeping = false;
+      const rearmRequests = yield* Queue.sliding<void>(1);
+      const requestArm = () => {
+        Queue.offerUnsafe(rearmRequests, undefined);
+      };
+
+      const armDelayLock = Effect.gen(function* () {
+        if (sleeping) {
+          return;
+        }
+
+        const previous = delayScope;
+        const next = yield* Scope.fork(scope);
+        delayScope = next;
+
+        if (previous !== null) {
+          yield* Scope.close(previous, Exit.void);
+        }
+
+        yield* acquireSleepDelayLock(bus).pipe(Scope.provide(next), Effect.forkIn(next));
+      });
+
+      yield* Stream.fromQueue(rearmRequests).pipe(
+        Stream.runForEach(() => Effect.yieldNow.pipe(Effect.andThen(armDelayLock))),
+        Effect.forkScoped,
+      );
+
+      yield* subscribeDBusSignal(bus, nameOwnerChanged(LOGIND_BUS_NAME), (parameters) => {
+        const [, , newOwner] = parameters.deepUnpack<"(sss)">();
+
+        if (newOwner !== "") {
+          requestArm();
+        }
+      });
 
       yield* subscribeDBusSignal(
         bus,
@@ -316,12 +427,24 @@ function watchLockEvents(
           const goingToSleep = parameters.getChildValue(0).getBoolean();
 
           if (goingToSleep) {
-            Queue.offerUnsafe(queue, "lock");
+            sleeping = true;
+            const held = delayScope;
+            delayScope = null;
+            Queue.offerUnsafe(queue, {
+              kind: "sleep",
+              release: held === null ? Effect.void : Scope.close(held, Exit.void),
+            });
+            return;
           }
+
+          sleeping = false;
+          requestArm();
         },
       );
 
-      const session = yield* resolveSession;
+      requestArm();
+
+      const session = yield* displaySession(bus);
 
       if (session === null) {
         return;

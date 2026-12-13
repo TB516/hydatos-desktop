@@ -55,7 +55,11 @@ const LOCKED_HINT_TIMEOUT = "1 second";
  * lock requested after it can cancel it.
  */
 type Message =
-  | { readonly kind: "lock"; readonly trigger: LockTrigger }
+  | {
+      readonly kind: "lock";
+      readonly trigger: LockTrigger;
+      readonly settled?: Deferred.Deferred<void>;
+    }
   | { readonly kind: "unlock"; readonly request: number; readonly done: Deferred.Deferred<void> }
   | { readonly kind: "ended"; readonly instance: object };
 
@@ -80,6 +84,11 @@ export class SessionLock extends Context.Service<
      * while already locked.
      */
     readonly lock: (trigger: LockTrigger) => Effect.Effect<void>;
+    /**
+     * Locks the session and waits until the compositor confirms (or refuses) it, or returns
+     * straight away when already locked or unsupported. Used before releasing a suspend delay lock.
+     */
+    readonly lockAndWait: (trigger: LockTrigger) => Effect.Effect<void>;
     /**
      * Asks to release the session lock once authentication succeeds, returning once it's handled:
      * unlocked, or nothing to unlock. After a lock still waiting on the compositor, it waits for
@@ -145,7 +154,9 @@ export class SessionLock extends Context.Service<
       // `LockedHint`, which the caller awaits before clearing it again. Closing its scope only
       // disconnects the handlers and never calls `unlock()`, so a shell that stops while locked
       // leaves the session locked.
-      const runLock = Effect.fnUntraced(function* () {
+      const runLock = Effect.fnUntraced(function* (settled: Deferred.Deferred<void> | undefined) {
+        const settle = () =>
+          settled === undefined ? Effect.void : Deferred.succeed(settled, undefined);
         const [Gtk, gtkSessionLock] = yield* loadLibraries;
 
         yield* SubscriptionRef.set(stateRef, { phase: "locking", monitors: [] });
@@ -216,6 +227,7 @@ export class SessionLock extends Context.Service<
 
         if (!requested || !(yield* Deferred.await(confirmed))) {
           yield* Effect.logWarning("The compositor refused the session lock");
+          yield* settle();
           return { hinted, done: null };
         }
 
@@ -224,6 +236,7 @@ export class SessionLock extends Context.Service<
           ...state,
           phase: "locked",
         }));
+        yield* settle();
 
         while (true) {
           const message = yield* Queue.take(messages);
@@ -232,6 +245,9 @@ export class SessionLock extends Context.Service<
             yield* Effect.logDebug("Ignoring a lock while already locked", {
               trigger: message.trigger,
             });
+            if (message.settled !== undefined) {
+              yield* Deferred.succeed(message.settled, undefined);
+            }
             continue;
           }
 
@@ -274,11 +290,14 @@ export class SessionLock extends Context.Service<
         const [, gtkSessionLock] = yield* loadLibraries;
 
         if (!gtkSessionLock.isSupported()) {
+          if (message.settled !== undefined) {
+            yield* Deferred.succeed(message.settled, undefined);
+          }
           return yield* Effect.logWarning("Session lock is not supported by this compositor");
         }
 
         yield* Effect.logInfo("Locking the session", { trigger: message.trigger });
-        const { hinted, done } = yield* runLock();
+        const { hinted, done } = yield* runLock(message.settled);
         // Not reached when interrupted, as the shell stopping isn't an unlock.
         yield* Fiber.join(hinted);
         yield* setLockedHint(false);
@@ -299,6 +318,15 @@ export class SessionLock extends Context.Service<
           Queue.offerUnsafe(messages, { kind: "lock", trigger });
         });
 
+      const lockAndWait = Effect.fn("SessionLock.lockAndWait")(function* (trigger: LockTrigger) {
+        const settled = yield* Deferred.make<void>();
+        yield* Effect.sync(() => {
+          lastLockRequest = ++requestCount;
+          Queue.offerUnsafe(messages, { kind: "lock", trigger, settled });
+        });
+        yield* Deferred.await(settled);
+      });
+
       const unlock = Effect.gen(function* () {
         yield* Effect.logDebug("Session unlock requested");
         const done = yield* Deferred.make<void>();
@@ -308,7 +336,12 @@ export class SessionLock extends Context.Service<
         yield* Deferred.await(done);
       });
 
-      return SessionLock.of({ changes: SubscriptionRef.changes(stateRef), lock, unlock });
+      return SessionLock.of({
+        changes: SubscriptionRef.changes(stateRef),
+        lock,
+        lockAndWait,
+        unlock,
+      });
     }),
   );
 }

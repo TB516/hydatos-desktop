@@ -80,6 +80,12 @@ export const lockSession = shellRuntime.fn(
 );
 
 /**
+ * How long `PrepareForSleep` waits for the compositor to confirm the lock before releasing the
+ * sleep delay inhibitor anyway. Kept under systemd-logind's default 5-second `InhibitDelayMaxSec`.
+ */
+const SLEEP_LOCK_TIMEOUT = "3 seconds";
+
+/**
  * Watches systemd-logind Lock, Unlock, and PrepareForSleep signals while the shell runs. A
  * `LockedHint` already set at startup means the shell stopped while locked, so it locks again
  * straight away. `SessionLock` keeps the hint in step from then on.
@@ -89,7 +95,7 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
     const logind = yield* Logind;
     const sessionLock = yield* SessionLock;
 
-    const lock = (trigger: LockTrigger) => {
+    const resetIfNeeded = () => {
       if (
         !isLocked(get.once(sessionLockState)) ||
         get.once(lockAuthPending) ||
@@ -97,7 +103,10 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
       ) {
         resetLockPrompt(get);
       }
+    };
 
+    const lock = (trigger: LockTrigger) => {
+      resetIfNeeded();
       return sessionLock.lock(trigger);
     };
 
@@ -110,6 +119,17 @@ export const logindLockWatcher = shellRuntime.atom((get) =>
       Stream.runForEach((event) => {
         if (event === "lock") {
           return lock("logind");
+        }
+
+        if (event !== "unlock") {
+          resetIfNeeded();
+          return sessionLock
+            .lockAndWait("logind")
+            .pipe(
+              Effect.timeoutOption(SLEEP_LOCK_TIMEOUT),
+              Effect.asVoid,
+              Effect.ensuring(event.release),
+            );
         }
 
         get.set(checkLockPassword, Atom.Reset);

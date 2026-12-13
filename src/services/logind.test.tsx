@@ -3,7 +3,7 @@ import { Effect, Exit, Scope } from "effect";
 import { privateBus } from "../../tests/fixtures/dbus.ts";
 import { fakeLogind } from "../../tests/fixtures/logind.ts";
 import { watchStates } from "../../tests/fixtures/streams.ts";
-import { readLockedHint, setLockedHint, watchSleepInhibited } from "./logind.ts";
+import { readLockedHint, setLockedHint, watchLockEvents, watchSleepInhibited } from "./logind.ts";
 
 it.live("reports no sleep inhibitor without logind or a bus", () =>
   Effect.gen(function* () {
@@ -74,4 +74,54 @@ it.live("reads LockedHint as false without logind", () =>
 
     expect(yield* readLockedHint(Effect.succeed(bus))).toBe(false);
   }),
+);
+
+it.live(
+  "holds a sleep delay lock until PrepareForSleep's release runs, and re-acquires it on wake",
+  () =>
+    Effect.gen(function* () {
+      const logind = yield* fakeLogind({ blockInhibited: "" });
+      const bus = yield* privateBus;
+      const activeCount = yield* watchStates(logind.activeInhibitors);
+      expect(yield* activeCount((count) => count === 0)).toBe(0);
+
+      const watchScope = yield* Scope.fork(yield* Scope.Scope);
+      const nextEvent = yield* watchStates(watchLockEvents(Effect.succeed(bus))).pipe(
+        Scope.provide(watchScope),
+      );
+
+      expect(yield* activeCount((count) => count === 1)).toBe(1);
+      expect(yield* logind.inhibitors).toEqual([
+        {
+          what: "sleep",
+          who: "Hydatos Shell",
+          why: "Lock the screen before suspending",
+          mode: "delay",
+        },
+      ]);
+
+      // Suspend holds the delay lock open until the caller finishes locking and releases it.
+      yield* logind.prepareForSleep(true);
+      const sleep = yield* nextEvent(
+        (event) => typeof event === "object" && event.kind === "sleep",
+      );
+      expect(typeof sleep).toBe("object");
+
+      if (typeof sleep === "object") {
+        yield* sleep.release;
+      }
+
+      // Drop the stand-in daemon's JS wrapper around the sent `Gio.UnixFDList` so its copy closes.
+      globalThis.gc?.();
+      expect(yield* activeCount((count) => count === 0)).toBe(0);
+
+      // Waking re-acquires a fresh delay lock for the next suspend.
+      yield* logind.prepareForSleep(false);
+      expect(yield* activeCount((count) => count === 1)).toBe(1);
+
+      // Turning the watcher off releases the delay lock straight away.
+      yield* Scope.close(watchScope, Exit.void);
+      globalThis.gc?.();
+      expect(yield* activeCount((count) => count === 0)).toBe(0);
+    }),
 );

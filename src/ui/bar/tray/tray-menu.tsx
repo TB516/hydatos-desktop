@@ -29,6 +29,10 @@ const message = css`
   color: ${theme.dimFg};
 `;
 
+const disabledEntry = css`
+  opacity: 0.45;
+`;
+
 // Only whether a read failed is shown; the state's controls log why.
 type MenuEntries = AsyncResult.AsyncResult<ReadonlyArray<TrayMenuItem>, unknown>;
 
@@ -165,11 +169,19 @@ function MenuEntryRow(props: { entry: TrayMenuItem; iconRoom: boolean; onOpen: (
   const { entry } = props;
 
   return (
+    // Stays sensitive and toggles focusable/canTarget instead so disabled entries inside the
+    // popover never eject keyboard focus and break Escape.
     <GtkButton
-      cssClasses={cx("flat", menuRow)}
+      cssClasses={cx("flat", menuRow, !entry.enabled && disabledEntry)}
       accessibleLabel={entry.label}
-      sensitive={entry.enabled}
-      onClicked={props.onOpen}
+      accessibleDisabled={!entry.enabled}
+      focusable={entry.enabled}
+      canTarget={entry.enabled}
+      onClicked={() => {
+        if (entry.enabled) {
+          props.onOpen();
+        }
+      }}
     >
       <GtkBox spacing={10}>
         <EntryIcon entry={entry} iconRoom={props.iconRoom} />

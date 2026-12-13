@@ -1,4 +1,4 @@
-import { Context, Effect, FileSystem, Layer, Schema } from "effect";
+import { Context, Effect, FileSystem, Layer, Schema, Semaphore } from "effect";
 import { Logind } from "./logind.ts";
 import type { LogindCallFailed } from "./logind.ts";
 
@@ -66,6 +66,9 @@ export class Brightness extends Context.Service<
       Effect.gen(function* () {
         const fs = yield* FileSystem.FileSystem;
         const logind = yield* Logind;
+        // Changes read sysfs then write via logind, so they run one at a time or rapid key
+        // presses would read the same stale brightness and overwrite each other.
+        const controls = yield* Semaphore.make(1);
 
         const readInt = (path: string) =>
           fs.readFileString(path).pipe(Effect.flatMap(Schema.decodeEffect(SysfsInt)));
@@ -117,74 +120,98 @@ export class Brightness extends Context.Service<
             }),
           ),
 
-          step: Effect.fn("Brightness.step")(function* (direction: BrightnessDirection) {
-            const backlight = yield* readBacklight;
+          step: Effect.fn("Brightness.step")(
+            function* (direction: BrightnessDirection) {
+              const backlight = yield* readBacklight;
 
-            if (backlight === null) {
-              return null;
-            }
+              if (backlight === null) {
+                return null;
+              }
 
-            const next = steppedBrightness(backlight, direction);
+              const next = steppedBrightness(backlight, direction);
 
-            if (next !== backlight.brightness) {
-              yield* logind.setBrightness("backlight", backlight.name, next);
-            }
+              if (next !== backlight.brightness) {
+                yield* logind.setBrightness("backlight", backlight.name, next);
+              }
 
-            return next / backlight.maxBrightness;
-          }),
+              return next / backlight.maxBrightness;
+            },
+            Effect.uninterruptible,
+            Semaphore.withPermit(controls),
+          ),
 
-          setLevel: Effect.fn("Brightness.setLevel")(function* (fraction: number) {
-            const backlight = yield* readBacklight;
+          setLevel: Effect.fn("Brightness.setLevel")(
+            function* (fraction: number) {
+              if (!Number.isFinite(fraction)) {
+                return null;
+              }
 
-            if (backlight === null) {
-              return null;
-            }
+              const backlight = yield* readBacklight;
 
-            const next = Math.max(
-              lowestBrightness(backlight.maxBrightness),
-              Math.round(backlight.maxBrightness * Math.min(1, Math.max(0, fraction))),
-            );
+              if (backlight === null) {
+                return null;
+              }
 
-            if (next !== backlight.brightness) {
-              yield* logind.setBrightness("backlight", backlight.name, next);
-            }
+              const next = Math.max(
+                lowestBrightness(backlight.maxBrightness),
+                Math.round(backlight.maxBrightness * Math.min(1, Math.max(0, fraction))),
+              );
 
-            return next / backlight.maxBrightness;
-          }),
+              if (next !== backlight.brightness) {
+                yield* logind.setBrightness("backlight", backlight.name, next);
+              }
 
-          dim: Effect.fn("Brightness.dim")(function* (fraction: number) {
-            const backlight = yield* readBacklight;
+              return next / backlight.maxBrightness;
+            },
+            Effect.uninterruptible,
+            Semaphore.withPermit(controls),
+          ),
 
-            if (backlight === null) {
-              return null;
-            }
+          dim: Effect.fn("Brightness.dim")(
+            function* (fraction: number) {
+              if (!Number.isFinite(fraction)) {
+                return null;
+              }
 
-            const target = Math.max(
-              lowestBrightness(backlight.maxBrightness),
-              Math.round(backlight.maxBrightness * fraction),
-            );
+              const backlight = yield* readBacklight;
 
-            if (target >= backlight.brightness) {
-              return null;
-            }
+              if (backlight === null) {
+                return null;
+              }
 
-            yield* logind.setBrightness("backlight", backlight.name, target);
-            return { name: backlight.name, previous: backlight.brightness, dimmed: target };
-          }),
+              const target = Math.max(
+                lowestBrightness(backlight.maxBrightness),
+                Math.round(backlight.maxBrightness * fraction),
+              );
 
-          restore: Effect.fn("Brightness.restore")(function* (dimmed: DimmedBacklight) {
-            const backlight = yield* readBacklight;
+              if (target >= backlight.brightness) {
+                return null;
+              }
 
-            if (
-              backlight === null ||
-              backlight.name !== dimmed.name ||
-              backlight.brightness !== dimmed.dimmed
-            ) {
-              return;
-            }
+              yield* logind.setBrightness("backlight", backlight.name, target);
+              return { name: backlight.name, previous: backlight.brightness, dimmed: target };
+            },
+            Effect.uninterruptible,
+            Semaphore.withPermit(controls),
+          ),
 
-            yield* logind.setBrightness("backlight", backlight.name, dimmed.previous);
-          }),
+          restore: Effect.fn("Brightness.restore")(
+            function* (dimmed: DimmedBacklight) {
+              const backlight = yield* readBacklight;
+
+              if (
+                backlight === null ||
+                backlight.name !== dimmed.name ||
+                backlight.brightness !== dimmed.dimmed
+              ) {
+                return;
+              }
+
+              yield* logind.setBrightness("backlight", backlight.name, dimmed.previous);
+            },
+            Effect.uninterruptible,
+            Semaphore.withPermit(controls),
+          ),
         });
       }),
     );

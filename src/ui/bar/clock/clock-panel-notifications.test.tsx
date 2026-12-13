@@ -197,3 +197,20 @@ test("opens without focusing a notification's ×, so Space can't dismiss it, and
   await userEvent.keyboard("{Escape}");
   await waitFor(() => expect(screen.queryByText("Hello")).toBeNull());
 });
+
+test("keeps popover focus so Escape still closes after dismissing a non-last notification", async () => {
+  const { send } = await renderWithNotifications();
+  send(1, { summary: "First" });
+  send(2, { summary: "Second" });
+
+  await openClock();
+  const [firstDismiss] = await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "Dismiss" });
+  assert(firstDismiss);
+
+  await userEvent.click(firstDismiss);
+  await waitFor(() => expect(screen.queryByText("Second")).toBeNull());
+  expect(screen.getByText("First")).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await waitFor(() => expect(screen.queryByText("First")).toBeNull());
+});

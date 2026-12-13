@@ -3,6 +3,7 @@ import { css, cx } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import * as Pango from "@gtkx/gi/pango";
 import { GtkBox, GtkButton, GtkGestureClick, GtkLabel } from "@gtkx/jsx/gtk";
+import { useLayoutEffect, useRef } from "react";
 import { dismissNotification, invokeNotificationAction } from "../../state/notifications.ts";
 import type { ShellNotification } from "../../state/notifications.ts";
 import { FittedLabel } from "../components/fitted-label.tsx";
@@ -85,19 +86,33 @@ export function NotificationCard(props: {
   notification: ShellNotification;
   variant: "banner" | "listed";
   now: number;
-  /** Runs right before a click removes this card, so a popover can keep keyboard focus inside. */
-  onBeforeRemove?: () => void;
+  /** Runs when this card unmounts while one of its widgets has focus, so a popover keeps focus. */
+  onFocusLeaving?: () => void;
   /** A banner's time before it hides, from `bannerDuration`, or null while it stays. */
   durationMs?: number | null;
   /** Holds the banner's countdown, while the pointer is over it. */
   paused?: boolean;
 }) {
-  const { notification } = props;
+  const { notification, onFocusLeaving } = props;
   const dismiss = useAtomSet(dismissNotification);
   const invokeAction = useAtomSet(invokeNotificationAction);
+  const cardRef = useRef<Gtk.Box | null>(null);
+
+  // Move focus back into the popover if this card unmounts while focused (whether dismissed by
+  // click or closed externally by the app), so Escape keeps closing the popover.
+  useLayoutEffect(() => {
+    const card = cardRef.current;
+
+    return () => {
+      if (card !== null && card.getFocusChild() !== null) {
+        onFocusLeaving?.();
+      }
+    };
+  }, [onFocusLeaving]);
 
   return (
     <GtkBox
+      ref={cardRef}
       orientation={Gtk.Orientation.VERTICAL}
       hexpand
       overflow={Gtk.Overflow.HIDDEN}
@@ -114,10 +129,6 @@ export function NotificationCard(props: {
           <GtkGestureClick
             onReleased={() => {
               // The × and action buttons claim their own clicks, so this only sees the rest.
-              if (!notification.resident) {
-                props.onBeforeRemove?.();
-              }
-
               invokeAction({ id: notification.id, key: "default" });
             }}
           />
@@ -137,7 +148,6 @@ export function NotificationCard(props: {
             valign={Gtk.Align.START}
             cssClasses={cx("flat", dismissButton)}
             onClicked={() => {
-              props.onBeforeRemove?.();
               dismiss(notification.id);
             }}
           />
@@ -182,10 +192,6 @@ export function NotificationCard(props: {
                 accessibleLabel={action.label}
                 cssClasses={cx("flat", actionPill)}
                 onClicked={() => {
-                  if (!notification.resident) {
-                    props.onBeforeRemove?.();
-                  }
-
                   invokeAction({ id: notification.id, key: action.key });
                 }}
               >

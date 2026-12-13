@@ -32,7 +32,8 @@ const changeBrightness = Effect.fnUntraced(function* (
 
 /**
  * Moves the backlight 5% up or down and shows the new level in the OSD. Does nothing on machines
- * without a backlight. Failures go to the journal.
+ * without a backlight. Runs concurrently so rapid key repeats queue on `Brightness`'s serializer
+ * instead of cancelling each other. Failures go to the journal.
  */
 export const stepBrightness = shellRuntime.fn(
   Effect.fn("stepBrightness")(function* (direction: BrightnessDirection, get: Atom.FnContext) {
@@ -45,6 +46,7 @@ export const stepBrightness = shellRuntime.fn(
 
     get.set(showOsd, { kind: "brightness", iconName: "display-brightness-symbolic", level });
   }),
+  { concurrent: true },
 );
 
 /**

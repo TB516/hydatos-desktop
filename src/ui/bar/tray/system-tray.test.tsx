@@ -232,7 +232,10 @@ test("right-click opens the menu, and clicking an entry triggers it and closes t
   expect((await trayButton("Chat")).hasCssClass("open")).toBe(true);
 
   expect(screen.getAllByRole(Gtk.AccessibleRole.SEPARATOR)).toHaveLength(1);
-  expect(menuRow("Signed out")).toBeDisabled();
+  const signedOut = menuRow("Signed out");
+  expect(signedOut).toHaveAccessibleState(Gtk.AccessibleState.DISABLED, true);
+  expect(signedOut.getCanTarget()).toBe(false);
+  expect(signedOut.getFocusable()).toBe(false);
   expect(rowIcons(menuRow("Open Chat"))).toEqual(["mail-unread-symbolic"]);
   expect(rowIcons(menuRow("Do Not Disturb"))).toEqual(["object-select-symbolic"]);
   expect(rowIcons(menuRow("Sync"))).toEqual(["list-remove-symbolic"]);

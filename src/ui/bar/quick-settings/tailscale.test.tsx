@@ -177,12 +177,18 @@ test("picks an exit node, Mullvad's by country, and allows LAN access through it
   // The NAS shows in Devices first, then as an exit node.
   const [, nasExitNode] = await screen.findAllByRole(Gtk.AccessibleRole.BUTTON, { name: "nas" });
   expect(nasExitNode).toBeEnabled();
-  expect(await button("raspberrypi")).toBeDisabled();
+  const pi = await button("raspberrypi");
+  expect(pi).toHaveAccessibleState(Gtk.AccessibleState.DISABLED, true);
+  expect(pi.getCanTarget()).toBe(false);
+  expect(pi.getFocusable()).toBe(false);
   expect(screen.queryByRole(Gtk.AccessibleRole.BUTTON, { name: "Allow LAN access" })).toBeNull();
 
   // One row per country, with Tokyo's offline node leaving Japan unpickable.
   await userEvent.click(await button("Mullvad"));
-  expect(await button("Japan")).toBeDisabled();
+  const japan = await button("Japan");
+  expect(japan).toHaveAccessibleState(Gtk.AccessibleState.DISABLED, true);
+  expect(japan.getCanTarget()).toBe(false);
+  expect(japan.getFocusable()).toBe(false);
   expect(await button("Sweden")).toBeEnabled();
   expect(screen.getAllByRole(Gtk.AccessibleRole.BUTTON, { name: "USA" })).toHaveLength(1);
 

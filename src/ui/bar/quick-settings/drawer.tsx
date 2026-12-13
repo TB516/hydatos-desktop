@@ -76,6 +76,10 @@ const row = css`
   }
 `;
 
+const disabledRow = css`
+  opacity: 0.45;
+`;
+
 // GNOME's faint pill behind the choice in use, like the connected network.
 const checkedRow = css`
   background-color: alpha(${theme.cardFg}, 0.07);
@@ -203,12 +207,27 @@ export function DrawerRow(props: {
   trailing?: ReactNode;
   sensitive?: boolean;
 }) {
+  const enabled = props.sensitive ?? true;
+
   return (
+    // Stays sensitive and toggles focusable/canTarget instead, so a row becoming unavailable while
+    // focused never ejects keyboard focus from the Quick Settings popover and breaks Escape.
     <GtkButton
-      cssClasses={cx("flat", drawerItem, row, props.checked === true && checkedRow)}
+      cssClasses={cx(
+        "flat",
+        drawerItem,
+        enabled ? row : disabledRow,
+        props.checked === true && checkedRow,
+      )}
       accessibleLabel={props.label}
-      sensitive={props.sensitive ?? true}
-      onClicked={props.onClicked}
+      accessibleDisabled={!enabled}
+      focusable={enabled}
+      canTarget={enabled}
+      onClicked={() => {
+        if (enabled) {
+          props.onClicked();
+        }
+      }}
     >
       <GtkBox spacing={10}>
         {props.iconName !== undefined && <GtkImage iconName={props.iconName} />}

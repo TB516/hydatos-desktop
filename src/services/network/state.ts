@@ -264,7 +264,7 @@ export function watchState(client: NM.Client): Stream.Stream<NetworkState> {
             catch: (cause) => new NetworkReadFailed({ cause }),
           }).pipe(
             Effect.catch((error) =>
-              Effect.logDebug("Couldn't read NetworkManager state", Cause.fail(error)).pipe(
+              Effect.logWarning("Couldn't read NetworkManager state", Cause.fail(error)).pipe(
                 Effect.as(null),
               ),
             ),

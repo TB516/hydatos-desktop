@@ -8,83 +8,94 @@ import type { DBusInterfaceSpec } from "./server.ts";
 
 const testInterface = {
   name: "org.hydatos.TestServer",
-  methods: [{ name: "Boom", args: [] }],
-  properties: [
-    { name: "ReadOnly", type: "s", access: "read" },
-    { name: "Writable", type: "u", access: "readwrite" },
+  methods: [
+    { name: "Boom", args: [] },
+    { name: "Ping", args: [{ name: "reply", type: "s", direction: "out" }] },
   ],
+  properties: [{ name: "Broken", type: "s", access: "readwrite" }],
 } as const satisfies DBusInterfaceSpec;
 
-it.live("validates property writes and turns unexpected handler throws into D-Bus errors", () =>
-  Effect.gen(function* () {
-    const bus = yield* privateBus;
-    const busName = bus.getUniqueName() ?? "";
-    const objectPath = "/org/hydatos/TestServer";
-    let writable = 1;
-    const sets: Array<string> = [];
+it.live(
+  "turns unexpected throws in method and property handlers into D-Bus errors and keeps serving",
+  () =>
+    Effect.gen(function* () {
+      const bus = yield* privateBus;
+      const busName = bus.getUniqueName() ?? "";
+      const objectPath = "/org/hydatos/TestServer";
 
-    yield* exportDBusObject(
-      bus,
-      objectPath,
-      testInterface,
-      {
-        Boom: () => {
-          throw new Error("handler exploded");
-        },
-      },
-      {
-        get: (name) =>
-          name === "ReadOnly" ? GLib.Variant.newString("fixed") : GLib.Variant.newUint32(writable),
-        set: (name, value) => {
-          sets.push(name);
-          if (name === "Writable") {
-            writable = value.getUint32();
-          }
-        },
-      },
-    );
-
-    const setProperty = (name: string, value: GLib.Variant) =>
-      callDBus(bus, {
-        busName,
+      yield* exportDBusObject(
+        bus,
         objectPath,
-        interfaceName: PROPERTIES_INTERFACE,
-        method: "Set",
-        parameters: GLib.Variant.newTuple([
-          GLib.Variant.newString(testInterface.name),
-          GLib.Variant.newString(name),
-          GLib.Variant.newVariant(value),
-        ]),
-      });
+        testInterface,
+        {
+          Boom: () => {
+            throw new Error("handler exploded");
+          },
+          Ping: (_parameters, invocation) => {
+            invocation.returnValue(new GLib.Variant("(s)", ["pong"]));
+          },
+        },
+        {
+          get: () => {
+            throw new Error("getter exploded");
+          },
+          set: () => {
+            throw new Error("setter exploded");
+          },
+        },
+      );
 
-    // Read-only properties reject writes without invoking `set`.
-    const readOnlyWrite = yield* Effect.exit(
-      setProperty("ReadOnly", GLib.Variant.newString("nope")),
-    );
-    expect(readOnlyWrite).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
-    expect(sets).toEqual([]);
+      const boom = yield* Effect.exit(
+        callDBus(bus, {
+          busName,
+          objectPath,
+          interfaceName: testInterface.name,
+          method: "Boom",
+        }),
+      );
+      expect(boom).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
 
-    // Type mismatches reject writes without invoking `set`.
-    const wrongTypeWrite = yield* Effect.exit(
-      setProperty("Writable", GLib.Variant.newString("not-a-uint32")),
-    );
-    expect(wrongTypeWrite).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
-    expect(sets).toEqual([]);
+      const brokenGet = yield* Effect.exit(
+        callDBus(bus, {
+          busName,
+          objectPath,
+          interfaceName: PROPERTIES_INTERFACE,
+          method: "Get",
+          parameters: GLib.Variant.newTuple([
+            GLib.Variant.newString(testInterface.name),
+            GLib.Variant.newString("Broken"),
+          ]),
+        }),
+      );
+      expect(brokenGet).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
 
-    // Valid writes succeed and update the value.
-    yield* setProperty("Writable", GLib.Variant.newUint32(42));
-    expect(sets).toEqual(["Writable"]);
-    expect(writable).toBe(42);
+      const brokenSet = yield* Effect.exit(
+        callDBus(bus, {
+          busName,
+          objectPath,
+          interfaceName: PROPERTIES_INTERFACE,
+          method: "Set",
+          parameters: GLib.Variant.newTuple([
+            GLib.Variant.newString(testInterface.name),
+            GLib.Variant.newString("Broken"),
+            GLib.Variant.newVariant(GLib.Variant.newString("value")),
+          ]),
+        }),
+      );
+      expect(brokenSet).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
 
-    // Unexpected handler exceptions return a D-Bus error instead of crashing the shell.
-    const boom = yield* Effect.exit(
-      callDBus(bus, {
-        busName,
-        objectPath,
-        interfaceName: testInterface.name,
-        method: "Boom",
-      }),
-    );
-    expect(boom).toStrictEqual(Exit.fail(expect.any(DBusCallFailed)));
-  }).pipe(Effect.scoped),
+      // Subsequent calls still succeed cleanly after a handler threw.
+      const pong = yield* callDBus(
+        bus,
+        {
+          busName,
+          objectPath,
+          interfaceName: testInterface.name,
+          method: "Ping",
+          replyType: "(s)",
+        },
+        (reply) => reply.getChildValue(0).getString()[0],
+      );
+      expect(pong).toBe("pong");
+    }).pipe(Effect.scoped),
 );

@@ -79,9 +79,8 @@ export type DBusMethodHandlers<Spec extends DBusInterfaceSpec> = {
 };
 
 /**
- * Answers `org.freedesktop.DBus.Properties` calls for the properties declared on `Spec`.
- * `exportDBusObject` validates the target interface, property name, write access, and variant
- * type before calling `get` or `set`.
+ * Answers `org.freedesktop.DBus.Properties` calls for the properties declared on `Spec`. GDBus
+ * has already checked that a property exists, that it's writable, and the type of a new value.
  */
 export type DBusPropertyHandlers<Spec extends DBusInterfaceSpec> = {
   readonly get: (name: DBusPropertyName<Spec>) => GLib.Variant;
@@ -179,7 +178,7 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
                 error: message,
               }),
             );
-            invocation.returnDbusError("org.freedesktop.DBus.Error.Failed", message);
+            invocation.returnDbusError("org.freedesktop.DBus.Error.Failed", "Internal error");
           }
         },
         null,
@@ -198,24 +197,6 @@ function answerPropertyCall<Spec extends DBusInterfaceSpec>(
   invocation: Gio.DBusMethodInvocation,
 ) {
   const declared = spec.properties ?? [];
-
-  if (methodName !== "Get" && methodName !== "GetAll" && methodName !== "Set") {
-    invocation.returnDbusError(
-      "org.freedesktop.DBus.Error.UnknownMethod",
-      `Unknown method ${methodName}`,
-    );
-    return;
-  }
-
-  const [targetInterface] = parameters.getChildValue(0).getString();
-
-  if (targetInterface !== spec.name && !(methodName === "GetAll" && targetInterface === "")) {
-    invocation.returnDbusError(
-      "org.freedesktop.DBus.Error.UnknownInterface",
-      `Unknown interface ${targetInterface}`,
-    );
-    return;
-  }
 
   if (properties === undefined) {
     invocation.returnDbusError(
@@ -252,25 +233,7 @@ function answerPropertyCall<Spec extends DBusInterfaceSpec>(
     return;
   }
 
-  if (property.access !== "readwrite") {
-    invocation.returnDbusError(
-      "org.freedesktop.DBus.Error.PropertyReadOnly",
-      `Property ${spec.name}.${name} is not writable`,
-    );
-    return;
-  }
-
-  const value = parameters.getChildValue(2).getVariant();
-
-  if (value.getTypeString() !== property.type) {
-    invocation.returnDbusError(
-      "org.freedesktop.DBus.Error.InvalidArgs",
-      `Property ${spec.name}.${name} expects type ${property.type}, got ${value.getTypeString()}`,
-    );
-    return;
-  }
-
-  properties.set(property.name, value);
+  properties.set(property.name, parameters.getChildValue(2).getVariant());
   invocation.returnValue(null);
 }
 

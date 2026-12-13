@@ -59,6 +59,7 @@ Tools come from `mise` (`mise install`), then `pnpm install`.
 - **WirePlumber plugins have no GIR bindings.** Their actions are runtime signals, called through `GObject.signalEmitv` and `GObject.signalConnectClosure`. Volumes use `mixer-api`'s cubic scale, matching `wpctl` and GNOME.
 - **Yield before teardown.** Effect resumes a fiber synchronously inside the GObject signal that woke it. Freeing a WirePlumber object, calling back into a plugin or disconnecting a handler from there crashes the process, so always `Effect.yieldNow` first.
 - **Changes run one at a time.** Volume and default-device changes are serialized and each waits (up to 1s) for WirePlumber's `changed` signal, so holding a volume key never steps from a stale value.
+- **Reconnects on PipeWire restart.** When `Wp.Core` disconnects, `Audio` closes its dead connection scope, reports `available: false`, and reconnects with exponential backoff (500ms to 10s) so restarting PipeWire or WirePlumber restores volume controls and privacy indicators without restarting the shell.
 - **Privacy detection** reads PipeWire's graph for running input streams linked to a microphone, a camera (a video source with a hardware device) or a screencast (a video source without one), and ignores idle streams, level meters and speaker monitors.
 
 ### Other services

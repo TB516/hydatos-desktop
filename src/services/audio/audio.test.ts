@@ -1,9 +1,13 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, Stream } from "effect";
-import type { Scope } from "effect";
+import { Effect, Exit, FileSystem, Path, Scope, Stream } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
-import { privatePipewire, recordMicrophone } from "../../../tests/fixtures/pipewire.ts";
+import {
+  privatePipewire,
+  privatePipewireIn,
+  recordMicrophone,
+} from "../../../tests/fixtures/pipewire.ts";
+import { watchStates } from "../../../tests/fixtures/streams.ts";
 import { Audio } from "./audio.ts";
 import type { AudioState } from "./audio.ts";
 
@@ -200,4 +204,40 @@ it.live("reports audio as unavailable without PipeWire, and its controls do noth
       muted: null,
     });
   }).pipe(Effect.provide(Audio.layerAt("/nonexistent/pipewire-0"))),
+);
+
+it.live("reconnects and restores controls after PipeWire restarts", () =>
+  Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const runtimeDir = yield* fs.makeTempDirectoryScoped({
+      directory: "/tmp",
+      prefix: "hydatos-pipewire-restart-",
+    });
+    const remote = path.join(runtimeDir, "pipewire-0");
+
+    const firstScope = yield* Scope.fork(yield* Scope.Scope);
+    yield* privatePipewireIn(runtimeDir).pipe(Scope.provide(firstScope));
+
+    yield* Effect.gen(function* () {
+      const audio = yield* Audio;
+      const next = yield* watchStates(audio.changes);
+
+      const initial = yield* next((state) => state.speaker?.name === "test-speaker");
+      expect(initial.available).toBe(true);
+
+      // Stopping PipeWire drops the connection to unavailable.
+      yield* Scope.close(firstScope, Exit.void);
+      const dropped = yield* next((state) => !state.available);
+      expect(dropped.available).toBe(false);
+
+      // Starting PipeWire again on the same socket brings Audio and its controls back.
+      yield* privatePipewireIn(runtimeDir);
+      const reconnected = yield* next((state) => state.speaker?.name === "test-speaker");
+      expect(reconnected.available).toBe(true);
+
+      const stepped = yield* audio.stepVolume("down");
+      expect(stepped?.volume).toBe(0.95);
+    }).pipe(Effect.provide(Audio.layerAt(remote)));
+  }).pipe(Effect.provide(NodeServices.layer)),
 );

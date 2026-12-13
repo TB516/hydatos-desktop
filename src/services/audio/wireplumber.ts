@@ -8,7 +8,7 @@ import {
   TYPE_VARIANT,
   typeFromName,
 } from "@gtkx/runtime";
-import { Deferred, Effect, Queue, Schema, Stream } from "effect";
+import { Cause, Deferred, Effect, Queue, Schema, Stream } from "effect";
 import { connectScoped } from "../gobject.ts";
 import { privacyUses } from "./privacy.ts";
 import type { PipewireLink, PipewireNode, PrivacyUse } from "./privacy.ts";
@@ -196,7 +196,7 @@ export function watchState(connection: Connection): Stream.Stream<AudioState> {
         // A capture only counts while its stream runs, so every node's state is watched too.
         const nodeHandlers = new Map<Wp.Node, bigint>();
         const watchNode = (object: unknown) => {
-          if (object instanceof Wp.Node) {
+          if (object instanceof Wp.Node && !nodeHandlers.has(object)) {
             nodeHandlers.set(object, object.connect("state-changed", refresh));
           }
         };
@@ -241,16 +241,21 @@ export function watchState(connection: Connection): Stream.Stream<AudioState> {
     { bufferSize: 1, strategy: "sliding" },
   );
 
-  // Reads the state after the signal that ticked has finished, never inside it, so a binding
-  // that throws fails the stream rather than the signal, which would end the shell.
+  // Reads the state after the signal that ticked has finished, never inside it. Ending the
+  // stream after yielding (rather than inside `disconnected`) ensures signal-handler teardown
+  // also runs outside the signal. A binding throw (such as a node disappearing mid-read) skips
+  // only that tick so controls don't flash unavailable while still connected.
   return ticks.pipe(
+    Stream.mapEffect(() => Effect.yieldNow),
+    Stream.takeWhile(() => core.isConnected()),
     Stream.mapEffect(() =>
-      Effect.yieldNow.pipe(
-        Effect.andThen(
-          Effect.sync(() => (core.isConnected() ? readState(connection) : unavailableState)),
+      wireplumber(() => readState(connection)).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("Couldn't read PipeWire state", Cause.fail(error)).pipe(Effect.as(null)),
         ),
       ),
     ),
+    Stream.filter((state) => state !== null),
   );
 }
 

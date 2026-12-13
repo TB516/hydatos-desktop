@@ -220,6 +220,7 @@ export function DrawerRow(props: {
         props.checked === true && checkedRow,
       )}
       accessibleLabel={props.label}
+      accessibleDisabled={!enabled}
       focusable={enabled}
       canTarget={enabled}
       onClicked={() => {

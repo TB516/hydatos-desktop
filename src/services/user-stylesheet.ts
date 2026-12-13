@@ -8,7 +8,7 @@ import { connectScoped } from "./gobject.ts";
 /** How long to wait before watching again after a watch fails, like on an unreadable folder. */
 const WATCH_RETRY_TIME = Duration.seconds(10);
 
-/** Reading or watching the user stylesheet failed. */
+/** Watching the user stylesheet's folder failed. */
 class StylesheetError extends Schema.TaggedError<
   StylesheetError,
   { readonly brand: unique symbol }
@@ -52,20 +52,13 @@ export const watchStylesheet = Effect.fn("watchStylesheet")(function* (path: str
     Effect.forkScoped,
   );
 
-  const load = Effect.try({
-    try: () => {
-      if (file.queryExists(null)) {
-        provider.loadFromFile(file);
-      } else {
-        provider.loadFromString("");
-      }
-    },
-    catch: (cause) => new StylesheetError({ path, cause }),
-  }).pipe(
-    Effect.catchTag("StylesheetError", (error) =>
-      Effect.logWarning("Can't load the user stylesheet", Cause.fail(error)),
-    ),
-  );
+  const load = Effect.sync(() => {
+    if (file.queryExists(null)) {
+      provider.loadFromFile(file);
+    } else {
+      provider.loadFromString("");
+    }
+  });
 
   yield* load;
   yield* fileChanges(file).pipe(Stream.runForEach(() => load));
@@ -165,6 +158,7 @@ function directoryTicks(
         Queue.offerUnsafe(queue, undefined);
       }),
     { bufferSize: 1, strategy: "sliding" },
+    // Yield out of GLib's `changed` signal before checking directory state or reloading CSS.
   ).pipe(Stream.tap(() => Effect.yieldNow));
 }
 

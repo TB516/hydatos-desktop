@@ -40,6 +40,7 @@ test("asks for a new personal network's password, and leaves enterprise networks
   await userEvent.click(await button("Wi-Fi menu"));
 
   const office = await button("Office");
+  expect(office).toHaveAccessibleState(Gtk.AccessibleState.DISABLED, true);
   expect(office.getCanTarget()).toBe(false);
   expect(office.getFocusable()).toBe(false);
   expect(screen.getByText("Needs Settings")).toBeVisible();

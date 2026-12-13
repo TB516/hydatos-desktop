@@ -174,6 +174,7 @@ function MenuEntryRow(props: { entry: TrayMenuItem; iconRoom: boolean; onOpen: (
     <GtkButton
       cssClasses={cx("flat", menuRow, !entry.enabled && disabledEntry)}
       accessibleLabel={entry.label}
+      accessibleDisabled={!entry.enabled}
       focusable={entry.enabled}
       canTarget={entry.enabled}
       onClicked={() => {

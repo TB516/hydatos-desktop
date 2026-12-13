@@ -3,7 +3,7 @@ import { css } from "@gtkx/css";
 import * as Gtk from "@gtkx/gi/gtk";
 import { GtkBox, GtkButton, GtkDropDown, GtkLabel, GtkPasswordEntry } from "@gtkx/jsx/gtk";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
-import { useCallback, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   cancelPolkitAuth,
   polkitAgent,
@@ -82,11 +82,15 @@ function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void })
     [props.prompt.identities],
   );
 
-  const focusEntry = useCallback((entry: Gtk.PasswordEntry | null) => {
-    if (entry !== null) {
-      entry.grabFocus();
+  const entryRef = useRef<Gtk.PasswordEntry | null>(null);
+
+  // Focus on mount and restore focus after a failed attempt, since making the entry insensitive
+  // while authenticating ejects GTK focus from it.
+  useEffect(() => {
+    if (!props.prompt.authenticating) {
+      entryRef.current?.grabFocus();
     }
-  }, []);
+  }, [props.prompt.authenticating]);
 
   const handleSubmit = () => {
     if (selectedIdentity === undefined || props.prompt.authenticating || password.length === 0) {
@@ -131,7 +135,7 @@ function PolkitPromptCard(props: { prompt: PolkitPrompt; onCancel: () => void })
       )}
 
       <GtkPasswordEntry
-        ref={focusEntry}
+        ref={entryRef}
         text={password}
         placeholderText="Password"
         showPeekIcon

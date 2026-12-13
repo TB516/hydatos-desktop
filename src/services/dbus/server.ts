@@ -79,8 +79,9 @@ export type DBusMethodHandlers<Spec extends DBusInterfaceSpec> = {
 };
 
 /**
- * Answers `org.freedesktop.DBus.Properties` calls for the properties declared on `Spec`. GDBus
- * has already checked that a property exists, that it's writable, and the type of a new value.
+ * Answers `org.freedesktop.DBus.Properties` calls for the properties declared on `Spec`.
+ * `exportDBusObject` validates the target interface, property name, write access, and variant
+ * type before calling `get` or `set`.
  */
 export type DBusPropertyHandlers<Spec extends DBusInterfaceSpec> = {
   readonly get: (name: DBusPropertyName<Spec>) => GLib.Variant;
@@ -124,6 +125,7 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
   return Effect.acquireRelease(
     Effect.gen(function* () {
       const interfaceInfo = yield* buildDBusInterfaceInfo(spec);
+      const runSync = Effect.runSyncWith(yield* Effect.context<never>());
       const dispatch = new Map<
         string,
         (parameters: GLib.Variant, invocation: Gio.DBusMethodInvocation) => void
@@ -149,23 +151,36 @@ export function exportDBusObject<const Spec extends DBusInterfaceSpec>(
             return;
           }
 
-          // Without property closures, GDBus passes Properties calls to the method handler.
-          if (interfaceName === PROPERTIES_INTERFACE) {
-            answerPropertyCall(spec, properties, methodName, parameters, invocation);
-            return;
-          }
+          try {
+            // Without property closures, GDBus passes Properties calls to the method handler.
+            if (interfaceName === PROPERTIES_INTERFACE) {
+              answerPropertyCall(spec, properties, methodName, parameters, invocation);
+              return;
+            }
 
-          const handler = dispatch.get(methodName);
+            const handler = dispatch.get(methodName);
 
-          if (handler === undefined) {
-            invocation.returnDbusError(
-              "org.freedesktop.DBus.Error.UnknownMethod",
-              `Unknown method ${methodName}`,
+            if (handler === undefined) {
+              invocation.returnDbusError(
+                "org.freedesktop.DBus.Error.UnknownMethod",
+                `Unknown method ${methodName}`,
+              );
+              return;
+            }
+
+            handler(parameters, invocation);
+          } catch (error) {
+            const message = error instanceof Error ? error.message : String(error);
+            runSync(
+              Effect.logWarning("D-Bus handler failed unexpectedly", {
+                objectPath,
+                interfaceName,
+                methodName,
+                error: message,
+              }),
             );
-            return;
+            invocation.returnDbusError("org.freedesktop.DBus.Error.Failed", message);
           }
-
-          handler(parameters, invocation);
         },
         null,
         null,
@@ -183,6 +198,24 @@ function answerPropertyCall<Spec extends DBusInterfaceSpec>(
   invocation: Gio.DBusMethodInvocation,
 ) {
   const declared = spec.properties ?? [];
+
+  if (methodName !== "Get" && methodName !== "GetAll" && methodName !== "Set") {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.UnknownMethod",
+      `Unknown method ${methodName}`,
+    );
+    return;
+  }
+
+  const [targetInterface] = parameters.getChildValue(0).getString();
+
+  if (targetInterface !== spec.name && !(methodName === "GetAll" && targetInterface === "")) {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.UnknownInterface",
+      `Unknown interface ${targetInterface}`,
+    );
+    return;
+  }
 
   if (properties === undefined) {
     invocation.returnDbusError(
@@ -219,7 +252,25 @@ function answerPropertyCall<Spec extends DBusInterfaceSpec>(
     return;
   }
 
-  properties.set(property.name, parameters.getChildValue(2).getVariant());
+  if (property.access !== "readwrite") {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.PropertyReadOnly",
+      `Property ${spec.name}.${name} is not writable`,
+    );
+    return;
+  }
+
+  const value = parameters.getChildValue(2).getVariant();
+
+  if (value.getTypeString() !== property.type) {
+    invocation.returnDbusError(
+      "org.freedesktop.DBus.Error.InvalidArgs",
+      `Property ${spec.name}.${name} expects type ${property.type}, got ${value.getTypeString()}`,
+    );
+    return;
+  }
+
+  properties.set(property.name, value);
   invocation.returnValue(null);
 }
 

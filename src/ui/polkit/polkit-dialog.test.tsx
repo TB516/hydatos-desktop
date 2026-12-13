@@ -70,8 +70,17 @@ test("displays the polkit prompt, submits the password, and shows retry errors",
 
   expect(submit).toHaveBeenCalledExactlyOnceWith("cookie-1", 1000, "secret123");
 
-  push({ ...samplePrompt, error: "Sorry, that didn't work. Please try again." });
+  // Checking disables the password box; failing re-enables it and puts focus back in it.
+  push({ ...samplePrompt, authenticating: true });
+  await waitFor(() => expect(passwordInput).toBeDisabled());
+
+  push({
+    ...samplePrompt,
+    authenticating: false,
+    error: "Sorry, that didn't work. Please try again.",
+  });
   expect(await screen.findByText("Sorry, that didn't work. Please try again.")).toBeVisible();
+  expect(passwordInput).toHaveFocus();
 });
 
 test("cancels the active prompt when Cancel is clicked", async () => {

@@ -4,9 +4,9 @@ import {
   Effect,
   FiberHandle,
   Layer,
-  Option,
   RcRef,
   Scope,
+  Semaphore,
   Stream,
   SubscriptionRef,
 } from "effect";
@@ -84,6 +84,13 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
   // How long the banner has left when its timer started (null while it stays), and when.
   let remainingMs: number | null = null;
   let timerStartedAt = 0;
+  let timerRunning = false;
+  // Incremented on every timer start/stop so a timer that fired just before hover or banner
+  // replacement can't hide the banner once it acquires the lock.
+  let timerGeneration = 0;
+  // Serializes every event, timer expiry, and UI control so concurrent bursts never interleave
+  // across async `notifications.close` / `invokeAction` / `FiberHandle` calls.
+  const lock = yield* Semaphore.make(1);
   // The banner's timer. Starting another interrupts the one running.
   const timer = yield* FiberHandle.make<void>();
 
@@ -98,7 +105,11 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
     SubscriptionRef.set(state, { notifications: listed, banner, unseen, doNotDisturb: dnd }),
   );
 
-  const stopTimer = FiberHandle.clear(timer);
+  const stopTimer = Effect.suspend(() => {
+    timerRunning = false;
+    timerGeneration++;
+    return FiberHandle.clear(timer);
+  });
 
   const startTimer: Effect.Effect<void> = Effect.gen(function* () {
     yield* stopTimer;
@@ -107,13 +118,27 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
       return;
     }
 
+    const generation = ++timerGeneration;
     const id = banner.id;
     timerStartedAt = yield* Clock.currentTimeMillis;
+    timerRunning = true;
     yield* FiberHandle.run(
       timer,
       Effect.sleep(remainingMs).pipe(
         // Hiding the banner stops its timer, so it runs on a fiber of its own.
-        Effect.andThen(Effect.forkIn(hideBanner(id).pipe(Effect.andThen(publish)), scope)),
+        Effect.andThen(
+          Effect.forkIn(
+            Effect.gen(function* () {
+              if (timerGeneration !== generation) {
+                return;
+              }
+
+              yield* hideBanner(id);
+              yield* publish;
+            }).pipe(Semaphore.withPermit(lock)),
+            scope,
+          ),
+        ),
       ),
     );
   });
@@ -277,7 +302,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
       (event.kind === "notified"
         ? receive(event.notification)
         : remove(event.id).pipe(Effect.asVoid)
-      ).pipe(Effect.andThen(publish)),
+      ).pipe(Effect.andThen(publish), Semaphore.withPermit(lock)),
     ),
     Effect.forkIn(scope),
   );
@@ -292,7 +317,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
         }
 
         yield* publish;
-      }),
+      }).pipe(Semaphore.withPermit(lock)),
     ),
     Effect.forkIn(scope),
   );
@@ -306,7 +331,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
           yield* notifications.close(id, "dismissed");
           yield* publish;
         }
-      }),
+      }).pipe(Semaphore.withPermit(lock)),
 
     clear: Effect.gen(function* () {
       const all = [...new Set([...listed, ...waiting, ...(banner === null ? [] : [banner])])];
@@ -320,7 +345,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
       }
 
       yield* publish;
-    }),
+    }).pipe(Semaphore.withPermit(lock)),
 
     invokeAction: (id, key) =>
       Effect.gen(function* () {
@@ -337,7 +362,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
           yield* notifications.close(id, "dismissed");
           yield* publish;
         }
-      }),
+      }).pipe(Semaphore.withPermit(lock)),
 
     setPanelOpen: (open) =>
       Effect.gen(function* () {
@@ -349,7 +374,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
         }
 
         yield* publish;
-      }),
+      }).pipe(Semaphore.withPermit(lock)),
 
     setBannerHovered: (isHovered) =>
       Effect.gen(function* () {
@@ -364,13 +389,13 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
           return yield* startTimer;
         }
 
-        if (Option.isSome(FiberHandle.getUnsafe(timer)) && remainingMs !== null) {
+        if (timerRunning && remainingMs !== null) {
           const elapsed = (yield* Clock.currentTimeMillis) - timerStartedAt;
           remainingMs = Math.max(0, remainingMs - elapsed);
         }
 
         yield* stopTimer;
-      }),
+      }).pipe(Semaphore.withPermit(lock)),
   } satisfies RunningNotificationCenter;
 });
 

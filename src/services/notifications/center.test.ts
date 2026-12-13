@@ -293,3 +293,55 @@ it.effect("runs the center, and with it the daemon, only while something follows
     );
   }).pipe(Effect.scoped),
 );
+
+it.effect(
+  "serializes concurrent dismissals, bursts, and hover toggles without dropping banners",
+  () =>
+    Effect.gen(function* () {
+      const events = yield* Queue.unbounded<NotificationEvent>();
+      const dnd = yield* SubscriptionRef.make(false);
+
+      const center = yield* makeNotificationCenter().pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.succeed(
+              Notifications,
+              Notifications.of({
+                events: Stream.fromQueue(events),
+                // Yield on close so unserialized callers would interleave mid-transition.
+                close: () => Effect.yieldNow,
+                invokeAction: () => Effect.yieldNow,
+                send: () => Effect.void,
+              }),
+            ),
+            Layer.succeed(
+              DoNotDisturb,
+              DoNotDisturb.of({
+                changes: SubscriptionRef.changes(dnd),
+                setEnabled: (enabled) => SubscriptionRef.set(dnd, enabled),
+              }),
+            ),
+          ),
+        ),
+      );
+      const nextState = yield* watchStates(SubscriptionRef.changes(center.state));
+
+      yield* Queue.offer(events, { kind: "notified", notification: notification(1, {}) });
+      yield* Queue.offer(events, { kind: "notified", notification: notification(2, {}) });
+      yield* nextState((state) => state.notifications.length === 2 && bannerId(state) === 1);
+
+      // Trigger dismiss and hover concurrently while another notification arrives.
+      yield* Effect.all(
+        [
+          center.dismiss(1),
+          center.setBannerHovered(true),
+          Queue.offer(events, { kind: "notified", notification: notification(3, {}) }),
+        ],
+        { concurrency: "unbounded" },
+      );
+      const after = yield* nextState((state) => listedIds(state).includes(3));
+
+      expect(listedIds(after)).toEqual([3, 2]);
+      expect(bannerId(after)).toBe(2);
+    }),
+);

@@ -152,6 +152,10 @@ const makeNotifications = Effect.fnUntraced(function* (
         return;
       }
 
+      // Clear tracked open IDs when the daemon stops so turning the notifications module off and
+      // back on doesn't leave stale IDs behind for a fresh NotificationCenter.
+      yield* Effect.addFinalizer(() => Effect.sync(() => openIds.clear()));
+
       yield* exportDBusObject(bus, NOTIFICATIONS_PATH, notificationsInterface, {
         Notify: (parameters, invocation) => {
           const appName = parameters.getChildValue(0).getString()[0];

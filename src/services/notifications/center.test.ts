@@ -1,5 +1,15 @@
 import { expect, it } from "@effect/vitest";
-import { Effect, Exit, Layer, Queue, Scope, Stream, SubscriptionRef } from "effect";
+import {
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Queue,
+  Scope,
+  Stream,
+  SubscriptionRef,
+} from "effect";
 import { TestClock } from "effect/testing";
 import { watchStates } from "../../../tests/fixtures/streams.ts";
 import { DoNotDisturb } from "./do-not-disturb.ts";
@@ -295,11 +305,14 @@ it.effect("runs the center, and with it the daemon, only while something follows
 );
 
 it.effect(
-  "serializes concurrent dismissals, bursts, and hover toggles without dropping banners",
+  "serializes an expiring transient banner against a concurrent dismissal without skipping the next banner",
   () =>
     Effect.gen(function* () {
       const events = yield* Queue.unbounded<NotificationEvent>();
       const dnd = yield* SubscriptionRef.make(false);
+      const closeStarted = yield* Deferred.make<void>();
+      const releaseClose = yield* Deferred.make<void>();
+      const closed: Array<string> = [];
 
       const center = yield* makeNotificationCenter().pipe(
         Effect.provide(
@@ -308,9 +321,15 @@ it.effect(
               Notifications,
               Notifications.of({
                 events: Stream.fromQueue(events),
-                // Yield on close so unserialized callers would interleave mid-transition.
-                close: () => Effect.yieldNow,
-                invokeAction: () => Effect.yieldNow,
+                close: (id, reason) =>
+                  Effect.gen(function* () {
+                    closed.push(`${id}:${reason}`);
+                    if (id === 1 && reason === "expired") {
+                      yield* Deferred.succeed(closeStarted, undefined);
+                      yield* Deferred.await(releaseClose);
+                    }
+                  }),
+                invokeAction: () => Effect.void,
                 send: () => Effect.void,
               }),
             ),
@@ -326,22 +345,26 @@ it.effect(
       );
       const nextState = yield* watchStates(SubscriptionRef.changes(center.state));
 
-      yield* Queue.offer(events, { kind: "notified", notification: notification(1, {}) });
+      yield* Queue.offer(events, {
+        kind: "notified",
+        notification: notification(1, { transient: true }),
+      });
       yield* Queue.offer(events, { kind: "notified", notification: notification(2, {}) });
+      yield* Queue.offer(events, { kind: "notified", notification: notification(3, {}) });
       yield* nextState((state) => state.notifications.length === 2 && bannerId(state) === 1);
 
-      // Trigger dismiss and hover concurrently while another notification arrives.
-      yield* Effect.all(
-        [
-          center.dismiss(1),
-          center.setBannerHovered(true),
-          Queue.offer(events, { kind: "notified", notification: notification(3, {}) }),
-        ],
-        { concurrency: "unbounded" },
-      );
-      const after = yield* nextState((state) => listedIds(state).includes(3));
+      // Let banner 1's expiry timer start closing it, then hold it mid-close while a dismiss runs.
+      yield* TestClock.adjust("4 seconds");
+      yield* Deferred.await(closeStarted);
 
-      expect(listedIds(after)).toEqual([3, 2]);
+      const dismiss = yield* Effect.forkChild(center.dismiss(1), { startImmediately: true });
+      yield* Effect.yieldNow;
+      yield* Deferred.succeed(releaseClose, undefined);
+      yield* Fiber.join(dismiss);
+
+      const after = yield* nextState((state) => bannerId(state) !== 1);
+      // Banner 2 must show next (not get skipped to 3), and notification 1 must close only once.
       expect(bannerId(after)).toBe(2);
+      expect(closed).toEqual(["1:expired"]);
     }),
 );

@@ -4,7 +4,6 @@ import {
   Effect,
   FiberHandle,
   Layer,
-  Option,
   RcRef,
   Scope,
   Semaphore,
@@ -85,13 +84,13 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
   // How long the banner has left when its timer started (null while it stays), and when.
   let remainingMs: number | null = null;
   let timerStartedAt = 0;
+  let timerRunning = false;
   // Incremented on every timer start/stop so a timer that fired just before hover or banner
   // replacement can't hide the banner once it acquires the lock.
   let timerGeneration = 0;
   // Serializes every event, timer expiry, and UI control so concurrent bursts never interleave
   // across async `notifications.close` / `invokeAction` / `FiberHandle` calls.
   const lock = yield* Semaphore.make(1);
-  const serialized = <A>(effect: Effect.Effect<A>) => Semaphore.withPermit(lock)(effect);
   // The banner's timer. Starting another interrupts the one running.
   const timer = yield* FiberHandle.make<void>();
 
@@ -107,6 +106,7 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
   );
 
   const stopTimer = Effect.suspend(() => {
+    timerRunning = false;
     timerGeneration++;
     return FiberHandle.clear(timer);
   });
@@ -121,22 +121,21 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
     const generation = ++timerGeneration;
     const id = banner.id;
     timerStartedAt = yield* Clock.currentTimeMillis;
+    timerRunning = true;
     yield* FiberHandle.run(
       timer,
       Effect.sleep(remainingMs).pipe(
         // Hiding the banner stops its timer, so it runs on a fiber of its own.
         Effect.andThen(
           Effect.forkIn(
-            serialized(
-              Effect.gen(function* () {
-                if (timerGeneration !== generation) {
-                  return;
-                }
+            Effect.gen(function* () {
+              if (timerGeneration !== generation) {
+                return;
+              }
 
-                yield* hideBanner(id);
-                yield* publish;
-              }),
-            ),
+              yield* hideBanner(id);
+              yield* publish;
+            }).pipe(Semaphore.withPermit(lock)),
             scope,
           ),
         ),
@@ -300,29 +299,25 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
 
   yield* notifications.events.pipe(
     Stream.runForEach((event) =>
-      serialized(
-        (event.kind === "notified"
-          ? receive(event.notification)
-          : remove(event.id).pipe(Effect.asVoid)
-        ).pipe(Effect.andThen(publish)),
-      ),
+      (event.kind === "notified"
+        ? receive(event.notification)
+        : remove(event.id).pipe(Effect.asVoid)
+      ).pipe(Effect.andThen(publish), Semaphore.withPermit(lock)),
     ),
     Effect.forkIn(scope),
   );
 
   yield* doNotDisturb.changes.pipe(
     Stream.runForEach((enabled) =>
-      serialized(
-        Effect.gen(function* () {
-          dnd = enabled;
+      Effect.gen(function* () {
+        dnd = enabled;
 
-          if (enabled) {
-            yield* suppressBanners;
-          }
+        if (enabled) {
+          yield* suppressBanners;
+        }
 
-          yield* publish;
-        }),
-      ),
+        yield* publish;
+      }).pipe(Semaphore.withPermit(lock)),
     ),
     Effect.forkIn(scope),
   );
@@ -331,86 +326,76 @@ export const makeNotificationCenter = Effect.fnUntraced(function* () {
     state,
 
     dismiss: (id) =>
-      serialized(
-        Effect.gen(function* () {
-          if (yield* remove(id)) {
-            yield* notifications.close(id, "dismissed");
-            yield* publish;
-          }
-        }),
-      ),
-
-    clear: serialized(
       Effect.gen(function* () {
-        const all = [...new Set([...listed, ...waiting, ...(banner === null ? [] : [banner])])];
-        listed = [];
-        waiting = [];
-        unseen = false;
-        yield* advance;
+        if (yield* remove(id)) {
+          yield* notifications.close(id, "dismissed");
+          yield* publish;
+        }
+      }).pipe(Semaphore.withPermit(lock)),
 
-        for (const notification of all) {
-          yield* notifications.close(notification.id, "dismissed");
+    clear: Effect.gen(function* () {
+      const all = [...new Set([...listed, ...waiting, ...(banner === null ? [] : [banner])])];
+      listed = [];
+      waiting = [];
+      unseen = false;
+      yield* advance;
+
+      for (const notification of all) {
+        yield* notifications.close(notification.id, "dismissed");
+      }
+
+      yield* publish;
+    }).pipe(Semaphore.withPermit(lock)),
+
+    invokeAction: (id, key) =>
+      Effect.gen(function* () {
+        const notification = findNotification(id);
+
+        if (notification === undefined) {
+          return;
+        }
+
+        yield* notifications.invokeAction(id, key);
+
+        if (!notification.resident) {
+          yield* remove(id);
+          yield* notifications.close(id, "dismissed");
+          yield* publish;
+        }
+      }).pipe(Semaphore.withPermit(lock)),
+
+    setPanelOpen: (open) =>
+      Effect.gen(function* () {
+        openPanels = Math.max(0, openPanels + (open ? 1 : -1));
+
+        if (open) {
+          unseen = false;
+          yield* suppressBanners;
         }
 
         yield* publish;
-      }),
-    ),
-
-    invokeAction: (id, key) =>
-      serialized(
-        Effect.gen(function* () {
-          const notification = findNotification(id);
-
-          if (notification === undefined) {
-            return;
-          }
-
-          yield* notifications.invokeAction(id, key);
-
-          if (!notification.resident) {
-            yield* remove(id);
-            yield* notifications.close(id, "dismissed");
-            yield* publish;
-          }
-        }),
-      ),
-
-    setPanelOpen: (open) =>
-      serialized(
-        Effect.gen(function* () {
-          openPanels = Math.max(0, openPanels + (open ? 1 : -1));
-
-          if (open) {
-            unseen = false;
-            yield* suppressBanners;
-          }
-
-          yield* publish;
-        }),
-      ),
+      }).pipe(Semaphore.withPermit(lock)),
 
     setBannerHovered: (isHovered) =>
-      serialized(
-        Effect.gen(function* () {
-          // Ignore a late enter event when no banner is active, so the next banner's timer can't stall.
-          if ((isHovered && banner === null) || isHovered === hovered) {
-            return;
-          }
+      Effect.gen(function* () {
+        // Ignore a late enter event when no banner is active, so the next banner's timer can't stall.
+        if ((isHovered && banner === null) || isHovered === hovered) {
+          return;
+        }
 
-          hovered = isHovered;
+        hovered = isHovered;
 
-          if (!isHovered) {
-            return yield* startTimer;
-          }
+        if (!isHovered) {
+          return yield* startTimer;
+        }
 
-          if (Option.isSome(FiberHandle.getUnsafe(timer)) && remainingMs !== null) {
-            const elapsed = (yield* Clock.currentTimeMillis) - timerStartedAt;
-            remainingMs = Math.max(0, remainingMs - elapsed);
-          }
+        if (timerRunning && remainingMs !== null) {
+          const elapsed = (yield* Clock.currentTimeMillis) - timerStartedAt;
+          remainingMs = Math.max(0, remainingMs - elapsed);
+        }
 
-          yield* stopTimer;
-        }),
-      ),
+        yield* stopTimer;
+      }).pipe(Semaphore.withPermit(lock)),
   } satisfies RunningNotificationCenter;
 });
 

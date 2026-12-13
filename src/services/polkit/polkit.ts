@@ -60,7 +60,8 @@ type AgentEvent =
       readonly identities: ReadonlyArray<PolkitIdentityOption>;
       readonly invocation: Gio.DBusMethodInvocation;
     }
-  | { readonly kind: "cancel"; readonly cookie: string };
+  | { readonly kind: "cancel"; readonly cookie: string }
+  | { readonly kind: "reset"; readonly owner: string | null };
 
 const makePolkit = Effect.fnUntraced(function* (
   connect: Effect.Effect<Gio.DBusConnection | null>,
@@ -171,8 +172,49 @@ const makePolkit = Effect.fnUntraced(function* (
       return;
     }
 
+    let registeredOwner: string | null = null;
+    const register = (activate: boolean) =>
+      Effect.gen(function* () {
+        // The bus starts polkitd on demand, and the agent can only register with it running. A
+        // polkitd started some other way registers the agent all the same.
+        if (activate) {
+          yield* startDBusService(bus, POLKIT_BUS_NAME).pipe(Effect.ignore);
+        }
+
+        const owner = yield* getNameOwner(bus, POLKIT_BUS_NAME);
+
+        if (owner === null || owner === registeredOwner) {
+          return;
+        }
+
+        // Record the owner before sending the call so a stop while the reply is in flight still
+        // unregisters; clear it again if polkitd rejects the registration.
+        registeredOwner = owner;
+        const ok = yield* registerWithAuthority(bus, session.sessionId);
+
+        if (!ok && registeredOwner === owner) {
+          registeredOwner = null;
+        }
+      });
+
     const events = yield* Queue.unbounded<AgentEvent>();
     const handleEvent = (event: AgentEvent) => {
+      if (event.kind === "reset") {
+        // Ignore the NameOwnerChanged from our own bus activation when we already registered
+        // with that exact polkitd instance.
+        if (event.owner !== null && event.owner !== "" && event.owner === registeredOwner) {
+          return Effect.void;
+        }
+
+        registeredOwner = null;
+        return Effect.yieldNow.pipe(
+          Effect.andThen(cancelAll),
+          Effect.andThen(
+            event.owner === "" ? Effect.void : register(activateService && event.owner === null),
+          ),
+        );
+      }
+
       if (event.kind === "cancel") {
         return cancel(event.cookie);
       }
@@ -214,41 +256,25 @@ const makePolkit = Effect.fnUntraced(function* (
       },
     });
 
-    let registered = false;
-    const register = Effect.gen(function* () {
-      registered = yield* registerWithAuthority(bus, session.sessionId, activateService);
-    });
-
     yield* Effect.addFinalizer(() =>
       Effect.gen(function* () {
         yield* cancelAll;
 
-        if (registered) {
+        if (registeredOwner !== null) {
           yield* unregisterWithAuthority(bus, session.sessionId);
         }
       }),
     );
 
-    // Watch for polkitd restarting so the agent re-registers instead of silently going dead.
-    const authorityRestarts = Stream.callback<void>(
-      (queue) =>
-        subscribeDBusSignal(bus, nameOwnerChanged(POLKIT_BUS_NAME), (parameters) => {
-          const [, , newOwner] = parameters.deepUnpack<"(sss)">();
+    // Subscribe before the first registration so an early polkitd restart is never missed.
+    yield* subscribeDBusSignal(bus, nameOwnerChanged(POLKIT_BUS_NAME), (parameters) => {
+      const [, , newOwner] = parameters.deepUnpack<"(sss)">();
+      Queue.offerUnsafe(events, { kind: "reset", owner: newOwner });
+    });
 
-          if (newOwner !== "") {
-            Queue.offerUnsafe(queue, undefined);
-          }
-        }),
-      { bufferSize: 1, strategy: "sliding" },
-    );
+    Queue.offerUnsafe(events, { kind: "reset", owner: null });
 
-    yield* register;
-
-    yield* authorityRestarts.pipe(
-      Stream.runForEach(() =>
-        Effect.yieldNow.pipe(Effect.andThen(cancelAll), Effect.andThen(register)),
-      ),
-    );
+    return yield* Effect.never;
   }).pipe(Effect.scoped);
 
   return Polkit.of({
@@ -290,31 +316,34 @@ const polkitAuthority = {
   timeoutMs: 5000,
 } as const;
 
+const getNameOwner = (bus: Gio.DBusConnection, name: string) =>
+  callDBus(bus, {
+    busName: "org.freedesktop.DBus",
+    objectPath: "/org/freedesktop/DBus",
+    interfaceName: "org.freedesktop.DBus",
+    method: "GetNameOwner",
+    parameters: GLib.Variant.newTuple([GLib.Variant.newString(name)]),
+  }).pipe(
+    Effect.map((reply) => reply.getChildValue(0).getString()[0]),
+    Effect.catch(() => Effect.succeed(null)),
+  );
+
 const registerWithAuthority = Effect.fn("Polkit.registerAgent")(function* (
   bus: Gio.DBusConnection,
   sessionId: string,
-  activateService: boolean,
 ) {
   const locale = process.env.LC_ALL || process.env.LANG || "en_US.UTF-8";
   const subject = makeUnixSessionSubject(sessionId);
-  // The bus starts polkitd on demand, and the agent can only register with it running. A
-  // polkitd started some other way registers the agent all the same.
-  const start = activateService
-    ? startDBusService(bus, POLKIT_BUS_NAME).pipe(Effect.ignore)
-    : Effect.void;
 
-  return yield* start.pipe(
-    Effect.andThen(
-      callDBus(bus, {
-        ...polkitAuthority,
-        method: "RegisterAuthenticationAgent",
-        parameters: GLib.Variant.newTuple([
-          subject,
-          GLib.Variant.newString(locale),
-          GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
-        ]),
-      }),
-    ),
+  return yield* callDBus(bus, {
+    ...polkitAuthority,
+    method: "RegisterAuthenticationAgent",
+    parameters: GLib.Variant.newTuple([
+      subject,
+      GLib.Variant.newString(locale),
+      GLib.Variant.newString(POLKIT_AGENT_OBJECT_PATH),
+    ]),
+  }).pipe(
     Effect.as(true),
     Effect.catch((error) =>
       Effect.logDebug(

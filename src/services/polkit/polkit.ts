@@ -231,8 +231,6 @@ const makePolkit = Effect.fnUntraced(function* (
       );
     };
 
-    yield* Stream.fromQueue(events).pipe(Stream.runForEach(handleEvent), Effect.forkScoped);
-
     yield* exportDBusObject(bus, POLKIT_AGENT_OBJECT_PATH, polkitAgentInterface, {
       BeginAuthentication: (parameters, invocation) => {
         const [message] = parameters.getChildValue(1).getString();
@@ -265,6 +263,10 @@ const makePolkit = Effect.fnUntraced(function* (
         }
       }),
     );
+
+    // Forked after the unregister finalizer so shutdown stops the consumer before cancelling
+    // prompts and unregistering, preventing a queued event from running afterwards.
+    yield* Stream.fromQueue(events).pipe(Stream.runForEach(handleEvent), Effect.forkScoped);
 
     // Subscribe before the first registration so an early polkitd restart is never missed.
     yield* subscribeDBusSignal(bus, nameOwnerChanged(POLKIT_BUS_NAME), (parameters) => {

@@ -268,6 +268,13 @@ export class SessionLock extends Context.Service<
             continue;
           }
 
+          // If the compositor already ended this lock while the unlock request was queued, skip
+          // calling `instance.unlock()` a second time.
+          if (Deferred.isDoneUnsafe(unlocked)) {
+            yield* Effect.logWarning("The compositor ended the session lock without a password");
+            return { hinted, done: message.done };
+          }
+
           instance.unlock();
           yield* Deferred.await(unlocked);
           yield* Effect.logInfo("Session unlocked");

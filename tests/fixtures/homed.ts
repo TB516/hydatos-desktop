@@ -27,7 +27,9 @@ const managerInterface = {
  * Starts the stand-in for the scope, owning homed's bus name, with one home per JSON user record
  * in `records`, by user name.
  */
-export const fakeHomed = Effect.fn("fakeHomed")(function* (records: ReadonlyMap<string, string>) {
+export const fakeHomed = Effect.fn("fakeHomed")(function* (
+  records: ReadonlyMap<string, string | null>,
+) {
   const bus = yield* privateBus;
   const path = (name: string) => `/org/freedesktop/home1/home/${name}`;
 
@@ -52,7 +54,7 @@ export const fakeHomed = Effect.fn("fakeHomed")(function* (records: ReadonlyMap<
       const name = parameters.getChildValue(0).getString()[0];
       const record = records.get(name);
 
-      if (record === undefined) {
+      if (record === undefined || record === null) {
         invocation.returnDbusError("org.freedesktop.home1.NoSuchHome", `No home ${name}`);
         return;
       }

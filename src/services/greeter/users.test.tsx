@@ -105,3 +105,18 @@ it.live("falls back to the passwd file while AccountsService and homed aren't ru
     ]);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
+
+it.live("skips an unreadable homed record without discarding the other users", () =>
+  Effect.gen(function* () {
+    yield* fakeHomed(
+      new Map<string, string | null>([
+        ["broken", null],
+        ["ada", JSON.stringify({ userName: "ada", realName: "Ada", disposition: "regular" })],
+      ]),
+    );
+
+    expect(yield* listUsers("/nonexistent")).toEqual([
+      { username: "ada", realName: "Ada", iconFile: null },
+    ]);
+  }),
+);

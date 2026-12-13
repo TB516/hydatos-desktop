@@ -251,6 +251,13 @@ const listHomedUsers = Effect.fnUntraced(function* (bus: Gio.DBusConnection) {
             onNone: () => null,
             onSome: ([json]) => parseHomedUserRecord(json),
           }),
+      ).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("Couldn't read a systemd-homed user record", Cause.fail(error)).pipe(
+            Effect.annotateLogs({ name }),
+            Effect.as(null),
+          ),
+        ),
       ),
     { concurrency: "unbounded" },
   );
@@ -292,6 +299,13 @@ const listAccountsServiceUsers = Effect.fnUntraced(function* (bus: Gio.DBusConne
             onNone: () => null,
             onSome: accountsServiceUser,
           }),
+      ).pipe(
+        Effect.catch((error) =>
+          Effect.logDebug("Couldn't read an AccountsService user", Cause.fail(error)).pipe(
+            Effect.annotateLogs({ objectPath }),
+            Effect.as(null),
+          ),
+        ),
       ),
     { concurrency: "unbounded" },
   );

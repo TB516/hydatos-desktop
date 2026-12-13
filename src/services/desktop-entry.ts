@@ -16,13 +16,14 @@ export type DesktopEntryInfo = {
 };
 
 /**
- * Reads an app's name and icon from its `.desktop` file by ID (without the `.desktop` suffix), or
- * null when it isn't installed or can't be read.
+ * Reads an app's name and icon from its `.desktop` file by ID (with or without the `.desktop`
+ * suffix), or null when it isn't installed or can't be read.
  */
 export function readDesktopEntry(desktopEntry: string): Effect.Effect<DesktopEntryInfo | null> {
   return Effect.try({
     try: () => {
-      const appInfo = GioUnix.DesktopAppInfo.new(`${desktopEntry}.desktop`);
+      const fileId = desktopEntry.endsWith(".desktop") ? desktopEntry : `${desktopEntry}.desktop`;
+      const appInfo = GioUnix.DesktopAppInfo.new(fileId);
 
       if (appInfo === null) {
         return null;

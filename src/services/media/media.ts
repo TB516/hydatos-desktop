@@ -1,7 +1,19 @@
 import type * as Gdk from "@gtkx/gi/gdk";
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
-import { Cause, Clock, Context, Effect, Exit, Layer, Queue, Schema, Scope, Stream } from "effect";
+import {
+  Cause,
+  Clock,
+  Context,
+  Effect,
+  Exit,
+  FiberHandle,
+  Layer,
+  Queue,
+  Schema,
+  Scope,
+  Stream,
+} from "effect";
 import { FetchHttpClient } from "effect/http";
 import {
   callDBus,
@@ -29,6 +41,16 @@ const BUS_NAME_PREFIX = "org.mpris.MediaPlayer2.";
 const MPRIS_PATH = "/org/mpris/MediaPlayer2";
 const ROOT_INTERFACE = "org.mpris.MediaPlayer2";
 const PLAYER_INTERFACE = "org.mpris.MediaPlayer2.Player";
+const SHOWN_ROOT_PROPERTIES = new Set(["Identity", "DesktopEntry", "CanRaise"]);
+const SHOWN_PLAYER_PROPERTIES = new Set([
+  "PlaybackStatus",
+  "Metadata",
+  "CanControl",
+  "CanPlay",
+  "CanPause",
+  "CanGoPrevious",
+  "CanGoNext",
+]);
 
 const decodeNames = Schema.decodeUnknownEffect(Schema.Array(Schema.String));
 
@@ -106,6 +128,8 @@ export class Media extends Context.Service<
 /** A player being followed, until its scope closes, with what the shell remembers about it. */
 type TrackedPlayer = {
   readonly scope: Scope.Closeable;
+  /** Runs the current art download so skipping to a new track cancels the previous one. */
+  readonly artTask: FiberHandle.FiberHandle<void>;
   player: MediaPlayer | null;
   lastActiveAt: number;
   /** The art URL whose texture `art` holds, or is loading. */
@@ -150,13 +174,11 @@ function watchPlayers(
             entry.appIcon = read.desktopEntry === null ? null : yield* appIcon(read.desktopEntry);
           }
 
-          if (read.player.artUrl !== entry.artUrl) {
+          const artChanged = read.player.artUrl !== entry.artUrl;
+
+          if (artChanged) {
             entry.artUrl = read.player.artUrl;
             entry.art = null;
-
-            if (entry.artUrl !== null) {
-              yield* showArt(entry, entry.artUrl);
-            }
           }
 
           entry.player = {
@@ -166,28 +188,40 @@ function watchPlayers(
             lastActiveAt: entry.lastActiveAt,
           };
           publish();
+
+          if (artChanged) {
+            if (entry.artUrl === null) {
+              yield* FiberHandle.clear(entry.artTask);
+            } else {
+              yield* showArt(entry, entry.artUrl);
+            }
+          }
         });
 
-        /** Loads art in the background, so a slow download never holds up the track's title. */
+        /** Loads art in the background, cancelling any older download for this player. */
         const showArt = (entry: TrackedPlayer, artUrl: string) =>
-          loadArt(artUrl).pipe(
-            Effect.flatMap((art) =>
-              Effect.sync(() => {
-                if (entry.artUrl !== artUrl || entry.player === null) {
-                  return;
-                }
+          FiberHandle.run(
+            entry.artTask,
+            loadArt(artUrl).pipe(
+              Effect.flatMap((art) =>
+                Effect.sync(() => {
+                  if (entry.artUrl !== artUrl || entry.player === null) {
+                    return;
+                  }
 
-                entry.art = art;
-                entry.player = { ...entry.player, art };
-                publish();
-              }),
+                  entry.art = art;
+                  entry.player = { ...entry.player, art };
+                  publish();
+                }),
+              ),
             ),
-            Effect.forkIn(entry.scope),
           );
 
         const track = Effect.fnUntraced(function* (busName: string) {
+          const entryScope = yield* Scope.fork(scope);
           const entry: TrackedPlayer = {
-            scope: yield* Scope.fork(scope),
+            scope: entryScope,
+            artTask: yield* FiberHandle.make<void>().pipe(Scope.provide(entryScope)),
             player: null,
             lastActiveAt: 0,
             artUrl: null,
@@ -231,7 +265,7 @@ function watchPlayers(
         );
       }),
     { bufferSize: 1, strategy: "sliding" },
-  );
+  ).pipe(Stream.changes);
 }
 
 /** Ticks now and whenever a player's name appears on the bus or leaves it. */
@@ -262,15 +296,26 @@ function watchPlayer(bus: Gio.DBusConnection, busName: string): Stream.Stream<vo
           Queue.offerUnsafe(queue, undefined);
         };
 
+        const tickIfShown = (shown: ReadonlySet<string>) => (parameters: GLib.Variant) => {
+          // Leaves the changed values packed, since only their names matter; skips chatter like
+          // `Position`, `Volume`, or `Rate` that the shell doesn't show.
+          const [, changed, invalidated] = parameters.deepUnpack<"(sa{sv}as)">();
+          const names = [...Object.keys(changed), ...invalidated];
+
+          if (names.some((name) => shown.has(name))) {
+            tick();
+          }
+        };
+
         yield* subscribeDBusSignal(
           bus,
           propertiesChanged(busName, MPRIS_PATH, ROOT_INTERFACE),
-          tick,
+          tickIfShown(SHOWN_ROOT_PROPERTIES),
         );
         yield* subscribeDBusSignal(
           bus,
           propertiesChanged(busName, MPRIS_PATH, PLAYER_INTERFACE),
-          tick,
+          tickIfShown(SHOWN_PLAYER_PROPERTIES),
         );
         // Re-read if the bus name changes owner without being dropped in between.
         yield* subscribeDBusSignal(bus, nameOwnerChanged(busName), (parameters) => {

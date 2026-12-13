@@ -165,6 +165,7 @@ export class SessionLock extends Context.Service<
         // True once locked, false if refused.
         const confirmed = Deferred.makeUnsafe<boolean>();
         const unlocked = Deferred.makeUnsafe<void>();
+        let isUnlocked = false;
         const monitorEvents = yield* Queue.unbounded<MonitorEvent>();
         // A connected handler holds its closure, and so the lock surface, as long as its monitor
         // lives, so each is disconnected as soon as its monitor goes, and the rest once the lock ends.
@@ -185,6 +186,7 @@ export class SessionLock extends Context.Service<
         );
         yield* connectScoped(instance, () =>
           instance.connect("unlocked", () => {
+            isUnlocked = true;
             Deferred.doneUnsafe(unlocked, Effect.void);
             Queue.offerUnsafe(messages, { kind: "ended", instance });
           }),
@@ -266,6 +268,13 @@ export class SessionLock extends Context.Service<
           if (message.request < lastLockRequest) {
             yield* Deferred.succeed(message.done, undefined);
             continue;
+          }
+
+          // If the compositor already ended this lock while the unlock request was queued, skip
+          // calling `instance.unlock()` a second time.
+          if (isUnlocked) {
+            yield* Effect.logWarning("The compositor ended the session lock without a password");
+            return { hinted, done: message.done };
           }
 
           instance.unlock();

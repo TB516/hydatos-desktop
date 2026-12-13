@@ -62,12 +62,6 @@ export function NotificationList(props: {
     dndSwitchRef.current?.grabFocus();
   }, []);
 
-  const keepFocusOnLastDismiss = () => {
-    if (notifications.length <= 1) {
-      focusDndSwitch();
-    }
-  };
-
   return (
     <GtkBox orientation={Gtk.Orientation.VERTICAL} spacing={12} vexpand>
       <GtkScrolledWindow
@@ -98,7 +92,7 @@ export function NotificationList(props: {
                   notification={notification}
                   variant="listed"
                   now={props.now}
-                  onBeforeRemove={keepFocusOnLastDismiss}
+                  onFocusLeaving={focusDndSwitch}
                 />
               ))}
             </GtkBox>

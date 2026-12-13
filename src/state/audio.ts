@@ -94,7 +94,8 @@ function showChange(
 
 /**
  * Moves the speaker volume one step up or down, never past the maximum volume, both from the
- * settings, and shows it in the OSD. Does nothing without a speaker.
+ * settings, and shows it in the OSD. Does nothing without a speaker. Runs concurrently so rapid
+ * key repeats queue on `Audio`'s own serializer instead of cancelling each other.
  */
 export const stepVolume = shellRuntime.fn(
   Effect.fn("stepVolume")(function* (direction: VolumeDirection, get: Atom.FnContext) {
@@ -107,6 +108,7 @@ export const stepVolume = shellRuntime.fn(
     });
     yield* showChange(step, (device) => speakerOsd(device, maxVolume), get);
   }),
+  { concurrent: true },
 );
 
 /** Mutes or unmutes the speaker and shows it in the OSD. */
@@ -116,6 +118,7 @@ export const toggleSpeakerMute = shellRuntime.fn(
     const maxVolume = get(maxSpeakerVolume);
     yield* showChange(audio.toggleMute, (device) => speakerOsd(device, maxVolume), get);
   }),
+  { concurrent: true },
 );
 
 /** Mutes or unmutes the microphone and shows it in the OSD. */
@@ -124,6 +127,7 @@ export const toggleMicMute = shellRuntime.fn(
     const audio = yield* Audio;
     yield* showChange(audio.toggleMicMute, microphoneOsd, get);
   }),
+  { concurrent: true },
 );
 
 /**

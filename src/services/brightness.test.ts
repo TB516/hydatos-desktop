@@ -170,3 +170,22 @@ it.effect("keeps a brightness the user picked while dimmed instead of restoring"
     ]);
   }),
 );
+
+it.effect(
+  "serializes concurrent brightness steps so rapid presses don't overwrite each other",
+  () =>
+    Effect.gen(function* () {
+      const { result, calls } = yield* withBacklights(laptopBacklights(100), (brightness) =>
+        Effect.all([brightness.step("up"), brightness.step("up"), brightness.step("up")], {
+          concurrency: "unbounded",
+        }),
+      );
+
+      expect(result).toEqual([0.55, 0.6, 0.65]);
+      expect(calls).toEqual([
+        { subsystem: "backlight", device: "acpi_video0", value: 110 },
+        { subsystem: "backlight", device: "acpi_video0", value: 120 },
+        { subsystem: "backlight", device: "acpi_video0", value: 130 },
+      ]);
+    }),
+);

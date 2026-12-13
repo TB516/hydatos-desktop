@@ -39,7 +39,9 @@ test("asks for a new personal network's password, and leaves enterprise networks
   await openPanel();
   await userEvent.click(await button("Wi-Fi menu"));
 
-  expect(await button("Office")).toBeDisabled();
+  const office = await button("Office");
+  expect(office.getCanTarget()).toBe(false);
+  expect(office.getFocusable()).toBe(false);
   expect(screen.getByText("Needs Settings")).toBeVisible();
   expect(await button("Neighbour")).toBeEnabled();
 

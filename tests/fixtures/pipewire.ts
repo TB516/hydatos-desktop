@@ -5,21 +5,15 @@ import { Effect, FileSystem, Path, Schedule } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 
 /**
- * Starts PipeWire and WirePlumber in a temporary runtime folder for the current scope, and
- * returns the socket to connect to. Neither can see real devices or the session bus, and
- * WirePlumber keeps its saved volumes in the temporary folder too.
+ * Starts PipeWire and WirePlumber in `runtimeDir` for the current scope, and returns the socket
+ * path to connect to. Useful when a test stops and restarts PipeWire at the same socket.
  */
-export const privatePipewire = Effect.gen(function* () {
+export const privatePipewireIn = Effect.fn("privatePipewireIn")(function* (runtimeDir: string) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const fixtures = path.join(import.meta.dirname, "pipewire");
-  // Unix socket paths stop at 108 bytes, too short for some temporary folders.
-  const runtimeDir = yield* fs.makeTempDirectoryScoped({
-    directory: "/tmp",
-    prefix: "hydatos-pipewire-",
-  });
   const configDir = path.join(runtimeDir, "config");
 
   yield* fs.makeDirectory(path.join(configDir, "wireplumber", "wireplumber.conf.d"), {
@@ -52,6 +46,23 @@ export const privatePipewire = Effect.gen(function* () {
   yield* spawner.spawn(ChildProcess.make("wireplumber", [], quiet));
 
   return path.join(runtimeDir, "pipewire-0");
+});
+
+/**
+ * Starts PipeWire and WirePlumber in a temporary runtime folder for the current scope, and
+ * returns the socket to connect to. Neither can see real devices or the session bus, and
+ * WirePlumber keeps its saved volumes in the temporary folder too.
+ */
+export const privatePipewire = Effect.gen(function* () {
+  const fs = yield* FileSystem.FileSystem;
+
+  // Unix socket paths stop at 108 bytes, too short for some temporary folders.
+  const runtimeDir = yield* fs.makeTempDirectoryScoped({
+    directory: "/tmp",
+    prefix: "hydatos-pipewire-",
+  });
+
+  return yield* privatePipewireIn(runtimeDir);
 });
 
 /** Records from the private microphone for the current scope, like a call app would. */

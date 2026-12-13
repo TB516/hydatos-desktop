@@ -1,5 +1,5 @@
 import { TYPE_BOOLEAN } from "@gtkx/runtime";
-import { Cause, Context, Effect, Exit, Layer, Scope, Semaphore, Stream } from "effect";
+import { Cause, Context, Duration, Effect, Exit, Layer, Scope, Semaphore, Stream } from "effect";
 import {
   AudioCallFailed,
   connect,
@@ -21,6 +21,8 @@ export { AudioCallFailed };
 
 const DEFAULT_VOLUME_STEP = 0.05;
 const DEFAULT_MAX_VOLUME = 1;
+const RECONNECT_INITIAL_MS = 500;
+const RECONNECT_MAX_MS = 10_000;
 
 /** Which way a volume key moves the volume. */
 export type VolumeDirection = "up" | "down";
@@ -88,25 +90,75 @@ export class Audio extends Context.Service<
       Audio,
       Effect.gen(function* () {
         const scope = yield* Effect.scope;
+        const connecting = yield* Semaphore.make(1);
+        let active: {
+          readonly connection: Effect.Success<ReturnType<typeof connect>>;
+          readonly scope: Scope.Closeable;
+        } | null = null;
+        // Logs unavailability once at warning until PipeWire connects again, so a machine without
+        // PipeWire doesn't flood the journal on every reconnect backoff.
+        let loggedUnavailable = false;
 
-        // Connects on first use and only once, like Battery, so waiting for PipeWire never
-        // holds up the shared runtime. PipeWire is socket-activated, so it's there at login.
-        // The attempt gets its own scope, so one that fails or times out closes what it opened.
-        const getConnection = yield* Effect.cached(
-          Effect.gen(function* () {
-            const attempt = yield* Scope.fork(scope);
+        // Connects on first use, and reconnects whenever PipeWire drops or restarts. Each attempt
+        // gets its own scope, so a failed or dropped connection closes what it opened.
+        const getConnection = Effect.gen(function* () {
+          if (active !== null && active.connection.core.isConnected()) {
+            return active.connection;
+          }
 
-            return yield* connect(remote).pipe(
-              Effect.timeout("5 seconds"),
-              Scope.provide(attempt),
-              Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
-            );
-          }).pipe(
-            Effect.catch((error) =>
-              Effect.logWarning("PipeWire is unavailable", Cause.fail(error)).pipe(Effect.as(null)),
+          if (active !== null) {
+            const stale = active;
+            active = null;
+            yield* Scope.close(stale.scope, Exit.void);
+          }
+
+          const attempt = yield* Scope.fork(scope);
+
+          return yield* connect(remote).pipe(
+            Effect.timeout("5 seconds"),
+            Scope.provide(attempt),
+            Effect.tap((connection) =>
+              Effect.sync(() => {
+                active = { connection, scope: attempt };
+                loggedUnavailable = false;
+              }),
             ),
-          ),
-        );
+            Effect.onError((cause) => Scope.close(attempt, Exit.failCause(cause))),
+            Effect.catch((error) => {
+              const log = loggedUnavailable
+                ? Effect.logDebug("PipeWire is still unavailable", Cause.fail(error))
+                : Effect.logWarning("PipeWire is unavailable", Cause.fail(error));
+              loggedUnavailable = true;
+              return log.pipe(Effect.as(null));
+            }),
+          );
+        }).pipe(Semaphore.withPermit(connecting));
+
+        /** Watches PipeWire across restarts, backing off while it's away and resetting once back. */
+        const followConnections = (delayMs: number): Stream.Stream<AudioState> =>
+          Stream.unwrap(
+            Effect.map(getConnection, (connection) => {
+              if (connection === null) {
+                const nextDelayMs = Math.min(RECONNECT_MAX_MS, delayMs * 2);
+                return Stream.succeed(unavailableState).pipe(
+                  Stream.concat(
+                    Stream.fromEffectDrain(Effect.sleep(Duration.millis(delayMs))).pipe(
+                      Stream.concat(Stream.suspend(() => followConnections(nextDelayMs))),
+                    ),
+                  ),
+                );
+              }
+
+              return watchState(connection).pipe(
+                Stream.concat(Stream.succeed(unavailableState)),
+                Stream.concat(
+                  Stream.fromEffectDrain(Effect.sleep(Duration.millis(RECONNECT_INITIAL_MS))).pipe(
+                    Stream.concat(Stream.suspend(() => followConnections(RECONNECT_INITIAL_MS))),
+                  ),
+                ),
+              );
+            }),
+          );
 
         /** The current state with the connection behind it, or null while PipeWire is away. */
         const current = Effect.map(getConnection, (connection) => {
@@ -202,15 +254,7 @@ export class Audio extends Context.Service<
         );
 
         return Audio.of({
-          changes: Stream.unwrap(
-            Effect.map(getConnection, (connection) => {
-              if (connection === null) {
-                return Stream.succeed(unavailableState);
-              }
-
-              return watchState(connection).pipe(Stream.changes);
-            }),
-          ),
+          changes: followConnections(RECONNECT_INITIAL_MS).pipe(Stream.changes),
 
           setVolume: (volume, maxVolume = DEFAULT_MAX_VOLUME) => {
             if (!Number.isFinite(volume)) {

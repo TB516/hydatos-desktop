@@ -132,6 +132,47 @@ export function callDBus(
 }
 
 /**
+ * Calls a D-Bus method whose reply carries Unix file descriptors, such as logind's `Inhibit`.
+ * Like `callDBus`, it never auto-starts services and cancels in GIO when interrupted.
+ */
+export function callDBusWithUnixFdList<A>(
+  bus: Gio.DBusConnection,
+  call: DBusCall,
+  read: (reply: GLib.Variant, fdList: Gio.UnixFDList | null) => A,
+): Effect.Effect<A, DBusCallFailed> {
+  return Effect.tryPromise({
+    try: async (signal) => {
+      const cancellable = new Gio.Cancellable();
+      const cancel = () => cancellable.cancel();
+      signal.addEventListener("abort", cancel, { once: true });
+
+      try {
+        const [reply, fdList] = await bus.callWithUnixFdList(
+          call.busName,
+          call.objectPath,
+          call.interfaceName,
+          call.method,
+          call.parameters ?? null,
+          call.replyType === undefined ? null : new GLib.VariantType(call.replyType),
+          Gio.DBusCallFlags.NO_AUTO_START,
+          call.timeoutMs ?? -1,
+          null,
+          cancellable,
+        );
+        return read(reply, fdList);
+      } finally {
+        signal.removeEventListener("abort", cancel);
+      }
+    },
+    catch: (cause) =>
+      new DBusCallFailed({
+        message: cause instanceof Error ? cause.message : String(cause),
+        cause,
+      }),
+  });
+}
+
+/**
  * Asks the bus to start `name` if it isn't running, and waits until it is. Only for a service the
  * shell needs that the bus starts on demand, like polkitd.
  */

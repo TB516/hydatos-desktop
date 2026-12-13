@@ -86,6 +86,10 @@ const startIdle = Effect.fnUntraced(function* (options: {
           Effect.sync(() => {
             locks++;
           }),
+        lockAndWait: () =>
+          Effect.sync(() => {
+            locks++;
+          }),
         unlock: Effect.void,
       }),
     ),

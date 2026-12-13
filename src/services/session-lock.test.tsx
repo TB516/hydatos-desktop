@@ -180,6 +180,21 @@ it.live("locks again when a lock arrives while an unlock is still being finished
   }),
 );
 
+it.live("lockAndWait waits until locked and returns straight away while already locked", () =>
+  Effect.gen(function* () {
+    const { sessionLock, next } = yield* lockedSession;
+
+    yield* sessionLock.lockAndWait("logind");
+    expect((yield* next(isLocked)).phase).toBe("locked");
+
+    // Calling again while already locked settles straight away without hanging.
+    yield* sessionLock.lockAndWait("logind");
+
+    yield* sessionLock.unlock;
+    expect((yield* next(isUnlocked)).phase).toBe("unlocked");
+  }),
+);
+
 /** The lock surface on `connector`, held weakly so the test itself never keeps it alive. */
 const weakSurface = (state: SessionLockState, connector: string) => {
   const entry = state.monitors.find(({ monitor }) => monitor.getConnector() === connector);

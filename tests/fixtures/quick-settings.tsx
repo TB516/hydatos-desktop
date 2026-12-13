@@ -401,6 +401,7 @@ export async function renderQuickSettings(
       SessionLock.of({
         changes: Stream.make({ phase: "unlocked", monitors: [] }),
         lock: () => Effect.sync(controls.lock),
+        lockAndWait: () => Effect.sync(controls.lock),
         unlock: Effect.void,
       }),
     ),

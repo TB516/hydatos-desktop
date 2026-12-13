@@ -18,6 +18,7 @@ import { defaultSettingsLayer } from "../../../tests/fixtures/settings.ts";
 import { addMonitor, firstMonitor, swaymsg } from "../../../tests/fixtures/sway.ts";
 import { Authenticator } from "../../services/authenticator.ts";
 import { Logind } from "../../services/logind.ts";
+import type { LockEvent } from "../../services/logind.ts";
 import { lockWindowClass, SessionLock } from "../../services/session-lock.ts";
 import type { LockMonitor, SessionLockState } from "../../services/session-lock.ts";
 import { Settings } from "../../services/settings/settings.ts";
@@ -96,6 +97,7 @@ async function renderLockScreen(
           options.changes ??
           Stream.make({ phase: "locked", monitors: lockMonitors(options.monitors ?? []) }),
         lock: () => Effect.void,
+        lockAndWait: () => Effect.void,
         unlock: options.unlock ?? Effect.void,
       }),
     );
@@ -745,4 +747,34 @@ test("unlocks after the time limit when the fade-out never finishes", async () =
   await Effect.runPromise(Effect.sleep(`${LOCK_FADE_LIMIT_MS / 2} millis`));
   expect(unlock).not.toHaveBeenCalled();
   await waitFor(() => expect(unlock).toHaveBeenCalledOnce(), { timeout: LOCK_FADE_LIMIT_MS * 2 });
+});
+
+test("locks the session before releasing logind's sleep delay inhibitor", async () => {
+  const lockEvents = Effect.runSync(Queue.unbounded<LockEvent>());
+  const released = Deferred.makeUnsafe<boolean>();
+
+  await renderLockScreen(<LockScreen />, {
+    authenticate: (_user, password) => Effect.succeed(password === "ok"),
+    sessionLock: realSessionLock,
+    lockEvents: Stream.fromQueue(lockEvents),
+  });
+
+  await act(() => {
+    Effect.runSync(
+      Queue.offer(lockEvents, {
+        kind: "sleep",
+        release: Effect.sync(() => {
+          // By the time the sleep delay lock is released, the lock surface is already in place.
+          Deferred.doneUnsafe(released, Effect.succeed(lockWindows().length > 0));
+        }),
+      }),
+    );
+  });
+
+  const wasLockedBeforeRelease = await Effect.runPromise(Deferred.await(released));
+  expect(wasLockedBeforeRelease).toBe(true);
+
+  await userEvent.click(await screen.findByText(shieldHint));
+  await userEvent.type(await screen.findByPlaceholderText("Password"), "ok{Enter}");
+  await waitFor(() => expect(lockWindows()).toHaveLength(0));
 });

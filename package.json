@@ -24,8 +24,8 @@
     "react": "19.3.1"
   },
   "devDependencies": {
-    "@cloudflare/oxlint-config": "0.2.0",
-    "@effect/tsgo": "0.74.4",
+    "@cloudflare/oxlint-config": "0.3.0",
+    "@effect/tsgo": "0.78.0",
     "@effect/vitest": "4.1.7",
     "@gtkx/cli": "2.0.0",
     "@gtkx/config": "2.0.0",
@@ -33,7 +33,7 @@
     "@types/node": "26.6.11",
     "@types/react": "19.3.3",
     "oxfmt": "0.81.0",
-    "oxlint": "1.96.0",
+    "oxlint": "1.97.0",
     "oxlint-tsgolint": "7.0.2009",
     "vitest": "5.1.2"
   },

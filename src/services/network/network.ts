@@ -120,7 +120,7 @@ export class Network extends Context.Service<
       active: boolean,
     ) => Effect.Effect<void, NetworkCallFailed>;
   }
->()("hydatos-shell/Network") {
+>()("hydatos-desktop/services/network/network") {
   static readonly layer = Layer.effect(
     Network,
     Effect.gen(function* () {

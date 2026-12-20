@@ -53,7 +53,7 @@ export class ShellActions extends Context.Service<
     /** Activates `name` on the running shell instance. */
     readonly invoke: (name: ShellActionName) => Effect.Effect<void, ShellActionError>;
   }
->()("hydatos-shell/ShellActions") {
+>()("hydatos-desktop/services/actions/ShellActions") {
   static readonly layer = Layer.succeed(
     ShellActions,
     ShellActions.of({

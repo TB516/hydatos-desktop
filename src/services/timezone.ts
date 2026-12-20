@@ -13,7 +13,7 @@ export class TimeZone extends Context.Service<
     /** The current time zone, then a new one after every system time zone change. */
     readonly changes: Stream.Stream<DateTime.TimeZone>;
   }
->()("hydatos-shell/TimeZone") {
+>()("hydatos-desktop/services/timezone") {
   static readonly layer = Layer.succeed(
     TimeZone,
     TimeZone.of({

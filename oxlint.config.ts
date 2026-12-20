@@ -1,12 +1,12 @@
 import cloudflare from "@cloudflare/oxlint-config";
-import { antipattern, correctness } from "@effect/tsgo/oxlint-presets";
+import { antipattern, correctness, recommended } from "@effect/tsgo/oxlint-presets";
 import { defineConfig } from "oxlint";
 
-// Cloudflare's strict TypeScript rules and Effect's correctness and anti-pattern rules, run with
-// type information. `pnpm check` passes `--type-check` so the CLI reports TypeScript errors too
-// without making Zed's oxlint LSP duplicate them alongside typescript-ls.
+// Cloudflare's strict TypeScript rules and Effect's recommended, correctness, and anti-pattern
+// rules, run with type information. `pnpm check` passes `--type-check` so the CLI reports
+// TypeScript errors too without making Zed's oxlint LSP duplicate them alongside typescript-ls.
 export default defineConfig({
-  extends: [cloudflare, correctness, antipattern],
+  extends: [cloudflare, recommended, correctness, antipattern],
   env: cloudflare.env,
   ignorePatterns: cloudflare.ignorePatterns,
   options: {
@@ -17,11 +17,19 @@ export default defineConfig({
   rules: {
     curly: ["error", "multi-line"],
     "no-nested-ternary": "error",
-    "max-depth": ["warn", 3],
+    "max-depth": ["error", 3],
     "typescript/no-explicit-any": "error",
     "typescript/consistent-type-assertions": ["error", { assertionStyle: "never" }],
     "effecttsgo/missing-concurrency-option": "error",
     "effecttsgo/strict-boolean-expressions": "error",
+    "effecttsgo/deterministic-keys": "error",
+    "effecttsgo/prefer-schema-tagged-error": "error",
+    "effecttsgo/global-json-in-effect": "error",
+    "effecttsgo/promise-all-in-effect": "error",
+    "effecttsgo/promise-race-in-effect": "error",
+    "effecttsgo/global-timers-in-effect": "error",
+    "effecttsgo/extends-native-error": "error",
+    "effecttsgo/node-builtin-import": "error",
     "no-restricted-properties": [
       "error",
       {
@@ -39,8 +47,6 @@ export default defineConfig({
     // GTKX's bindings are namespaces, like Effect's modules, and GTK widgets need instanceof.
     "import/no-namespace": "off",
     "@nkzw/no-instanceof": "off",
-    // It takes Effect's `.pipe(Effect.catch(...))` for a promise chain.
-    "unicorn/prefer-top-level-await": "off",
     // Helpers inside Effect.gen read best beside the code that uses them.
     "unicorn/consistent-function-scoping": "off",
     // Effect v4 keeps its CLI and reactivity modules under "unstable", which the shell uses.
@@ -50,8 +56,12 @@ export default defineConfig({
   },
   overrides: [
     {
-      files: ["src/ui/**"],
+      files: ["src/index.tsx", "src/ui/**"],
       rules: { "react/rules-of-hooks": "error" },
+    },
+    {
+      files: ["*.config.ts", "scripts/**"],
+      rules: { "effecttsgo/node-builtin-import": "off" },
     },
     {
       // Tests provide stand-in services where they run, harness components hand their setters out
@@ -61,6 +71,7 @@ export default defineConfig({
         "effecttsgo/strict-effect-provide": "off",
         "react/globals": "off",
         "effecttsgo/missing-concurrency-option": "off",
+        "effecttsgo/node-builtin-import": "off",
       },
     },
   ],

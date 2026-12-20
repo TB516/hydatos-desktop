@@ -122,7 +122,7 @@ export class KeyboardBacklight extends Context.Service<
     /** Sets the brightness from 0 (off) to 1 (brightest), rounded to the keyboard's steps. */
     readonly setLevel: (level: number) => Effect.Effect<void, KeyboardBacklightCallFailed>;
   }
->()("hydatos-shell/KeyboardBacklight") {
+>()("hydatos-desktop/services/keyboard-backlight/KeyboardBacklight") {
   /** Talks to the UPower on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(KeyboardBacklight, makeKeyboardBacklight(Effect.succeed(bus)));

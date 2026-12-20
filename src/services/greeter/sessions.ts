@@ -118,7 +118,7 @@ export class WaylandSessions extends Context.Service<
     /** Every session sorted by name, or empty when none is installed or readable. */
     readonly list: Effect.Effect<ReadonlyArray<WaylandSession>>;
   }
->()("hydatos-shell/WaylandSessions") {
+>()("hydatos-desktop/services/greeter/sessions/WaylandSessions") {
   /**
    * Reads the sessions in `directory`, which tests point at a temporary folder. Sessions run
    * under `systemdCat`, by default `systemd-cat` from `PATH`, or as they are when it's null.

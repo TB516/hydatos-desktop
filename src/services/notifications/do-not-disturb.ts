@@ -37,7 +37,7 @@ export class DoNotDisturb extends Context.Service<
     /** Turns Do Not Disturb on or off. */
     readonly setEnabled: (enabled: boolean) => Effect.Effect<void>;
   }
->()("hydatos-shell/DoNotDisturb") {
+>()("hydatos-desktop/services/notifications/do-not-disturb/DoNotDisturb") {
   /** Keeps Do Not Disturb in the file at `path`, which tests point at a temporary folder. */
   static layerAt(path: string) {
     return Layer.effect(

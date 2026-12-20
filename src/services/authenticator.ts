@@ -15,7 +15,7 @@ export class Authenticator extends Context.Service<
      */
     readonly authenticate: (username: string, password: string) => Effect.Effect<boolean>;
   }
->()("hydatos-shell/Authenticator") {
+>()("hydatos-desktop/services/authenticator") {
   /**
    * Checks passwords by running the PAM helper at `helperPath` with the password on stdin.
    * A missing or broken helper only fails each check, never the layer.

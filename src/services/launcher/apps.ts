@@ -35,7 +35,7 @@ export class InstalledApps extends Context.Service<
      */
     readonly list: Effect.Effect<ReadonlyArray<DesktopApp>>;
   }
->()("hydatos-shell/InstalledApps") {
+>()("hydatos-desktop/services/launcher/apps/InstalledApps") {
   static readonly layer = Layer.succeed(
     InstalledApps,
     InstalledApps.of({

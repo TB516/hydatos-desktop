@@ -96,7 +96,7 @@ export class SessionLock extends Context.Service<
      */
     readonly unlock: Effect.Effect<void>;
   }
->()("hydatos-shell/SessionLock") {
+>()("hydatos-desktop/services/session-lock/SessionLock") {
   static readonly layer = Layer.effect(
     SessionLock,
     Effect.gen(function* () {

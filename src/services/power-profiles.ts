@@ -136,7 +136,7 @@ export class PowerProfiles extends Context.Service<
     /** Switches to `profile`. */
     readonly setProfile: (profile: PowerProfile) => Effect.Effect<void, PowerProfilesCallFailed>;
   }
->()("hydatos-shell/PowerProfiles") {
+>()("hydatos-desktop/services/power-profiles/PowerProfiles") {
   /** Talks to the power-profiles-daemon on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(PowerProfiles, makePowerProfiles(Effect.succeed(bus)));

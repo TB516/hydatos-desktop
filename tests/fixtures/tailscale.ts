@@ -132,6 +132,7 @@ const MaskedPrefsPatch = Schema.Struct({
   ExitNodeAllowLANAccessSet: Schema.optional(Schema.Boolean),
 });
 const decodePatch = Schema.decodeUnknownEffect(MaskedPrefsPatch);
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 /** A change the shell asked for, in order. */
 export type FakeRequest =
@@ -154,9 +155,10 @@ export const fakeTailscaled = Effect.fn("fakeTailscaled")(function* (tailnet: Fa
   const control = { denyChanges: false };
   let version = 0;
 
-  const notify = Effect.suspend(() => {
+  const notify = Effect.gen(function* () {
     version += 1;
-    return PubSub.publish(bus, JSON.stringify({ Version: "fake", Seq: version }));
+    const message = yield* encodeJson({ Version: "fake", Seq: version }).pipe(Effect.orDie);
+    return yield* PubSub.publish(bus, message);
   });
 
   const status = () => ({
@@ -211,7 +213,9 @@ export const fakeTailscaled = Effect.fn("fakeTailscaled")(function* (tailnet: Fa
           );
         }
         case "/watch-ipn-bus": {
-          const initial = JSON.stringify({ Version: "fake", State: 6, Prefs: prefs() });
+          const initial = yield* encodeJson({ Version: "fake", State: 6, Prefs: prefs() }).pipe(
+            Effect.orDie,
+          );
           const events = Stream.unwrap(
             Effect.gen(function* () {
               // Subscribe before yielding the initial snapshot so no notify is missed in between.

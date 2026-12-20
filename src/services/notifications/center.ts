@@ -427,7 +427,7 @@ export class NotificationCenter extends Context.Service<
     /** The list, banner, unseen dot and Do Not Disturb now, then after every change. */
     readonly state: Stream.Stream<NotificationCenterState>;
   }
->()("hydatos-shell/NotificationCenter") {
+>()("hydatos-desktop/services/notifications/center/NotificationCenter") {
   static readonly layer = Layer.effect(
     NotificationCenter,
     Effect.gen(function* () {

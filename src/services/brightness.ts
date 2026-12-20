@@ -58,7 +58,7 @@ export class Brightness extends Context.Service<
      */
     readonly restore: (dimmed: DimmedBacklight) => Effect.Effect<void, LogindCallFailed>;
   }
->()("hydatos-shell/Brightness") {
+>()("hydatos-desktop/services/brightness") {
   /** Reads backlights from `backlightDir`, which tests point at a temporary folder. */
   static layerAt(backlightDir: string) {
     return Layer.effect(

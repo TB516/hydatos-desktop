@@ -205,7 +205,7 @@ export class IdleMonitor extends Context.Service<
      */
     readonly watch: (timeout: Duration.Duration) => Stream.Stream<IdleEvent>;
   }
->()("hydatos-shell/IdleMonitor") {
+>()("hydatos-desktop/services/idle-monitor/IdleMonitor") {
   static readonly layer = Layer.succeed(
     IdleMonitor,
     IdleMonitor.of({

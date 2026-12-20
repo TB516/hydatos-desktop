@@ -4,9 +4,8 @@ import * as GioUnix from "@gtkx/gi/giounix";
 import * as GLib from "@gtkx/gi/glib";
 import { Context, Effect, Layer, Schema } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
-import { randomBytes } from "node:crypto";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect FileSystem does not expose raw POSIX file descriptors for launchUrisAsManagerWithFds.
 import { closeSync, openSync } from "node:fs";
-import { basename } from "node:path";
 import { callDBus, getSessionBus } from "../dbus/client.ts";
 
 const SYSTEMD_BUS_NAME = "org.freedesktop.systemd1";
@@ -48,12 +47,16 @@ export class LaunchFailed extends Schema.TaggedError<
  * `app-hydatos-<name>-<random>.scope`. Dashes and invalid unit characters in `name` are
  * replaced with `_`, and any leading path or trailing `.desktop` suffix is stripped.
  */
-export function scopeUnitName(name: string, random = randomBytes(4).toString("hex")): string {
-  const base = basename(name).replace(/\.desktop$/, "");
+export function scopeUnitName(name: string, random = randomScopeSuffix()): string {
+  const base = (name.replace(/\/+$/u, "").split("/").at(-1) ?? "").replace(/\.desktop$/u, "");
   const sanitized = base.replaceAll(/[^A-Za-z0-9._:@]/g, "_").replaceAll(/^_+|_+$/g, "");
   const unitPart = sanitized || "command";
 
   return `app-hydatos-${unitPart}-${random}.scope`;
+}
+
+function randomScopeSuffix(): string {
+  return Buffer.from(crypto.getRandomValues(new Uint8Array(4))).toString("hex");
 }
 
 /** Launches installed apps and commands in named systemd scopes with Wayland focus tokens. */
@@ -67,7 +70,7 @@ export class Launcher extends Context.Service<
     /** Built-in default menu entries (system default Terminal and Files) with no hardcoded products. */
     readonly defaultMenuEntries: Effect.Effect<ReadonlyArray<MenuEntry>>;
   }
->()("hydatos-shell/Launcher") {
+>()("hydatos-desktop/services/launcher/launcher") {
   static readonly layer = Layer.effect(
     Launcher,
     Effect.gen(function* () {

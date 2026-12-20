@@ -53,9 +53,9 @@ const decodeHomes = Schema.decodeUnknownOption(
     Schema.Array(
       Schema.Tuple([
         Schema.String,
-        Schema.Number,
+        Schema.Finite,
         Schema.String,
-        Schema.Number,
+        Schema.Finite,
         Schema.String,
         Schema.String,
         Schema.String,
@@ -324,7 +324,7 @@ export class UserAccounts extends Context.Service<
     /** Everyone who can log in, sorted by name, or empty when none can be found. */
     readonly list: Effect.Effect<ReadonlyArray<GreeterUser>>;
   }
->()("hydatos-shell/UserAccounts") {
+>()("hydatos-desktop/services/greeter/users/UserAccounts") {
   /** Asks AccountsService and `systemd-homed` on `bus`, then reads `passwdPath`. Tests point both at their own. */
   static layerAt(options: {
     readonly bus: Effect.Effect<Gio.DBusConnection | null>;

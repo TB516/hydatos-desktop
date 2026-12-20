@@ -1,10 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Layer } from "effect";
+import { Effect, FileSystem, Layer, Schema } from "effect";
 import { fakeAccountsService } from "../../../tests/fixtures/accounts-service.ts";
 import { privateBus } from "../../../tests/fixtures/dbus.ts";
 import { fakeHomed } from "../../../tests/fixtures/homed.ts";
 import { UserAccounts } from "./users.ts";
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
 
 function listUsers(passwdPath: string) {
   return Effect.gen(function* () {
@@ -47,14 +49,14 @@ it.live("falls back to systemd-homed's people while AccountsService isn't runnin
       new Map([
         [
           "ada",
-          JSON.stringify({
+          yield* encodeJson({
             userName: "ada",
             realName: "Ada Lovelace",
             disposition: "regular",
             binding: { "0123abcd": { blobDirectory: "/var/cache/systemd/home/ada" } },
           }),
         ],
-        ["svc", JSON.stringify({ userName: "svc", disposition: "intrinsic" })],
+        ["svc", yield* encodeJson({ userName: "svc", disposition: "intrinsic" })],
       ]),
     );
 
@@ -79,9 +81,13 @@ it.live("merges AccountsService's and homed's people, preferring homed's readabl
       new Map([
         [
           "ada",
-          JSON.stringify({ userName: "ada", disposition: "regular", blobDirectory: "/blobs/ada" }),
+          yield* encodeJson({
+            userName: "ada",
+            disposition: "regular",
+            blobDirectory: "/blobs/ada",
+          }),
         ],
-        ["bob", JSON.stringify({ userName: "bob", realName: "Bob", disposition: "regular" })],
+        ["bob", yield* encodeJson({ userName: "bob", realName: "Bob", disposition: "regular" })],
       ]),
     );
 
@@ -111,7 +117,7 @@ it.live("skips an unreadable homed record without discarding the other users", (
     yield* fakeHomed(
       new Map<string, string | null>([
         ["broken", null],
-        ["ada", JSON.stringify({ userName: "ada", realName: "Ada", disposition: "regular" })],
+        ["ada", yield* encodeJson({ userName: "ada", realName: "Ada", disposition: "regular" })],
       ]),
     );
 

@@ -217,7 +217,7 @@ export class Tray extends Context.Service<
       menuItemId: number,
     ) => Effect.Effect<void, TrayCallFailed>;
   }
->()("hydatos-shell/Tray") {
+>()("hydatos-desktop/services/tray/tray") {
   /** Serves and reads tray icons on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(Tray, makeTray(Effect.succeed(bus)));

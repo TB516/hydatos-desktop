@@ -300,7 +300,7 @@ export class Polkit extends Context.Service<
     /** Cancels a pending authentication prompt. */
     readonly cancel: (cookie: string) => Effect.Effect<void>;
   }
->()("hydatos-shell/Polkit") {
+>()("hydatos-desktop/services/polkit/polkit") {
   /** Registers the agent on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(Polkit, makePolkit(Effect.succeed(bus), { activateService: false }));
@@ -327,7 +327,7 @@ const getNameOwner = (bus: Gio.DBusConnection, name: string) =>
     parameters: GLib.Variant.newTuple([GLib.Variant.newString(name)]),
   }).pipe(
     Effect.map((reply) => reply.getChildValue(0).getString()[0]),
-    Effect.catch(() => Effect.succeed(null)),
+    Effect.orElseSucceed(() => null),
   );
 
 const registerWithAuthority = Effect.fn("Polkit.registerAgent")(function* (

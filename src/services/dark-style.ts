@@ -45,7 +45,7 @@ export class DarkStyle extends Context.Service<
     /** Asks apps to prefer their dark style, or to use their default one. */
     readonly setEnabled: (enabled: boolean) => Effect.Effect<void, DarkStyleCallFailed>;
   }
->()("hydatos-shell/DarkStyle") {
+>()("hydatos-desktop/services/dark-style/DarkStyle") {
   static readonly layer = Layer.effect(
     DarkStyle,
     Effect.gen(function* () {

@@ -112,7 +112,7 @@ export class Media extends Context.Service<
     /** Brings the player's window to the front. Failures go to the journal. */
     readonly raise: (busName: string) => Effect.Effect<void>;
   }
->()("hydatos-shell/Media") {
+>()("hydatos-desktop/services/media/media") {
   /** Follows players on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(Media, makeMedia(Effect.succeed(bus))).pipe(

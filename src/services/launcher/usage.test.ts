@@ -1,11 +1,14 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Effect, FileSystem, Path } from "effect";
+import { Effect, FileSystem, Path, Schema } from "effect";
 import { TestClock } from "effect/testing";
 import { AppUsage } from "./usage.ts";
 
 const FIREFOX = "org.mozilla.firefox.desktop";
 const FILES = "org.gnome.Nautilus.desktop";
+
+const encodeJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 /** Starts usage on the file at `path`, as a shell starting up would. */
 function withUsage<A, E>(path: string, use: (usage: AppUsage["Service"]) => Effect.Effect<A, E>) {
@@ -59,7 +62,7 @@ it.effect("keeps usage across restarts in its JSON file", () =>
 
     expect(restarted.get(FIREFOX)).toBeCloseTo(Math.SQRT1_2);
     expect(yield* fs.readFileString(path)).toBe(
-      `${JSON.stringify({ apps: [{ appId: FIREFOX, score: 1, lastUsedAt: 0 }] }, null, 2)}\n`,
+      `${yield* encodePrettyJson({ apps: [{ appId: FIREFOX, score: 1, lastUsedAt: 0 }] })}\n`,
     );
   }).pipe(Effect.provide(NodeServices.layer)),
 );
@@ -71,7 +74,7 @@ it.effect("starts over from a corrupt file, and the next launch replaces it", ()
     const path = yield* usagePath;
     yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
 
-    for (const corrupt of ["{not json", JSON.stringify({ apps: [{ appId: FIREFOX }] })]) {
+    for (const corrupt of ["{not json", yield* encodeJson({ apps: [{ appId: FIREFOX }] })]) {
       yield* fs.writeFileString(path, corrupt);
 
       const scores = yield* withUsage(path, (usage) =>

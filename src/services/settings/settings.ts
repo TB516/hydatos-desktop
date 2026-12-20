@@ -73,7 +73,7 @@ export class Settings extends Context.Service<
      */
     readonly errors: Stream.Stream<SettingsError>;
   }
->()("hydatos-shell/Settings") {
+>()("hydatos-desktop/services/settings/settings") {
   /**
    * Reads the user's settings from `userPath` and the OS's from the first of `systemPaths` that
    * exists, which tests point at a temporary folder.

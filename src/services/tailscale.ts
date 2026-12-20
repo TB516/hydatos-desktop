@@ -162,7 +162,7 @@ const PeerStatus = Schema.Struct({
         Country: Schema.String,
         CountryCode: Schema.String,
         City: Schema.String,
-        Priority: Schema.optional(Schema.Number),
+        Priority: Schema.optional(Schema.Finite),
       }),
     ),
   ),
@@ -462,7 +462,7 @@ export class Tailscale extends Context.Service<
       profileId: string,
     ) => Effect.Effect<void, TailscaleAccessDenied | TailscaleRequestFailed>;
   }
->()("hydatos-shell/Tailscale") {
+>()("hydatos-desktop/services/tailscale") {
   /** Talks to the `tailscaled` serving its LocalAPI at `socketPath`, which tests point at a stand-in. */
   static layerAt(socketPath: string, options?: TailscaleLayerOptions) {
     return Layer.effect(Tailscale, makeTailscale(options)).pipe(

@@ -1,7 +1,12 @@
 import { NodeServices } from "@effect/platform-node";
 import { expect, it } from "@effect/vitest";
-import { Deferred, Effect, FileSystem, Layer, Path, Stream } from "effect";
+import { Deferred, Effect, FileSystem, Layer, Path, Schema, Stream } from "effect";
 import { DoNotDisturb } from "./do-not-disturb.ts";
+
+const UnknownJson = Schema.fromJsonString(Schema.Unknown);
+const decodeJson = Schema.decodeEffect(UnknownJson);
+const encodeJson = Schema.encodeEffect(UnknownJson);
+const encodePrettyJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown, { space: 2 }));
 
 /** Starts Do Not Disturb on the file at `path`, as a shell starting up would. */
 function withDoNotDisturb<A, E>(
@@ -41,7 +46,7 @@ it.effect("keeps Do Not Disturb across restarts in its JSON file", () =>
     yield* withDoNotDisturb(path, (doNotDisturb) => doNotDisturb.setEnabled(true));
 
     expect(yield* withDoNotDisturb(path, current)).toBe(true);
-    expect(yield* fs.readFileString(path)).toBe(`${JSON.stringify({ enabled: true }, null, 2)}\n`);
+    expect(yield* fs.readFileString(path)).toBe(`${yield* encodePrettyJson({ enabled: true })}\n`);
   }).pipe(Effect.provide(NodeServices.layer)),
 );
 
@@ -52,7 +57,7 @@ it.effect("starts off from a corrupt file, and the next change replaces it", () 
     const path = yield* statePath;
     yield* fs.makeDirectory(paths.dirname(path), { recursive: true });
 
-    for (const corrupt of ["{not json", JSON.stringify({ enabled: "yes" })]) {
+    for (const corrupt of ["{not json", yield* encodeJson({ enabled: "yes" })]) {
       yield* fs.writeFileString(path, corrupt);
 
       const before = yield* withDoNotDisturb(path, (doNotDisturb) =>
@@ -93,6 +98,6 @@ it.effect("updates state immediately without waiting on disk writes, and flushes
       }),
     ).pipe(Effect.provide(DoNotDisturb.layerAt(path).pipe(Layer.provide(slowFs))));
 
-    expect(JSON.parse(yield* fs.readFileString(path))).toEqual({ enabled: true });
+    expect(yield* decodeJson(yield* fs.readFileString(path))).toEqual({ enabled: true });
   }).pipe(Effect.provide(NodeServices.layer)),
 );

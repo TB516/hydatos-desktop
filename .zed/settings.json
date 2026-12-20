@@ -4,7 +4,7 @@
     "typescript-ls": {
       "binary": {
         "path": "node_modules/.bin/effect-tsgo",
-        "arguments": ["tsc@7.0.2", "--lsp", "--stdio"]
+        "arguments": ["tsc", "--lsp", "--stdio"]
       }
     },
     "oxlint": {

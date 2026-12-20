@@ -117,7 +117,7 @@ export class SystemUpdate extends Context.Service<
     /** Whether an update is staged, then the new value after every change. */
     readonly ready: Stream.Stream<boolean>;
   }
->()("hydatos-shell/SystemUpdate") {
+>()("hydatos-desktop/services/system-update/SystemUpdate") {
   /** Talks to systemd on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(SystemUpdate, makeSystemUpdate(Effect.succeed(bus)));

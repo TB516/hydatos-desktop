@@ -178,7 +178,7 @@ export class Bluetooth extends Context.Service<
       connected: boolean,
     ) => Effect.Effect<void, BluetoothCallFailed>;
   }
->()("hydatos-shell/Bluetooth") {
+>()("hydatos-desktop/services/bluetooth") {
   /** Talks to the BlueZ on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(Bluetooth, makeBluetooth(Effect.succeed(bus)));

@@ -80,7 +80,7 @@ export class Audio extends Context.Service<
     /** Makes the input with PipeWire id `id` the default. */
     readonly setDefaultInput: (id: number) => Effect.Effect<void, AudioCallFailed>;
   }
->()("hydatos-shell/Audio") {
+>()("hydatos-desktop/services/audio/audio") {
   /**
    * Connects to the PipeWire socket at `remote`, which tests point at a private PipeWire, or
    * the session's own when null.

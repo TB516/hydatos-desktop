@@ -64,7 +64,7 @@ export class AppUsage extends Context.Service<
     /** Counts a launch of `appId`: its decayed score plus one, as of now. */
     readonly record: (appId: string) => Effect.Effect<void>;
   }
->()("hydatos-shell/AppUsage") {
+>()("hydatos-desktop/services/launcher/usage/AppUsage") {
   /** Keeps usage in the file at `path`, which tests point at a temporary folder. */
   static layerAt(path: string) {
     return Layer.effect(

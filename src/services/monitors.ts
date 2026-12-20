@@ -10,7 +10,7 @@ export class Monitors extends Context.Service<
     /** The current monitor list, then a new list after every change. */
     readonly changes: Stream.Stream<ReadonlyArray<Gdk.Monitor>>;
   }
->()("hydatos-shell/Monitors") {
+>()("hydatos-desktop/services/monitors") {
   static readonly layer = Layer.succeed(
     Monitors,
     Monitors.of({

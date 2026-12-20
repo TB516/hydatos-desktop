@@ -180,7 +180,7 @@ export class Greetd extends Context.Service<
       request: GreetdRequest,
     ) => Effect.Effect<GreetdResponse, GreetdUnavailable | GreetdIpcFailed>;
   }
->()("hydatos-shell/Greetd") {
+>()("hydatos-desktop/services/greeter/greetd") {
   /** Talks to greetd at `socketPath`, or fails each request when it's undefined. */
   static layerAt(socketPath: string | undefined) {
     return Layer.effect(

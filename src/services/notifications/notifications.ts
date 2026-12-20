@@ -329,7 +329,7 @@ export class Notifications extends Context.Service<
     /** Sends a notification, logging a warning instead of failing if no daemon is running. */
     readonly send: (notification: DesktopNotification) => Effect.Effect<void>;
   }
->()("hydatos-shell/Notifications") {
+>()("hydatos-desktop/services/notifications/notifications") {
   /** Serves and sends notifications on `bus`, which tests point at their private bus. */
   static layerOn(bus: Gio.DBusConnection) {
     return Layer.effect(Notifications, makeNotifications(Effect.succeed(bus)));

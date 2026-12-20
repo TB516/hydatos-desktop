@@ -104,7 +104,7 @@ export class Battery extends Context.Service<
     /** The current battery state, then the new state after every change. */
     readonly changes: Stream.Stream<BatteryState>;
   }
->()("hydatos-shell/Battery") {
+>()("hydatos-desktop/services/battery") {
   static readonly layer = Layer.effect(
     Battery,
     Effect.gen(function* () {

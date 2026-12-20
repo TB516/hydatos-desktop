@@ -1,6 +1,7 @@
 import type * as Gio from "@gtkx/gi/gio";
 import * as GLib from "@gtkx/gi/glib";
 import { Cause, Context, Effect, Exit, Layer, Queue, Schema, Scope, Stream } from "effect";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect FileSystem does not close raw POSIX file descriptors stolen from a D-Bus UnixFDList.
 import { closeSync } from "node:fs";
 import {
   callDBus,
@@ -260,7 +261,7 @@ export class Logind extends Context.Service<
     /** Logs the user out by stopping the graphical session in their systemd manager. */
     readonly logout: Effect.Effect<void, LogindCallFailed>;
   }
->()("hydatos-shell/Logind") {
+>()("hydatos-desktop/services/logind") {
   static readonly layer = Layer.succeed(
     Logind,
     Logind.of({

@@ -38,7 +38,7 @@ export class LastSessionStore extends Context.Service<
     /** Remembers that `username` just started the session with ID `session`. */
     readonly remember: (username: string, session: string) => Effect.Effect<void>;
   }
->()("hydatos-shell/LastSessionStore") {
+>()("hydatos-desktop/services/greeter/last-session/LastSessionStore") {
   /** Keeps the sessions in the file at `path`, which tests point at a temporary folder. */
   static layerAt(path: string) {
     return Layer.effect(
